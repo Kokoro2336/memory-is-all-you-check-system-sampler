@@ -44,7 +44,7 @@ void test3() {
   *y = 2;
   *x = 1;
   free(x);
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < -1; i++) {
     // error
     free(x);
   }
@@ -104,9 +104,16 @@ void test6() {
   free(z);
 }
 
+void test7() {
+  int n;
+  scanf("%d", &n);
+  int *x = (int *)malloc(sizeof(int) * n);
+  free(x);
+}
+
 // 测试列表
 
-void (*testList[])() = {test0, test1, test2, test3, test4, test5, test6};
+void (*testList[])() = {test0, test1, test2, test3, test4, test5, test6, test7};
 
 int main() {
   for (unsigned long i = 0; i < sizeof(testList) / sizeof(testList[0]); i++) {

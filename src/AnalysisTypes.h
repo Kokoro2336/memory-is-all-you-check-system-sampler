@@ -1,0 +1,65 @@
+#ifndef IN_ANALYSIS_TYPES_H
+#define IN_ANALYSIS_TYPES_H
+
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/IR/Instruction.h"
+#include "llvm/IR/Value.h"
+#include <map>
+#include <memory>
+#include <set>
+#include <z3++.h>
+
+using namespace llvm;
+
+extern DataLayout DL;
+extern int64_t uniqueCount;
+
+struct MemoryLocation {
+  Instruction *allocSite;
+  z3::expr size;
+  bool isHeap;
+  bool isFreed;
+
+  MemoryLocation(Instruction *allocSite, const z3::expr &size,
+                 bool isHeap = false, bool isFreed = false)
+      : allocSite(allocSite), size(size), isHeap(isHeap), isFreed(isFreed) {}
+};
+
+using MemoryLocationPtr = std::shared_ptr<MemoryLocation>;
+
+struct PointsToEntry {
+  MemoryLocationPtr location;
+  z3::expr offset;
+
+  bool operator<(const PointsToEntry &other) const {
+    return std::tie(location, offset) < std::tie(other.location, other.offset);
+  }
+  bool operator==(const PointsToEntry &other) const {
+    return location == other.location && offset == other.offset;
+  }
+};
+
+using PointsToSet = std::set<PointsToEntry>;
+using VarPointsToMap = DenseMap<Value *, PointsToSet>;
+
+// 状态结构定义，全局保存各个指令映射的状态
+struct State {
+  VarPointsToMap pointsToMap;
+  std::map<MemoryLocationPtr, PointsToSet> MemLocPointsTo;
+  std::set<MemoryLocationPtr> freedLocations;
+  std::set<MemoryLocationPtr> allocatedLocations;
+  std::map<Value *, z3::expr> valueToExprMap;
+  std::shared_ptr<z3::context> ctx;
+
+  State(std::shared_ptr<z3::context> ctx = nullptr) : ctx(ctx) {}
+
+  bool operator==(const State &other) const {
+    return pointsToMap == other.pointsToMap &&
+           MemLocPointsTo == other.MemLocPointsTo &&
+           freedLocations == other.freedLocations &&
+           allocatedLocations == other.allocatedLocations;
+  }
+  bool operator!=(const State &other) const { return !(*this == other); }
+};
+
+#endif // IN_ANALYSIS_TYPES_H
