@@ -10,7 +10,7 @@ COMMON_FLAGS=-Wall -Wextra
 CXXFLAGS+=$(COMMON_FLAGS) $(shell $(LLVM_CONFIG) --cxxflags)
 CPPFLAGS+=$(shell $(LLVM_CONFIG) --cppflags) -I$(SRC_DIR)
 
-HELLO=helloworld
+HELLO=InFunctionAnalysis
 HELLO_OBJS=$(HELLO).o
 default: $(HELLO)
 
@@ -20,7 +20,9 @@ default: $(HELLO)
 
 $(HELLO): $(HELLO_OBJS)
 	@echo "LD $@"
-	$(QUIET)$(CXX) -o $@ $(CXXFLAGS) $(LDFLAGS) $^ `$(LLVM_CONFIG) --libs bitreader core support`
+	$(QUIET)$(CXX) -o $@ $(CXXFLAGS) $(LDFLAGS) $^ `$(LLVM_CONFIG) --libs bitreader core support irreader`
+
+
 
 clean:
 	@echo "CLEAN"
