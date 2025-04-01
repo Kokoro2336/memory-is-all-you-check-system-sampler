@@ -22,7 +22,7 @@
               << warn << "\033[0m" << std::endl;                               \
   }
 
-#define ASEERT(cond, format, ...)                                              \
+#define ASSERT(cond, format, ...)                                              \
   {                                                                            \
     if (!(cond)) {                                                             \
       std::cerr << "[" << __func__ << "] " << "Assertion failed: " << #cond    \

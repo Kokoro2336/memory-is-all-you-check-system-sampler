@@ -8,7 +8,9 @@
 
 using namespace llvm;
 
-std::vector<std::string> Tests = {"DoubleFree.ll"};
+std::vector<std::string> Tests = {
+    "HeapOverFlow.ll",
+};
 
 int main() {
   LLVMContext context;

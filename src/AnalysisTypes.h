@@ -32,7 +32,11 @@ struct PointsToEntry {
   z3::expr offset;
 
   bool operator<(const PointsToEntry &other) const {
-    return std::tie(location, offset) < std::tie(other.location, other.offset);
+    if (location < other.location)
+      return true;
+    if (other.location < location)
+      return false;
+    return offset.hash() < other.offset.hash();
   }
   bool operator==(const PointsToEntry &other) const {
     return location == other.location && offset == other.offset;
@@ -41,11 +45,27 @@ struct PointsToEntry {
 
 using PointsToSet = std::set<PointsToEntry>;
 using VarPointsToMap = DenseMap<Value *, PointsToSet>;
+// 内存位置 + 偏移量
+struct MemoryLocationKey {
+  MemoryLocationPtr location;
+  z3::expr offset;
+
+  bool operator<(const MemoryLocationKey &other) const {
+    if (location < other.location)
+      return true;
+    if (other.location < location)
+      return false;
+    return offset.hash() < other.offset.hash();
+  }
+  bool operator==(const MemoryLocationKey &other) const {
+    return location == other.location && offset == other.offset;
+  }
+};
 
 // 状态结构定义，全局保存各个指令映射的状态
 struct State {
   VarPointsToMap pointsToMap;
-  std::map<MemoryLocationPtr, PointsToSet> MemLocPointsTo;
+  std::map<MemoryLocationKey, PointsToSet> MemLocPointsTo;
   std::set<MemoryLocationPtr> freedLocations;
   std::set<MemoryLocationPtr> allocatedLocations;
   std::map<Value *, z3::expr> valueToExprMap;
