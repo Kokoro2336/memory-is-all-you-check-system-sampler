@@ -4,13 +4,14 @@
 
 bool checkOutOfBound(Value *ptr, State &state) {
   // 检查指针是否越界
-  auto ctx = state.ctx;
-  z3::solver s(*state.ctx);
+  auto ctx = state.symbolManager.getContext();
+  z3::solver s(*ctx);
   auto &ptrObjects = state.pointsToMap[ptr];
   z3::expr lowerBound = ctx->int_val(0);
   for (auto &ptrEntry : ptrObjects) {
     // 如果偏移量为0不可能越界
-    if (ptrEntry.offset.get_numeral_int() == 0) {
+    if (ptrEntry.offset.is_numeral() &&
+        ptrEntry.offset.get_numeral_int() == 0) {
       continue;
     }
     z3::expr upperBound = ptrEntry.location->size;

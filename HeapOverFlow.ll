@@ -3,7 +3,7 @@ source_filename = "test/HeapOverFlow.c"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
-@testList = dso_local global [4 x ptr] [ptr @test0, ptr @test1, ptr @test2, ptr @test3], align 16, !dbg !0
+@testList = dso_local global [6 x ptr] [ptr @test0, ptr @test1, ptr @test2, ptr @test3, ptr @test4, ptr @test5], align 16, !dbg !0
 @.str = private unnamed_addr constant [10 x i8] c"test %ld\0A\00", align 1, !dbg !9
 
 ; Function Attrs: noinline nounwind optnone uwtable
@@ -127,36 +127,106 @@ define dso_local void @test3() #0 !dbg !61 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define dso_local i32 @main() #0 !dbg !108 {
+define dso_local void @test4() #0 !dbg !108 {
+  %1 = alloca i32, align 4
+  %2 = alloca ptr, align 8
+    #dbg_declare(ptr %1, !109, !DIExpression(), !110)
+  store i32 3, ptr %1, align 4, !dbg !110
+    #dbg_declare(ptr %2, !111, !DIExpression(), !112)
+  %3 = load i32, ptr %1, align 4, !dbg !113
+  %4 = sext i32 %3 to i64, !dbg !113
+  %5 = mul i64 4, %4, !dbg !114
+  %6 = call noalias ptr @malloc(i64 noundef %5) #4, !dbg !115
+  store ptr %6, ptr %2, align 8, !dbg !112
+  %7 = load ptr, ptr %2, align 8, !dbg !116
+  %8 = getelementptr inbounds i32, ptr %7, i64 4, !dbg !116
+  store i32 1, ptr %8, align 4, !dbg !117
+  %9 = load ptr, ptr %2, align 8, !dbg !118
+  %10 = load i32, ptr %1, align 4, !dbg !119
+  %11 = add nsw i32 %10, 1, !dbg !120
+  %12 = sext i32 %11 to i64, !dbg !118
+  %13 = getelementptr inbounds i32, ptr %9, i64 %12, !dbg !118
+  store i32 1, ptr %13, align 4, !dbg !121
+  %14 = load ptr, ptr %2, align 8, !dbg !122
+  call void @free(ptr noundef %14) #5, !dbg !123
+  ret void, !dbg !124
+}
+
+; Function Attrs: noinline nounwind optnone uwtable
+define dso_local void @test5() #0 !dbg !125 {
+  %1 = alloca i32, align 4
+  %2 = alloca ptr, align 8
+  %3 = alloca i32, align 4
+    #dbg_declare(ptr %1, !126, !DIExpression(), !127)
+  store i32 4, ptr %1, align 4, !dbg !127
+    #dbg_declare(ptr %2, !128, !DIExpression(), !129)
+  %4 = load i32, ptr %1, align 4, !dbg !130
+  %5 = sext i32 %4 to i64, !dbg !130
+  %6 = mul i64 4, %5, !dbg !131
+  %7 = call noalias ptr @malloc(i64 noundef %6) #4, !dbg !132
+  store ptr %7, ptr %2, align 8, !dbg !129
+    #dbg_declare(ptr %3, !133, !DIExpression(), !135)
+  store i32 0, ptr %3, align 4, !dbg !135
+  br label %8, !dbg !136
+
+8:                                                ; preds = %18, %0
+  %9 = load i32, ptr %3, align 4, !dbg !137
+  %10 = load i32, ptr %1, align 4, !dbg !139
+  %11 = icmp sle i32 %9, %10, !dbg !140
+  br i1 %11, label %12, label %21, !dbg !141
+
+12:                                               ; preds = %8
+  %13 = load i32, ptr %3, align 4, !dbg !142
+  %14 = load ptr, ptr %2, align 8, !dbg !144
+  %15 = load i32, ptr %3, align 4, !dbg !145
+  %16 = sext i32 %15 to i64, !dbg !144
+  %17 = getelementptr inbounds i32, ptr %14, i64 %16, !dbg !144
+  store i32 %13, ptr %17, align 4, !dbg !146
+  br label %18, !dbg !147
+
+18:                                               ; preds = %12
+  %19 = load i32, ptr %3, align 4, !dbg !148
+  %20 = add nsw i32 %19, 1, !dbg !148
+  store i32 %20, ptr %3, align 4, !dbg !148
+  br label %8, !dbg !149, !llvm.loop !150
+
+21:                                               ; preds = %8
+  %22 = load ptr, ptr %2, align 8, !dbg !152
+  call void @free(ptr noundef %22) #5, !dbg !153
+  ret void, !dbg !154
+}
+
+; Function Attrs: noinline nounwind optnone uwtable
+define dso_local i32 @main() #0 !dbg !155 {
   %1 = alloca i32, align 4
   %2 = alloca i64, align 8
   store i32 0, ptr %1, align 4
-    #dbg_declare(ptr %2, !111, !DIExpression(), !114)
-  store i64 0, ptr %2, align 8, !dbg !114
-  br label %3, !dbg !115
+    #dbg_declare(ptr %2, !158, !DIExpression(), !161)
+  store i64 0, ptr %2, align 8, !dbg !161
+  br label %3, !dbg !162
 
 3:                                                ; preds = %12, %0
-  %4 = load i64, ptr %2, align 8, !dbg !116
-  %5 = icmp ult i64 %4, 4, !dbg !118
-  br i1 %5, label %6, label %15, !dbg !119
+  %4 = load i64, ptr %2, align 8, !dbg !163
+  %5 = icmp ult i64 %4, 6, !dbg !165
+  br i1 %5, label %6, label %15, !dbg !166
 
 6:                                                ; preds = %3
-  %7 = load i64, ptr %2, align 8, !dbg !120
-  %8 = call i32 (ptr, ...) @printf(ptr noundef @.str, i64 noundef %7), !dbg !122
-  %9 = load i64, ptr %2, align 8, !dbg !123
-  %10 = getelementptr inbounds nuw [4 x ptr], ptr @testList, i64 0, i64 %9, !dbg !124
-  %11 = load ptr, ptr %10, align 8, !dbg !124
-  call void (...) %11(), !dbg !124
-  br label %12, !dbg !125
+  %7 = load i64, ptr %2, align 8, !dbg !167
+  %8 = call i32 (ptr, ...) @printf(ptr noundef @.str, i64 noundef %7), !dbg !169
+  %9 = load i64, ptr %2, align 8, !dbg !170
+  %10 = getelementptr inbounds nuw [6 x ptr], ptr @testList, i64 0, i64 %9, !dbg !171
+  %11 = load ptr, ptr %10, align 8, !dbg !171
+  call void (...) %11(), !dbg !171
+  br label %12, !dbg !172
 
 12:                                               ; preds = %6
-  %13 = load i64, ptr %2, align 8, !dbg !126
-  %14 = add i64 %13, 1, !dbg !126
-  store i64 %14, ptr %2, align 8, !dbg !126
-  br label %3, !dbg !127, !llvm.loop !128
+  %13 = load i64, ptr %2, align 8, !dbg !173
+  %14 = add i64 %13, 1, !dbg !173
+  store i64 %14, ptr %2, align 8, !dbg !173
+  br label %3, !dbg !174, !llvm.loop !175
 
 15:                                               ; preds = %3
-  ret i32 0, !dbg !130
+  ret i32 0, !dbg !177
 }
 
 declare i32 @printf(ptr noundef, ...) #3
@@ -173,26 +243,26 @@ attributes #5 = { nounwind }
 !llvm.ident = !{!28}
 
 !0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
-!1 = distinct !DIGlobalVariable(name: "testList", scope: !2, file: !3, line: 40, type: !15, isLocal: false, isDefinition: true)
+!1 = distinct !DIGlobalVariable(name: "testList", scope: !2, file: !3, line: 60, type: !15, isLocal: false, isDefinition: true)
 !2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !3, producer: "clang version 21.0.0git (https://github.com/llvm/llvm-project.git 8122bb9dbe39a1dde77eb4aad76bf1c0e70b2d89)", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug, retainedTypes: !4, globals: !8, splitDebugInlining: false, nameTableKind: None)
-!3 = !DIFile(filename: "test/HeapOverFlow.c", directory: "/home/qiuy/OS-project248", checksumkind: CSK_MD5, checksum: "2d4dbdbe2aeb35323a1b4dbf4dd2aa4a")
+!3 = !DIFile(filename: "test/HeapOverFlow.c", directory: "/home/qiuy/OS-project248", checksumkind: CSK_MD5, checksum: "c621c36b0a9184822bfbfb506b2bd8ad")
 !4 = !{!5, !7}
 !5 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !6, size: 64)
 !6 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
 !7 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !5, size: 64)
 !8 = !{!0, !9}
 !9 = !DIGlobalVariableExpression(var: !10, expr: !DIExpression())
-!10 = distinct !DIGlobalVariable(scope: null, file: !3, line: 44, type: !11, isLocal: true, isDefinition: true)
+!10 = distinct !DIGlobalVariable(scope: null, file: !3, line: 64, type: !11, isLocal: true, isDefinition: true)
 !11 = !DICompositeType(tag: DW_TAG_array_type, baseType: !12, size: 80, elements: !13)
 !12 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
 !13 = !{!14}
 !14 = !DISubrange(count: 10)
-!15 = !DICompositeType(tag: DW_TAG_array_type, baseType: !16, size: 256, elements: !19)
+!15 = !DICompositeType(tag: DW_TAG_array_type, baseType: !16, size: 384, elements: !19)
 !16 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !17, size: 64)
 !17 = !DISubroutineType(types: !18)
 !18 = !{null, null}
 !19 = !{!20}
-!20 = !DISubrange(count: 4)
+!20 = !DISubrange(count: 6)
 !21 = !{i32 7, !"Dwarf Version", i32 5}
 !22 = !{i32 2, !"Debug Info Version", i32 3}
 !23 = !{i32 1, !"wchar_size", i32 4}
@@ -280,26 +350,73 @@ attributes #5 = { nounwind }
 !105 = !DILocation(line: 37, column: 8, scope: !61)
 !106 = !DILocation(line: 37, column: 3, scope: !61)
 !107 = !DILocation(line: 38, column: 1, scope: !61)
-!108 = distinct !DISubprogram(name: "main", scope: !3, file: !3, line: 42, type: !109, scopeLine: 42, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !32)
-!109 = !DISubroutineType(types: !110)
-!110 = !{!6}
-!111 = !DILocalVariable(name: "i", scope: !112, file: !3, line: 43, type: !113)
-!112 = distinct !DILexicalBlock(scope: !108, file: !3, line: 43, column: 3)
-!113 = !DIBasicType(name: "unsigned long", size: 64, encoding: DW_ATE_unsigned)
-!114 = !DILocation(line: 43, column: 22, scope: !112)
-!115 = !DILocation(line: 43, column: 8, scope: !112)
-!116 = !DILocation(line: 43, column: 29, scope: !117)
-!117 = distinct !DILexicalBlock(scope: !112, file: !3, line: 43, column: 3)
-!118 = !DILocation(line: 43, column: 31, scope: !117)
-!119 = !DILocation(line: 43, column: 3, scope: !112)
-!120 = !DILocation(line: 44, column: 26, scope: !121)
-!121 = distinct !DILexicalBlock(scope: !117, file: !3, line: 43, column: 78)
-!122 = !DILocation(line: 44, column: 5, scope: !121)
-!123 = !DILocation(line: 45, column: 14, scope: !121)
-!124 = !DILocation(line: 45, column: 5, scope: !121)
-!125 = !DILocation(line: 46, column: 3, scope: !121)
-!126 = !DILocation(line: 43, column: 74, scope: !117)
-!127 = !DILocation(line: 43, column: 3, scope: !117)
-!128 = distinct !{!128, !119, !129, !83}
-!129 = !DILocation(line: 46, column: 3, scope: !112)
-!130 = !DILocation(line: 47, column: 3, scope: !108)
+!108 = distinct !DISubprogram(name: "test4", scope: !3, file: !3, line: 40, type: !30, scopeLine: 40, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !32)
+!109 = !DILocalVariable(name: "n", scope: !108, file: !3, line: 41, type: !6)
+!110 = !DILocation(line: 41, column: 7, scope: !108)
+!111 = !DILocalVariable(name: "x", scope: !108, file: !3, line: 42, type: !5)
+!112 = !DILocation(line: 42, column: 8, scope: !108)
+!113 = !DILocation(line: 42, column: 40, scope: !108)
+!114 = !DILocation(line: 42, column: 38, scope: !108)
+!115 = !DILocation(line: 42, column: 19, scope: !108)
+!116 = !DILocation(line: 44, column: 3, scope: !108)
+!117 = !DILocation(line: 44, column: 8, scope: !108)
+!118 = !DILocation(line: 45, column: 3, scope: !108)
+!119 = !DILocation(line: 45, column: 5, scope: !108)
+!120 = !DILocation(line: 45, column: 7, scope: !108)
+!121 = !DILocation(line: 45, column: 12, scope: !108)
+!122 = !DILocation(line: 46, column: 8, scope: !108)
+!123 = !DILocation(line: 46, column: 3, scope: !108)
+!124 = !DILocation(line: 47, column: 1, scope: !108)
+!125 = distinct !DISubprogram(name: "test5", scope: !3, file: !3, line: 49, type: !30, scopeLine: 49, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !32)
+!126 = !DILocalVariable(name: "n", scope: !125, file: !3, line: 50, type: !6)
+!127 = !DILocation(line: 50, column: 7, scope: !125)
+!128 = !DILocalVariable(name: "x", scope: !125, file: !3, line: 51, type: !5)
+!129 = !DILocation(line: 51, column: 8, scope: !125)
+!130 = !DILocation(line: 51, column: 40, scope: !125)
+!131 = !DILocation(line: 51, column: 38, scope: !125)
+!132 = !DILocation(line: 51, column: 19, scope: !125)
+!133 = !DILocalVariable(name: "i", scope: !134, file: !3, line: 54, type: !6)
+!134 = distinct !DILexicalBlock(scope: !125, file: !3, line: 54, column: 3)
+!135 = !DILocation(line: 54, column: 12, scope: !134)
+!136 = !DILocation(line: 54, column: 8, scope: !134)
+!137 = !DILocation(line: 54, column: 19, scope: !138)
+!138 = distinct !DILexicalBlock(scope: !134, file: !3, line: 54, column: 3)
+!139 = !DILocation(line: 54, column: 24, scope: !138)
+!140 = !DILocation(line: 54, column: 21, scope: !138)
+!141 = !DILocation(line: 54, column: 3, scope: !134)
+!142 = !DILocation(line: 55, column: 12, scope: !143)
+!143 = distinct !DILexicalBlock(scope: !138, file: !3, line: 54, column: 32)
+!144 = !DILocation(line: 55, column: 5, scope: !143)
+!145 = !DILocation(line: 55, column: 7, scope: !143)
+!146 = !DILocation(line: 55, column: 10, scope: !143)
+!147 = !DILocation(line: 56, column: 3, scope: !143)
+!148 = !DILocation(line: 54, column: 28, scope: !138)
+!149 = !DILocation(line: 54, column: 3, scope: !138)
+!150 = distinct !{!150, !141, !151, !83}
+!151 = !DILocation(line: 56, column: 3, scope: !134)
+!152 = !DILocation(line: 57, column: 8, scope: !125)
+!153 = !DILocation(line: 57, column: 3, scope: !125)
+!154 = !DILocation(line: 58, column: 1, scope: !125)
+!155 = distinct !DISubprogram(name: "main", scope: !3, file: !3, line: 62, type: !156, scopeLine: 62, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !32)
+!156 = !DISubroutineType(types: !157)
+!157 = !{!6}
+!158 = !DILocalVariable(name: "i", scope: !159, file: !3, line: 63, type: !160)
+!159 = distinct !DILexicalBlock(scope: !155, file: !3, line: 63, column: 3)
+!160 = !DIBasicType(name: "unsigned long", size: 64, encoding: DW_ATE_unsigned)
+!161 = !DILocation(line: 63, column: 22, scope: !159)
+!162 = !DILocation(line: 63, column: 8, scope: !159)
+!163 = !DILocation(line: 63, column: 29, scope: !164)
+!164 = distinct !DILexicalBlock(scope: !159, file: !3, line: 63, column: 3)
+!165 = !DILocation(line: 63, column: 31, scope: !164)
+!166 = !DILocation(line: 63, column: 3, scope: !159)
+!167 = !DILocation(line: 64, column: 26, scope: !168)
+!168 = distinct !DILexicalBlock(scope: !164, file: !3, line: 63, column: 78)
+!169 = !DILocation(line: 64, column: 5, scope: !168)
+!170 = !DILocation(line: 65, column: 14, scope: !168)
+!171 = !DILocation(line: 65, column: 5, scope: !168)
+!172 = !DILocation(line: 66, column: 3, scope: !168)
+!173 = !DILocation(line: 63, column: 74, scope: !164)
+!174 = !DILocation(line: 63, column: 3, scope: !164)
+!175 = distinct !{!175, !166, !176, !83}
+!176 = !DILocation(line: 66, column: 3, scope: !159)
+!177 = !DILocation(line: 67, column: 3, scope: !155)

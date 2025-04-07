@@ -10,7 +10,7 @@ SOURCES := $(wildcard $(SRC_DIR)/*.cpp)
 OBJS := $(patsubst $(SRC_DIR)/%.cpp,$(OBJS_DIR)/%.o,$(SOURCES))
 
 LDFLAGS += $(shell $(LLVM_CONFIG) --ldflags)
-COMMON_FLAGS = -Wall -Wextra -lz3
+COMMON_FLAGS = -Wall -Wextra -lz3 -g
 CXXFLAGS += $(COMMON_FLAGS) $(shell $(LLVM_CONFIG) --cxxflags)
 CPPFLAGS += $(shell $(LLVM_CONFIG) --cppflags) -I$(SRC_DIR)
 

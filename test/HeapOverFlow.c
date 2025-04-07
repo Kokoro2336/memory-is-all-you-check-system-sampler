@@ -37,7 +37,26 @@ void test3() {
   free(x);
 }
 
-void (*testList[])() = {test0, test1, test2, test3};
+void test4() {
+  int n = 3;
+  int *x = (int *)malloc(sizeof(int) * n);
+  // error
+  x[n + 1] = 1;
+  free(x);
+}
+
+void test5() {
+  int n = 4;
+  int *x = (int *)malloc(sizeof(int) * n);
+
+  // error
+  for (int i = 0; i <= n; i++) {
+    x[i] = i;
+  }
+  free(x);
+}
+
+void (*testList[])() = {test0, test1, test2, test3, test4, test5};
 
 int main() {
   for (unsigned long i = 0; i < sizeof(testList) / sizeof(testList[0]); i++) {

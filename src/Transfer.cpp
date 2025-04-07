@@ -2,6 +2,7 @@
 #include "AnalysisTypes.h"
 #include "Checks.h"
 #include "Log.h"
+#include "SymbolManager.h"
 #include "debug.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfo.h"
@@ -9,27 +10,16 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include <cstdint>
+#include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Value.h>
 #include <z3++.h>
 
-inline z3::expr GetAllocaInstSize(AllocaInst *allocInst, State &state) {
-  // 获取 AllocaInst 的大小
-  auto sizeOpt = allocInst->getAllocationSizeInBits(DL);
-  if (sizeOpt.has_value()) {
-    return state.ctx->int_val(static_cast<int>(sizeOpt.value()) / 8);
-  } else {
-    WARN("Allocation size is unknown or dynamic");
-    std::string varName = "alloc_" + std::to_string(uniqueCount++);
-    return state.ctx->int_const(varName.c_str());
-  }
-}
-
 void handleAlloca(AllocaInst *allocInst, State &state) {
   // Handle alloca instruction
-  auto sizeExpr = GetAllocaInstSize(allocInst, state);
+  auto sizeExpr = state.symbolManager.GetAllocaInstSize(allocInst);
   PointsToEntry location{
       std::make_shared<MemoryLocation>(allocInst, sizeExpr, false),
-      state.ctx->int_val(0)};
+      state.symbolManager.GetStaticNum(0)};
   state.allocatedLocations.insert(location.location);
   state.pointsToMap[allocInst].insert(location);
 };
@@ -39,6 +29,7 @@ void handleStore(StoreInst *storeInst, State &state) {
   // *ptr = value
   Value *ptr = storeInst->getPointerOperand();
   Value *value = storeInst->getValueOperand();
+  exprSet exprset = state.symbolManager.valueToZ3Expr(value);
 
   // 指针指向的地址
   auto &ptrObjects = state.pointsToMap[ptr];
@@ -47,6 +38,9 @@ void handleStore(StoreInst *storeInst, State &state) {
   checkUsePtr(ptr, state, storeInst);
 
   for (auto &location : ptrObjects) {
+    // 如果value的符号在符号记录器中记录了，传递给ptr对应的内存地址
+    state.symbolManager.set({location.location->allocSite, location.offset},
+                            exprset);
     MemoryLocationKey key{location.location, location.offset};
     state.MemLocPointsTo[key] = valueObjects;
   }
@@ -66,6 +60,11 @@ void handleLoad(LoadInst *loadInst, State &state) {
 
   // 对于每个原指针指向的位点，如果他们也是指针，合并到mergedSet中
   for (auto &obj : ptrObjects) {
+    // 处理符号关系的合并
+    // 把ptr指向的内存位置的符号表达式合并到destVal的符号表达式中
+    state.symbolManager.add(destVal,
+                            state.symbolManager.valueToZ3Expr(
+                                {obj.location->allocSite, obj.offset}));
     MemoryLocationKey key{obj.location, obj.offset};
     auto &valueObjects = state.MemLocPointsTo[key];
     mergedSet.insert(valueObjects.begin(), valueObjects.end());
@@ -74,49 +73,14 @@ void handleLoad(LoadInst *loadInst, State &state) {
   state.pointsToMap[destVal] = mergedSet;
 }
 
-void handleEqual(Value *lhs, Value *rhs, State &state) {
-  // Handle equal instruction
-  // lhs = rhs
-  if (rhs->getType()->isPointerTy()) {
-    // 如果是指针的赋值
-    auto &rhsObjects = state.pointsToMap[rhs];
-    state.pointsToMap[lhs] = rhsObjects;
-  }
-}
-
-z3::expr valueToZ3Expr(Value *v, State &state) {
-  auto ctx = state.ctx;
-  if (ConstantInt *CI = dyn_cast<ConstantInt>(v)) {
-    // LOG("ConstantInt size : " + std::to_string(CI->getSExtValue()));
-    return ctx->int_val(CI->getSExtValue());
-  } else {
-    auto it = state.valueToExprMap.find(v);
-    if (it == state.valueToExprMap.end()) {
-      std::string varName =
-          v->getName().str() + "_" + std::to_string(uniqueCount++);
-      z3::expr expr = ctx->int_const(varName.c_str()).simplify();
-      state.valueToExprMap.insert({v, expr});
-      // LOG("Create new expr: " + expr.to_string() + " for " +
-      //     v->getName().str());
-      return expr;
-    } else {
-      // LOG("Reuse expr: " + it->second.to_string() + " for " +
-      //     v->getName().str());
-      return it->second;
-    }
-  }
-}
-
 void handleMalloc(CallInst *mallocInst, State &state) {
   // Handle malloc instruction
-  auto sizeExpr = valueToZ3Expr(mallocInst->getArgOperand(0), state);
-
-  // 打印出sizeExpr
-  // LOG("Malloc sizeExpr: " + sizeExpr.to_string());
+  auto sizeExpr =
+      state.symbolManager.valueToZ3Expr(mallocInst->getArgOperand(0));
 
   PointsToEntry location{
-      std::make_shared<MemoryLocation>(mallocInst, sizeExpr, true),
-      state.ctx->int_val(0)};
+      std::make_shared<MemoryLocation>(mallocInst, *sizeExpr.begin(), true),
+      state.symbolManager.GetStaticNum(0)};
 
   state.allocatedLocations.insert(location.location);
   state.pointsToMap[mallocInst].insert(location);
@@ -149,20 +113,20 @@ void handleFree(CallInst *freeInst, State &state) {
 
 z3::expr GetGEPOffsetExpr(GetElementPtrInst *GEP, State &state) {
   Type *baseType = GEP->getSourceElementType();
-  z3::expr offsetExpr = state.ctx->int_val(0);
+  z3::expr offsetExpr = state.symbolManager.GetStaticNum(0);
   Type *currtentType = baseType;
   // 如果只有一个 index，通常是简单的指针算术
   if (GEP->getNumIndices() == 1) {
     // 获取该 index 并转换为符号表达式
     Value *index = GEP->getOperand(1);
-    z3::expr indexExpr = valueToZ3Expr(index, state);
+    z3::expr indexExpr = *state.symbolManager.valueToZ3Expr(index).begin();
     uint64_t typeSize = DL.getTypeAllocSize(baseType);
-    z3::expr stepSize = state.ctx->int_val(typeSize);
+    z3::expr stepSize = state.symbolManager.GetStaticNum(typeSize);
     offsetExpr = indexExpr * stepSize;
   } else {
     for (unsigned i = 1; i < GEP->getNumIndices(); i++) {
       auto index = GEP->getOperand(i + 1);
-      auto indexExpr = valueToZ3Expr(index, state);
+      auto indexExpr = *state.symbolManager.valueToZ3Expr(index).begin();
       uint64_t typeSize = 0;
       if (auto *ST = dyn_cast<StructType>(currtentType)) {
         ConstantInt *indexCI = dyn_cast<ConstantInt>(index);
@@ -174,7 +138,7 @@ z3::expr GetGEPOffsetExpr(GetElementPtrInst *GEP, State &state) {
         typeSize = DL.getTypeAllocSize(elemType);
       }
 
-      z3::expr stepSIze = state.ctx->int_val(typeSize);
+      z3::expr stepSIze = state.symbolManager.GetStaticNum(typeSize);
       offsetExpr = offsetExpr + indexExpr * stepSIze;
       currtentType = GetElementPtrInst::getTypeAtIndex(currtentType, index);
     }
@@ -183,7 +147,6 @@ z3::expr GetGEPOffsetExpr(GetElementPtrInst *GEP, State &state) {
 }
 
 void handleGEP(GetElementPtrInst *GEP, State &state) {
-  auto ctx = state.ctx;
   Value *basePtr = GEP->getPointerOperand();
   PointsToSet &baseEntries = state.pointsToMap[basePtr];
   PointsToSet gepEntries;
@@ -220,10 +183,6 @@ State transfer(Instruction &I, const State &input) {
     handleLoad(loadInst, output);
   } else if (auto *callInst = dyn_cast<CallInst>(&I)) {
     handleCall(callInst, output);
-  } else if (auto *binaryInst = dyn_cast<BinaryOperator>(&I)) {
-    Value *lhs = binaryInst->getOperand(0);
-    Value *rhs = binaryInst->getOperand(1);
-    handleEqual(lhs, rhs, output);
   } else if (auto *gepInst = dyn_cast<GetElementPtrInst>(&I)) {
     handleGEP(gepInst, output);
   }

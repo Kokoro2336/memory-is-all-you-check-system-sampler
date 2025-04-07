@@ -1,3 +1,5 @@
+#ifndef CHECKS_H
+#define CHECKS_H
 
 #include "AnalysisTypes.h"
 
@@ -7,3 +9,5 @@ inline bool checkUnrecordedPtr(Value *ptr, State &state) {
 }
 bool checkUseAfterFree(Value *ptr, State &state);
 bool checkOutOfBound(Value *ptr, State &state);
+
+#endif

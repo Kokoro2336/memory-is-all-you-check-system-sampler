@@ -1,6 +1,7 @@
 #ifndef IN_ANALYSIS_TYPES_H
 #define IN_ANALYSIS_TYPES_H
 
+#include "SymbolManager.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Value.h"
@@ -68,10 +69,11 @@ struct State {
   std::map<MemoryLocationKey, PointsToSet> MemLocPointsTo;
   std::set<MemoryLocationPtr> freedLocations;
   std::set<MemoryLocationPtr> allocatedLocations;
-  std::map<Value *, z3::expr> valueToExprMap;
-  std::shared_ptr<z3::context> ctx;
 
-  State(std::shared_ptr<z3::context> ctx = nullptr) : ctx(ctx) {}
+  SymbolManager symbolManager;
+
+  State(std::shared_ptr<z3::context> ctx = std::make_shared<z3::context>())
+      : symbolManager(ctx) {}
 
   bool operator==(const State &other) const {
     return pointsToMap == other.pointsToMap &&

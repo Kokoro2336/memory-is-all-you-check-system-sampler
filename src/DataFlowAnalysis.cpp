@@ -1,4 +1,5 @@
 #include "DataFlowAnalysis.h"
+#include "SymbolManager.h"
 #include "Transfer.h"
 #include "debug.h"
 #include "llvm/IR/CFG.h"
@@ -21,7 +22,7 @@ void mergeState(State &dst, const State &src) {
                             src.freedLocations.end());
   dst.allocatedLocations.insert(src.allocatedLocations.begin(),
                                 src.allocatedLocations.end());
-  dst.ctx = src.ctx;
+  // MergeSymbolManaget(dst.symbolManager, src.symbolManager);
 }
 
 void mergePredecessors(State &state,
