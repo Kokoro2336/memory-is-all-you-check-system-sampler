@@ -7,6 +7,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/InstVisitor.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include <cstdint>
@@ -157,6 +158,37 @@ void handleGEP(GetElementPtrInst *GEP, State &state) {
   state.pointsToMap[GEP] = gepEntries;
 }
 
+void handleBinary(BinaryOperator *binOp, State &state) {
+  // 获取左右操作数的符号表达式集合
+  exprSet leftSet = state.symbolManager.valueToZ3Expr(binOp->getOperand(0));
+  exprSet rightSet = state.symbolManager.valueToZ3Expr(binOp->getOperand(1));
+  // 这里简单取各集合中的第一个表达式
+  z3::expr leftExpr = *leftSet.begin();
+  z3::expr rightExpr = *rightSet.begin();
+  z3::expr resultExpr = state.symbolManager.GetStaticNum(0);
+
+  // 根据二元操作符生成对应的符号表达式
+  switch (binOp->getOpcode()) {
+  case Instruction::Add:
+    resultExpr = leftExpr + rightExpr;
+    break;
+  case Instruction::Sub:
+    resultExpr = leftExpr - rightExpr;
+    break;
+  case Instruction::Mul:
+    resultExpr = leftExpr * rightExpr;
+    break;
+  case Instruction::SDiv:
+    resultExpr = leftExpr / rightExpr;
+    break;
+  default:
+    WARN("Unsupported binary operator: " + std::string(binOp->getOpcodeName()));
+    break;
+  }
+  // 将计算出来的结果更新到符号管理器中，传递到后续计算中
+  state.symbolManager.set(binOp, {resultExpr.simplify()});
+}
+
 void handleCall(CallInst *callInst, State &state) {
   // Handle call instruction
   Function *callee = callInst->getCalledFunction();
@@ -173,18 +205,42 @@ void handleCall(CallInst *callInst, State &state) {
   }
 }
 
+void handleOtherTwoInstructions(Instruction *I, State &state) {
+  // valueA = someIns(valueB)
+  // 直接进行符号转移
+  auto value = I->getOperand(0);
+  exprSet exprset = state.symbolManager.valueToZ3Expr(value);
+  state.symbolManager.set(I, exprset);
+}
+
+class TransferVisitor : public InstVisitor<TransferVisitor> {
+  State &state;
+
+public:
+  TransferVisitor(State &state) : state(state) {}
+  void visitAllocaInst(AllocaInst &allocInst) {
+    handleAlloca(&allocInst, state);
+  }
+  void visitStoreInst(StoreInst &storeInst) { handleStore(&storeInst, state); }
+  void visitLoadInst(LoadInst &loadInst) { handleLoad(&loadInst, state); }
+  void visitCallInst(CallInst &callInst) { handleCall(&callInst, state); }
+  void visitBinaryOperator(BinaryOperator &binOp) {
+    handleBinary(&binOp, state);
+  }
+  void visitGetElementPtrInst(GetElementPtrInst &GEP) {
+    handleGEP(&GEP, state);
+  }
+  void visitSExtInst(llvm::SExtInst &I) {
+    handleOtherTwoInstructions(&I, state);
+  }
+  void visitOtherInstructions(Instruction &I) {
+    handleOtherTwoInstructions(&I, state);
+  }
+};
+
 State transfer(Instruction &I, const State &input) {
   State output = input;
-  if (auto *allocInst = dyn_cast<AllocaInst>(&I)) {
-    handleAlloca(allocInst, output);
-  } else if (auto *storeInst = dyn_cast<StoreInst>(&I)) {
-    handleStore(storeInst, output);
-  } else if (auto *loadInst = dyn_cast<LoadInst>(&I)) {
-    handleLoad(loadInst, output);
-  } else if (auto *callInst = dyn_cast<CallInst>(&I)) {
-    handleCall(callInst, output);
-  } else if (auto *gepInst = dyn_cast<GetElementPtrInst>(&I)) {
-    handleGEP(gepInst, output);
-  }
+  TransferVisitor visitor(output);
+  visitor.visit(I);
   return output;
 }

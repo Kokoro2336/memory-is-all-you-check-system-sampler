@@ -11,6 +11,9 @@ void handleLoad(LoadInst *loadInst, State &state);
 void handleCall(CallInst *callInst, State &state);
 void handleMalloc(CallInst *mallocInst, State &state);
 void handleFree(CallInst *freeInst, State &state);
+void handleGEP(GetElementPtrInst *GEP, State &state);
+void handleBinary(BinaryOperator *binOp, State &state);
+void handleOtherTwoInstructions(Instruction *I, State &state);
 
 // transfer 函数负责对单个指令产生新的状态
 State transfer(Instruction &I, const State &input);

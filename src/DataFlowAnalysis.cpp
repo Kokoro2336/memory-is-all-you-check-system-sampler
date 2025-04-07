@@ -1,5 +1,4 @@
 #include "DataFlowAnalysis.h"
-#include "SymbolManager.h"
 #include "Transfer.h"
 #include "debug.h"
 #include "llvm/IR/CFG.h"
