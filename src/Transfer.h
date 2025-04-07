@@ -3,6 +3,7 @@
 
 #include "AnalysisTypes.h"
 #include "llvm/IR/Instructions.h"
+#include <memory>
 
 // 为各类指令声明处理函数
 void handleAlloca(AllocaInst *allocInst, State &state);
@@ -16,6 +17,7 @@ void handleBinary(BinaryOperator *binOp, State &state);
 void handleOtherTwoInstructions(Instruction *I, State &state);
 
 // transfer 函数负责对单个指令产生新的状态
-State transfer(Instruction &I, const State &input);
+// 采用原地更新算法避免不必要的拷贝
+void transfer(Instruction &I, std::shared_ptr<State> input);
 
 #endif // TRANSFER_H

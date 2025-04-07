@@ -238,9 +238,7 @@ public:
   }
 };
 
-State transfer(Instruction &I, const State &input) {
-  State output = input;
-  TransferVisitor visitor(output);
+void transfer(Instruction &I, std::shared_ptr<State> input) {
+  TransferVisitor visitor(*input);
   visitor.visit(I);
-  return output;
 }

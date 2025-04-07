@@ -1,8 +1,10 @@
 #include "DataFlowAnalysis.h"
+#include "AnalysisTypes.h"
 #include "Transfer.h"
 #include "debug.h"
 #include "llvm/IR/CFG.h"
 #include <map>
+#include <memory>
 #include <queue>
 #include <set>
 
@@ -24,13 +26,14 @@ void mergeState(State &dst, const State &src) {
   // MergeSymbolManaget(dst.symbolManager, src.symbolManager);
 }
 
-void mergePredecessors(State &state,
-                       const std::map<BasicBlock *, State> &blockStates,
-                       BasicBlock *BB) {
+void mergePredecessors(
+    std::shared_ptr<State> state,
+    const std::map<BasicBlock *, std::shared_ptr<State>> &blockStates,
+    BasicBlock *BB) {
   for (BasicBlock *pred : predecessors(BB)) {
     auto it = blockStates.find(pred);
     if (it != blockStates.end()) {
-      mergeState(state, it->second);
+      mergeState(*state, *(it->second));
     }
   }
 }
@@ -42,9 +45,9 @@ void runDataFlowAnalysis(Function &F) {
 
   std::queue<BasicBlock *> worklist;
   std::set<BasicBlock *> visited;
-  std::map<BasicBlock *, State> blockStates;
+  std::map<BasicBlock *, std::shared_ptr<State>> blockStates;
 
-  blockStates[entryBlock] = State(ctx);
+  blockStates[entryBlock] = std::make_shared<State>(ctx);
   worklist.push(entryBlock);
 
   while (!worklist.empty()) {
@@ -52,16 +55,18 @@ void runDataFlowAnalysis(Function &F) {
     worklist.pop();
 
     // 初始化当前状态并合并前驱状态
-    State currentState(ctx);
+    auto currentState = std::make_shared<State>(ctx);
     mergePredecessors(currentState, blockStates, BB);
 
-    State oldState = blockStates[BB];
     for (Instruction &I : *BB) {
-      currentState = transfer(I, currentState);
+      transfer(I, currentState);
     }
     visited.insert(BB);
 
-    if (currentState != oldState) {
+    auto oldState = blockStates[BB];
+
+    if (oldState == nullptr ||
+        *currentState != *oldState) { // Check if the state has changed
       blockStates[BB] = currentState;
       for (BasicBlock *succ : successors(BB)) {
         if (visited.find(succ) == visited.end()) {
