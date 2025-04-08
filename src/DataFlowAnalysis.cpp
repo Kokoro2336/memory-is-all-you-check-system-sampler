@@ -3,6 +3,7 @@
 #include "Transfer.h"
 #include "debug.h"
 #include "llvm/IR/CFG.h"
+#include <llvm/IR/BasicBlock.h>
 #include <map>
 #include <memory>
 #include <queue>
@@ -23,7 +24,7 @@ void mergeState(State &dst, const State &src) {
                             src.freedLocations.end());
   dst.allocatedLocations.insert(src.allocatedLocations.begin(),
                                 src.allocatedLocations.end());
-  // MergeSymbolManaget(dst.symbolManager, src.symbolManager);
+  dst.symbolManager.merge(src.symbolManager);
 }
 
 void mergePredecessors(
@@ -44,6 +45,7 @@ void runDataFlowAnalysis(Function &F) {
   std::shared_ptr<z3::context> ctx = std::make_shared<z3::context>();
 
   std::queue<BasicBlock *> worklist;
+  std::set<BasicBlock *> workListSet;
   std::set<BasicBlock *> visited;
   std::map<BasicBlock *, std::shared_ptr<State>> blockStates;
 
@@ -69,7 +71,9 @@ void runDataFlowAnalysis(Function &F) {
         *currentState != *oldState) { // Check if the state has changed
       blockStates[BB] = currentState;
       for (BasicBlock *succ : successors(BB)) {
-        if (visited.find(succ) == visited.end()) {
+        if (visited.find(succ) == visited.end() &&
+            workListSet.find(succ) == workListSet.end()) {
+          workListSet.insert(succ);
           worklist.push(succ);
         }
       }

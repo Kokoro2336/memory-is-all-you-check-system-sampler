@@ -26,15 +26,15 @@ using exprSet = std::set<z3::expr>;
 
 class SymbolManager {
   std::shared_ptr<z3::context> ctx;
-  // z3::expr_vector constraints;
   z3::solver solver;
+  z3::expr_vector constraints;
+  std::set<std::string> constraintsMap;
   std::map<ValueWithOffset, exprSet> valueToExprMap;
   std::map<int64_t, z3::expr> staticNumMap;
 
-  friend void MergeSymbolManaget(SymbolManager &dst, const SymbolManager &src);
-
 public:
-  SymbolManager(std::shared_ptr<z3::context> ctx) : ctx(ctx), solver(*ctx) {}
+  SymbolManager(std::shared_ptr<z3::context> ctx)
+      : ctx(ctx), solver(*ctx), constraints(*ctx) {}
 
   // value -> expr 如果已经存在则返回，没有则添加
   exprSet valueToZ3Expr(ValueWithOffset v);
@@ -53,8 +53,8 @@ public:
 
   z3::expr GetStaticNum(int64_t num);
   z3::expr GetAllocaInstSize(AllocaInst *allocInst);
-};
 
-void MergeSymbolManaget(SymbolManager &dst, const SymbolManager &src);
+  void merge(const SymbolManager &other);
+};
 
 #endif

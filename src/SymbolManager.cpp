@@ -72,7 +72,14 @@ void SymbolManager::set(Value *v, exprSet expset) {
   set({v, zero}, expset);
 }
 
-void SymbolManager::addConstraint(z3::expr &expr) { solver.add(expr); }
+void SymbolManager::addConstraint(z3::expr &expr) {
+  solver.add(expr);
+  constraints.push_back(expr);
+  std::string key = expr.to_string();
+  if (constraintsMap.find(key) == constraintsMap.end()) {
+    constraintsMap.insert(key);
+  }
+}
 
 z3::check_result SymbolManager::check() { return solver.check(); }
 
@@ -105,5 +112,27 @@ z3::expr SymbolManager::GetAllocaInstSize(AllocaInst *allocInst) {
   } else {
     WARN("Allocation size is dynamic");
     return *valueToZ3Expr(allocInst).begin();
+  }
+}
+
+void SymbolManager::merge(const SymbolManager &other) {
+  // merge ValueToExprMap
+  for (auto &entry : other.valueToExprMap) {
+    auto it = valueToExprMap.find(entry.first);
+    if (it == valueToExprMap.end()) {
+      valueToExprMap.insert(entry);
+    } else {
+      it->second.insert(entry.second.begin(), entry.second.end());
+    }
+  }
+  // merge staticNumMap
+  staticNumMap.insert(other.staticNumMap.begin(), other.staticNumMap.end());
+
+  // merge constraints
+  for (auto constraint : other.constraints) {
+    auto key = constraint.to_string();
+    if (constraintsMap.find(key) == constraintsMap.end()) {
+      addConstraint(constraint);
+    }
   }
 }

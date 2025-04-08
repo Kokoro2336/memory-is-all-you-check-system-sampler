@@ -56,7 +56,36 @@ void test5() {
   free(x);
 }
 
-void (*testList[])() = {test0, test1, test2, test3, test4, test5};
+// in branch
+void test6() {
+  int n = 4;
+  int b = 1;
+  int *x = (int *)malloc(sizeof(int) * n);
+  if (n > b) {
+    // error
+    x[n + 1] = 1;
+  } else {
+    x[0] = 1;
+  }
+  free(x);
+}
+
+void test7() {
+  int n = 4;
+  int b = 1;
+  int *x = (int *)malloc(sizeof(int) * n);
+  int t = 0;
+  if (n > b) {
+    // error
+    t = n + 1;
+  } else {
+    t += 4;
+  }
+  x[t] = 1;
+  free(x);
+}
+
+void (*testList[])() = {test0, test1, test2, test3, test4, test5, test6, test7};
 
 int main() {
   for (unsigned long i = 0; i < sizeof(testList) / sizeof(testList[0]); i++) {
