@@ -37,7 +37,8 @@ void handleStore(StoreInst *storeInst, State &state) {
   auto &ptrObjects = state.pointsToMap[ptr];
   auto &valueObjects = state.pointsToMap[value];
 
-  checkUsePtr(ptr, state, storeInst);
+  if (checkUsePtr(ptr, state, storeInst))
+    return;
 
   for (auto &location : ptrObjects) {
     // 如果value的符号在符号记录器中记录了，传递给ptr对应的内存地址
@@ -59,7 +60,8 @@ void handleLoad(LoadInst *loadInst, State &state) {
   auto &ptrObjects = state.pointsToMap[ptr];
   PointsToSet mergedSet; // 合并的内存位置集合
 
-  checkUsePtr(ptr, state, loadInst);
+  if (checkUsePtr(ptr, state, loadInst))
+    return;
 
   // 对于每个原指针指向的位点，如果他们也是指针，合并到mergedSet中
   for (auto &obj : ptrObjects) {

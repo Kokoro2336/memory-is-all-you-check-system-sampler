@@ -6,9 +6,9 @@
 bool checkOutOfBound(Value *ptr, State &state) {
   // 检查指针是否越界：只要有一个区域不安全就报告出界
   auto ctx = state.symbolManager.getContext();
-  z3::solver s(*ctx);
+  auto s = state.symbolManager.getSolver();
   auto &ptrObjects = state.pointsToMap[ptr];
-  z3::expr lowerBound = ctx->int_val(0);
+  auto lowerBound = state.symbolManager.GetStaticNum(0); // 偏移量下界
 
   // 构造一个整体的不安全条件（disjunction）
   z3::expr anyUnsafe = ctx->bool_val(false);
@@ -31,12 +31,12 @@ bool checkOutOfBound(Value *ptr, State &state) {
     }
   }
   // 添加总体不安全约束到求解器
+  s.push();
   s.add(anyUnsafe);
   // 如果存在不安全情况（总约束可满足），则认为指针出界
-  if (s.check() == z3::sat) {
-    return true; // 存在越界情况
-  }
-  return false; // 所有区域都安全
+  bool isUnsafe = s.check() == z3::sat;
+  s.pop();
+  return isUnsafe;
 }
 
 bool checkUseAfterFree(Value *ptr, State &state) {
@@ -50,14 +50,19 @@ bool checkUseAfterFree(Value *ptr, State &state) {
   return false;
 }
 
-void checkUsePtr(Value *ptr, State &state, Instruction *inst) {
+bool checkUsePtr(Value *ptr, State &state, Instruction *inst) {
+  bool flag = false;
   if (checkUnrecordedPtr(ptr, state)) {
     ERROR("Ptr Not Found in : " + getInstructionWithDebugInfo(inst));
+    flag = true;
   }
   if (checkUseAfterFree(ptr, state)) {
     ERROR("Use After free detected : " + getInstructionWithDebugInfo(inst));
+    flag = true;
   }
   if (checkOutOfBound(ptr, state)) {
     ERROR("Out of bound detected : " + getInstructionWithDebugInfo(inst));
+    flag = true;
   }
+  return flag;
 }

@@ -55,6 +55,7 @@ public:
   z3::expr GetAllocaInstSize(AllocaInst *allocInst);
 
   void merge(const SymbolManager &other);
+  z3::solver &getSolver() { return solver; }
 };
 
 #endif

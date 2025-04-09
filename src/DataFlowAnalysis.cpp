@@ -46,15 +46,16 @@ void runDataFlowAnalysis(Function &F) {
 
   std::queue<BasicBlock *> worklist;
   std::set<BasicBlock *> workListSet;
-  std::set<BasicBlock *> visited;
   std::map<BasicBlock *, std::shared_ptr<State>> blockStates;
 
   blockStates[entryBlock] = std::make_shared<State>(ctx);
   worklist.push(entryBlock);
+  workListSet.insert(entryBlock);
 
   while (!worklist.empty()) {
     BasicBlock *BB = worklist.front();
     worklist.pop();
+    // workListSet.erase(BB);
 
     // 初始化当前状态并合并前驱状态
     auto currentState = std::make_shared<State>(ctx);
@@ -63,7 +64,6 @@ void runDataFlowAnalysis(Function &F) {
     for (Instruction &I : *BB) {
       transfer(I, currentState);
     }
-    visited.insert(BB);
 
     auto oldState = blockStates[BB];
 
@@ -71,8 +71,7 @@ void runDataFlowAnalysis(Function &F) {
         *currentState != *oldState) { // Check if the state has changed
       blockStates[BB] = currentState;
       for (BasicBlock *succ : successors(BB)) {
-        if (visited.find(succ) == visited.end() &&
-            workListSet.find(succ) == workListSet.end()) {
+        if (workListSet.find(succ) == workListSet.end()) {
           workListSet.insert(succ);
           worklist.push(succ);
         }
