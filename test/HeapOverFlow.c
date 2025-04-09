@@ -28,6 +28,7 @@ void test3() {
   for (int i = 0; i < 2; i++) {
     x[i] = (int *)malloc(sizeof(int) * 2);
   }
+  x[0][1] = 1;
   x[1][1] = 1;
   // error
   x[2][2] = 1;
