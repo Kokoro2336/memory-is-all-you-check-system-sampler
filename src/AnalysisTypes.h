@@ -5,6 +5,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Value.h"
+#include <llvm/ADT/StringRef.h>
 #include <map>
 #include <memory>
 #include <set>
