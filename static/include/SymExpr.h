@@ -58,6 +58,7 @@ class VarSymExpr : public SymExpr {
     ~VarSymExpr() override = default;
     explicit VarSymExpr(std::string name) : name_(std::move(name)) {}
     Kind getKind() const override { return Kind::Var; }
+    std::string getName() const { return name_; }
 
     std::string name_;
 };
@@ -72,6 +73,9 @@ class BinarySymExpr : public SymExpr {
         : op_(op), lhs_(std::move(lhs)), rhs_(std::move(rhs)) {}
     ~BinarySymExpr() override = default;
     Kind getKind() const override { return Kind::Binary; }
+    Op getOp() const { return op_; }
+    SymExprPtr getLhs() const { return lhs_; }
+    SymExprPtr getRhs() const { return rhs_; }
 
     Op op_;
     SymExprPtr lhs_;
@@ -88,6 +92,9 @@ class CompareSymExpr : public SymExpr {
         : op_(op), lhs_(std::move(lhs)), rhs_(std::move(rhs)) {}
     ~CompareSymExpr() override = default;
     Kind getKind() const override { return Kind::Compare; }
+    Op getOp() const { return op_; }
+    SymExprPtr getLhs() const { return lhs_; }
+    SymExprPtr getRhs() const { return rhs_; }
 
     Op op_;
     SymExprPtr lhs_;
@@ -105,6 +112,8 @@ class RangeSymExpr : public VarSymExpr {
     ~RangeSymExpr() override = default;
 
     Kind getKind() const override { return Kind::Range; }
+    SymExprPtr getLow() const { return low_; }
+    SymExprPtr getHigh() const { return high_; }
 
     z3::expr getZ3Expr(SymbolManager& SM) const override;
     z3::expr getRangeConstraint(SymbolManager& SM) const;
@@ -121,7 +130,10 @@ class LocSymExpr : public VarSymExpr {
     ~LocSymExpr() override = default;
     LocSymExpr(std::string name, MemoryRegionPtr region)
         : VarSymExpr(std::move(name)), region_(std::move(region)) {}
+    explicit LocSymExpr(MemoryRegionPtr region)
+        : VarSymExpr("Loc"), region_(std::move(region)) {}
     Kind getKind() const override { return Kind::Loc; }
+    MemoryRegionPtr getRegion() const { return region_; }
 
     MemoryRegionPtr region_;
 };

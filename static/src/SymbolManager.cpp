@@ -1,6 +1,5 @@
 #include "SymbolManager.h"
 #include <memory>
-#include "debug.h"
 
 // 所有相同常数共用一个z3表达式
 z3::expr SymbolManager::getStaticNum(ConstType value) {

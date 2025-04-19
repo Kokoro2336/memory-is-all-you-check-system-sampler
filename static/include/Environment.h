@@ -6,19 +6,19 @@
 class Environment {
    public:
     llvm::DenseMap<llvm::Value*, SymExprPtr> env;
-    void Bind(llvm::Value* v, SymExprPtr&& expr) { env[v] = std::move(expr); }
-    SymExprPtr Lookup(llvm::Value* v) {
+    void bind(llvm::Value* v, SymExprPtr&& expr) { env[v] = std::move(expr); }
+    SymExprPtr lookup(llvm::Value* v) {
         auto it = env.find(v);
         if (it != env.end()) {
             return it->second;
         }
         return nullptr;
     }
-    void Unbind(llvm::Value* v) {
+    void unbind(llvm::Value* v) {
         auto it = env.find(v);
         if (it != env.end()) {
             env.erase(it);
         }
     }
-    void Clear() { env.clear(); }
+    void clear() { env.clear(); }
 };
