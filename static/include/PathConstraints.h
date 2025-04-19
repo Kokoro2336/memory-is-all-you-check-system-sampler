@@ -6,7 +6,7 @@
 class PathConstraints {
    public:
     std::vector<SymExpr::SymExprPtr> pathConstraints;
-    void AddConstraint(SymExpr::SymExprPtr expr) {
+    void AddConstraint(const SymExpr::SymExprPtr& expr) {
         pathConstraints.push_back(expr);
     }
     void Pop() {
@@ -22,7 +22,7 @@ class PathConstraints {
     }
 
     void ClearConstraints() { pathConstraints.clear(); }
-    std::vector<SymExpr::SymExprPtr> GetConstraints() {
+    std::vector<SymExpr::SymExprPtr> GetConstraints() const {
         return pathConstraints;
     }
 };

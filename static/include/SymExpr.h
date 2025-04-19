@@ -2,9 +2,11 @@
 
 #include <memory>
 #include <string>
+#include "z3++.h"
 
 class MemoryRegion;
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
+class SymbolManager;
 // 符号表达式的基类
 class SymExpr {
    public:
@@ -12,14 +14,20 @@ class SymExpr {
     enum class Kind { Const, Var, Binary, Compare, Loc, Range };
     virtual ~SymExpr() = default;
     virtual Kind getKind() const = 0;
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const;
 };
 
 // 编译期常量表达式
 class ConstSymExpr : public SymExpr {
    public:
+    using ConstSymExprPtr = std::shared_ptr<ConstSymExpr>;
     using ConstType = int64_t;
+
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
+
     ConstSymExpr(ConstType value) : value_(value) {}
     Kind getKind() const override { return Kind::Const; }
+
     bool operator==(const ConstSymExpr& other) const {
         return value_ == other.value_;
     }
@@ -39,6 +47,7 @@ class ConstSymExpr : public SymExpr {
 // 变量表达式
 class VarSymExpr : public SymExpr {
    public:
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
     VarSymExpr(std::string name) : name_(name) {}
     Kind getKind() const override { return Kind::Var; }
 
@@ -48,6 +57,7 @@ class VarSymExpr : public SymExpr {
 // 二元运算符表达式
 class BinarySymExpr : public SymExpr {
    public:
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
     enum class Op { Add, Sub, Mul, Div };
     BinarySymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
         : op_(op), lhs_(lhs), rhs_(rhs) {}
@@ -61,6 +71,7 @@ class BinarySymExpr : public SymExpr {
 // 比较表达式
 class CompareSymExpr : public SymExpr {
    public:
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
     enum class Op { Eq, Ne, Gt, Ge, Lt, Le };
     CompareSymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
         : op_(op), lhs_(lhs), rhs_(rhs) {}
@@ -72,9 +83,11 @@ class CompareSymExpr : public SymExpr {
 };
 
 // 范围表达式
-class RangeExpr : public SymExpr {
+class RangeSymExpr : public VarSymExpr {
    public:
-    RangeExpr(SymExprPtr low, SymExprPtr high) : low_(low), high_(high) {}
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
+    RangeSymExpr(std::string name, SymExprPtr low, SymExprPtr high)
+        : VarSymExpr(name), low_(low), high_(high) {}
     Kind getKind() const override { return Kind::Range; }
 
     SymExprPtr low_;
@@ -82,9 +95,11 @@ class RangeExpr : public SymExpr {
 };
 
 // 指针表达式
-class LocExpr : public SymExpr {
+class LocSymExpr : public VarSymExpr {
    public:
-    LocExpr(MemoryRegionPtr region) : region_(region) {}
+    virtual z3::expr getZ3Expr(SymbolManager& SM) const override;
+    LocSymExpr(std::string name, MemoryRegionPtr region)
+        : VarSymExpr(name), region_(region) {}
     Kind getKind() const override { return Kind::Loc; }
 
     MemoryRegionPtr region_;

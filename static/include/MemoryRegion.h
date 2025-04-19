@@ -1,4 +1,6 @@
 #pragma once
+#include <utility>
+
 #include "SymExpr.h"
 #include "llvm/IR/Instruction.h"
 
@@ -10,7 +12,7 @@ class MemoryRegion {
     SymExpr::SymExprPtr size = nullptr;
     virtual ~MemoryRegion() = default;
     virtual RegionType getType() const = 0;
-    MemoryRegion(SymExpr::SymExprPtr size) : size(size) {}
+    explicit MemoryRegion(SymExpr::SymExprPtr size) : size(std::move(size)) {}
 };
 
 // 动态分配的内存区域(malloc)
@@ -19,10 +21,10 @@ class SymbolicRegion : public MemoryRegion {
     const llvm::Instruction* allocInst;
     SymbolicRegion(const llvm::Instruction* inst, SymExpr::SymExprPtr size,
                    bool isFreed = false)
-        : MemoryRegion(size), allocInst(inst), isFreed_(isFreed) {}
+        : MemoryRegion(std::move(size)), allocInst(inst), isFreed_(isFreed) {}
     void setFreed() { isFreed_ = true; }
     bool isFreed() const { return isFreed_; }
-    RegionType getType() const { return RegionType::Symbolic; }
+    RegionType getType() const override { return RegionType::Symbolic; }
 
    private:
     bool isFreed_ = false;
@@ -33,7 +35,7 @@ class VarRegion : public MemoryRegion {
    public:
     const llvm::Value* var;
     VarRegion(const llvm::Value* v, SymExpr::SymExprPtr size)
-        : MemoryRegion(size), var(v) {}
+        : MemoryRegion(std::move(size)), var(v) {}
     RegionType getType() const override { return RegionType::Var; }
 };
 
@@ -44,6 +46,8 @@ class ElementRegion : public MemoryRegion {
     SymExpr::SymExprPtr offset;
     ElementRegion(MemoryRegion::MemoryRegionPtr base,
                   SymExpr::SymExprPtr offset, SymExpr::SymExprPtr size)
-        : MemoryRegion(size), base(base), offset(offset) {}
+        : MemoryRegion(std::move(size)),
+          base(std::move(base)),
+          offset(std::move(offset)) {}
     RegionType getType() const override { return RegionType::Element; }
 };

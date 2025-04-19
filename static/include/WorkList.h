@@ -20,6 +20,6 @@ class WorkList {
     std::map<llvm::BasicBlock*,
              std::unordered_set<ProgramState::ProgramStatePtr>>
         stateCache;
-    WorkList(llvm::Function* F) : F(F) {}
+    explicit WorkList(llvm::Function* F) : F(F) {}
     void run();
 };

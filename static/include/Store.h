@@ -6,17 +6,18 @@
 class Store {
    public:
     llvm::DenseMap<MemoryRegion::MemoryRegionPtr, SymExpr::SymExprPtr> store;
-    void Bind(MemoryRegion::MemoryRegionPtr region, SymExpr::SymExprPtr expr) {
+    void Bind(const MemoryRegion::MemoryRegionPtr& region,
+              const SymExpr::SymExprPtr& expr) {
         store[region] = expr;
     }
-    SymExpr::SymExprPtr Lookup(MemoryRegion::MemoryRegionPtr region) {
+    SymExpr::SymExprPtr Lookup(const MemoryRegion::MemoryRegionPtr& region) {
         auto it = store.find(region);
         if (it != store.end()) {
             return it->second;
         }
         return nullptr;
     }
-    void Unbind(MemoryRegion::MemoryRegionPtr region) {
+    void Unbind(const MemoryRegion::MemoryRegionPtr& region) {
         auto it = store.find(region);
         if (it != store.end()) {
             store.erase(it);

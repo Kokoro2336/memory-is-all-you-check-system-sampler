@@ -1,16 +1,12 @@
 #pragma once
 
-#include <llvm/IR/BasicBlock.h>
 #include <unordered_set>
 #include "Environment.h"
 #include "MemoryRegion.h"
 #include "PathConstraints.h"
 #include "Store.h"
-#include "SymbolManager.h"
 #include "llvm/Analysis/LoopInfo.h"
-#include "llvm/IR/Instruction.h"
-#include "llvm/IR/Instructions.h"
-#include "unordered_set"
+#include "llvm/IR/BasicBlock.h"
 
 class WorkList;
 using MemoryRegionSet = std::unordered_set<MemoryRegion::MemoryRegionPtr>;
