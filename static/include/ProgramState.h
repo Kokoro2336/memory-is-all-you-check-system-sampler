@@ -9,7 +9,7 @@
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
-using MemoryRegionSet = std::unordered_set<MemoryRegion::MemoryRegionPtr>;
+using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
 class ProgramState {
    public:
     using ProgramStatePtr = std::shared_ptr<ProgramState>;

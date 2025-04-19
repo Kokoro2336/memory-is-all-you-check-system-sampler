@@ -17,11 +17,11 @@ class SymbolManager {
     z3::solver solver;
 
     SymbolManager() : solver(ctx) {}
-    z3::expr getZ3Expr(const SymExpr::SymExprPtr& expr);
+    z3::expr getZ3Expr(const SymExprPtr& expr);
     z3::expr getStaticNum(ConstType value);
     // 通过id获取z3表达式,可能会返回空值(还未缓存)
     std::optional<z3::expr> getZ3Expr(IdType id);
     bool CheckFeasible(PathConstraints& pathConstraints);
     bool CheckFeasible(PathConstraints& pathConstraints,
-                       const SymExpr::SymExprPtr& expr);
+                       const SymExprPtr& expr);
 };

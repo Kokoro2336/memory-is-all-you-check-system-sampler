@@ -1,4 +1,6 @@
-#include "../include/SymbolManager.h"
+#include "SymbolManager.h"
+#include <memory>
+#include "debug.h"
 
 // 所有相同常数共用一个z3表达式
 z3::expr SymbolManager::getStaticNum(ConstType value) {
@@ -12,9 +14,11 @@ z3::expr SymbolManager::getStaticNum(ConstType value) {
 }
 
 // 根据缓存的符号表达式获取z3表达式,如果没有缓存则计算并缓存
-z3::expr SymbolManager::getZ3Expr(const SymExpr::SymExprPtr& expr) {
+z3::expr SymbolManager::getZ3Expr(const SymExprPtr& expr) {
     if (expr->getKind() == SymExpr::Kind::Const) {
-        return getStaticNum(static_cast<ConstSymExpr*>(expr.get())->value_);
+        // 使用static_cast来转换为ConstSymExprPtr
+        return getStaticNum(
+            std::static_pointer_cast<ConstSymExpr>(expr)->getValue());
     }
     auto id = expr->getId();
     auto it = exprCache.find(id);
@@ -46,7 +50,7 @@ bool SymbolManager::CheckFeasible(PathConstraints& pathConstraints) {
     return result == z3::check_result::sat;
 }
 bool SymbolManager::CheckFeasible(PathConstraints& pathConstraints,
-                                  const SymExpr::SymExprPtr& expr) {
+                                  const SymExprPtr& expr) {
     solver.push();
     for (auto& constraint : pathConstraints.GetConstraints()) {
         z3::expr z3_expr = getZ3Expr(constraint);

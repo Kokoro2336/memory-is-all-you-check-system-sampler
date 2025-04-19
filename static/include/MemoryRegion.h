@@ -7,19 +7,19 @@
 // 对内存位置的建模
 class MemoryRegion {
    public:
-    using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
     enum class RegionType { Symbolic, Var, Element };
-    SymExpr::SymExprPtr size = nullptr;
+    SymExprPtr size = nullptr;
     virtual ~MemoryRegion() = default;
     virtual RegionType getType() const = 0;
-    explicit MemoryRegion(SymExpr::SymExprPtr size) : size(std::move(size)) {}
+    explicit MemoryRegion(SymExprPtr size) : size(std::move(size)) {}
 };
+using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 
 // 动态分配的内存区域(malloc)
 class SymbolicRegion : public MemoryRegion {
    public:
     const llvm::Instruction* allocInst;
-    SymbolicRegion(const llvm::Instruction* inst, SymExpr::SymExprPtr size,
+    SymbolicRegion(const llvm::Instruction* inst, SymExprPtr size,
                    bool isFreed = false)
         : MemoryRegion(std::move(size)), allocInst(inst), isFreed_(isFreed) {}
     void setFreed() { isFreed_ = true; }
@@ -34,7 +34,7 @@ class SymbolicRegion : public MemoryRegion {
 class VarRegion : public MemoryRegion {
    public:
     const llvm::Value* var;
-    VarRegion(const llvm::Value* v, SymExpr::SymExprPtr size)
+    VarRegion(const llvm::Value* v, SymExprPtr size)
         : MemoryRegion(std::move(size)), var(v) {}
     RegionType getType() const override { return RegionType::Var; }
 };
@@ -42,10 +42,9 @@ class VarRegion : public MemoryRegion {
 // 子区域
 class ElementRegion : public MemoryRegion {
    public:
-    MemoryRegion::MemoryRegionPtr base;
-    SymExpr::SymExprPtr offset;
-    ElementRegion(MemoryRegion::MemoryRegionPtr base,
-                  SymExpr::SymExprPtr offset, SymExpr::SymExprPtr size)
+    MemoryRegionPtr base;
+    SymExprPtr offset;
+    ElementRegion(MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size)
         : MemoryRegion(std::move(size)),
           base(std::move(base)),
           offset(std::move(offset)) {}

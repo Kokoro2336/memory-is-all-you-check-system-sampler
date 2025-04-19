@@ -1,8 +1,8 @@
-#include "../include/SymExpr.h"
+#include "SymExpr.h"
 #include <cassert>
 #include <optional>
 #include <string>
-#include "../include/SymbolManager.h"
+#include "SymbolManager.h"
 #include "debug.h"
 
 namespace {
@@ -13,7 +13,7 @@ int64_t unique_var_id = 0;
 SymExpr::SymExpr() : id_(unique_id++) {}
 
 z3::expr ConstSymExpr::getZ3Expr(SymbolManager& SM) const {
-    return SM.ctx.int_val(value_);
+    return SM.getStaticNum(value_);
 }
 
 z3::expr VarSymExpr::getZ3Expr(SymbolManager& SM) const {
