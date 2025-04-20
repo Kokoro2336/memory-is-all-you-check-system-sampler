@@ -2,11 +2,11 @@
 
 #include <llvm/IR/Value.h>
 #include <unordered_set>
-#include "Environment.h"
+#include "BindMap.h"
 #include "MemoryRegion.h"
 #include "PathConstraints.h"
-#include "Store.h"
 #include "SymExpr.h"
+#include "SymbolManager.h"
 #include "TransferVisitor.h"
 
 #include "llvm/Analysis/LoopInfo.h"
@@ -17,8 +17,7 @@ using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
 class ProgramState {
    public:
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
-    Environment env;
-    Store store;
+
     MemoryRegionSet mallocatedRegions;
     PathConstraints pathConstraints;
     SymbolManager& SM;
@@ -29,20 +28,20 @@ class ProgramState {
 
     // env
     void envBind(llvm::Value* v, SymExprPtr&& expr) {
-        env.bind(v, std::move(expr));
+        env_.bind(v, std::move(expr));
     }
-    void envUnbind(llvm::Value* v) { env.unbind(v); }
-    void envClear() { env.clear(); }
-    SymExprPtr envLookup(llvm::Value* v) { return env.lookup(v); }
+    void envUnbind(llvm::Value* v) { env_.unbind(v); }
+    void envClear() { env_.clear(); }
+    SymExprPtr envLookup(llvm::Value* v) { return env_.lookup(v); }
 
     // store
     void storeBind(const MemoryRegionPtr& region, const SymExprPtr& expr) {
-        store.bind(region, expr);
+        store_.bind(region, expr);
     }
-    void storeUnbind(const MemoryRegionPtr& region) { store.unbind(region); }
-    void storeClear() { store.clear(); }
+    void storeUnbind(const MemoryRegionPtr& region) { store_.unbind(region); }
+    void storeClear() { store_.clear(); }
     SymExprPtr storeLookup(const MemoryRegionPtr& region) {
-        return store.lookup(region);
+        return store_.lookup(region);
     }
 
     SymExprPtr value2SymExpr(llvm::Value* V);
@@ -52,5 +51,8 @@ class ProgramState {
 
    private:
     inline void transfer(llvm::Instruction& I);
+
     TransferVisitor tv_;
+    BindMap<llvm::Value*, SymExprPtr> env_;
+    BindMap<MemoryRegionPtr, SymExprPtr> store_;
 };

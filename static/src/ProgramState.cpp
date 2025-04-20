@@ -20,7 +20,7 @@ inline void ProgramState::transfer(llvm::Instruction& I) {
 
 SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     // 首先尝试从环境中查找
-    if (auto expr = env.lookup(V)) {
+    if (auto expr = env_.lookup(V)) {
         return expr;
     }
     // 生成一个新的 SymExpr

@@ -11,15 +11,12 @@ void testConstSymExpr(SymbolManager& SM) {
 
     ASSERT(const_expr_ptr->getKind() == SymExpr::Kind::Const,
            " Kind should be Const ");
-    ASSERT(const_expr_ptr->value_ == 42, " Value should be 42 ");
+    ASSERT(const_expr_ptr->getValue() == 42, " Value should be 42 ");
     ASSERT((SM.getZ3Expr(const_expr_ptr).is_int() &&
             SM.getZ3Expr(const_expr_ptr).get_numeral_int() == 42),
            " Z3 expression should be equal to 42 ");
-    ASSERT(SM.getZ3Expr(const_expr_ptr->getId())->get_numeral_int() == 42,
+    ASSERT(SM.getZ3Expr(const_expr_ptr).get_numeral_int() == 42,
            "getZ3Expr should return the same z3 expression");
-
-    ASSERT(const_expr_ptr->getId() != const_expr_ptr_2->getId(),
-           "getId should not be the same");
 
     LOG("The const_expr's z3::expr is: " +
         SM.getZ3Expr(const_expr_ptr).to_string());
@@ -33,14 +30,13 @@ void testConstSymExpr(SymbolManager& SM) {
 void testVarSymExpr(SymbolManager& SM) {
     VarSymExprPtr var_expr_ptr = std::make_shared<VarSymExpr>("x");
     z3::expr var_expr_1 = SM.getZ3Expr(var_expr_ptr);
-    auto var_expr_2_op = SM.getZ3Expr(var_expr_ptr->getId());
-    ASSERT(var_expr_2_op.has_value(),
-           "getZ3Expr should return a z3 expression");
-    const z3::expr& var_expr_2 = *var_expr_2_op;
+    auto var_expr_2_op = SM.getZ3Expr(var_expr_ptr);
+
+    const z3::expr& var_expr_2 = var_expr_2_op;
 
     ASSERT(var_expr_ptr->getKind() == SymExpr::Kind::Var,
            " Kind should be Var ");
-    ASSERT((var_expr_ptr->name_[0] == 'x'), " Name should include 'x' ");
+    ASSERT((var_expr_ptr->getName()[0] == 'x'), " Name should include 'x' ");
 
     z3::expr bool_expr_1 = SM.ctx.bool_val(var_expr_1 == var_expr_2);
     ASSERT(bool_expr_1.is_true(),
@@ -87,7 +83,7 @@ void testBinarySymExpr(SymbolManager& SM) {
 
     ASSERT(binary_expr_ptr_1->getKind() == SymExpr::Kind::Binary,
            " Kind should be Binary ");
-    ASSERT(binary_expr_ptr_1->op_ == BinarySymExpr::Op::Add,
+    ASSERT(binary_expr_ptr_1->getOp() == BinarySymExpr::Op::Add,
            " Op should be Add ");
 
     ASSERT(bool_expr_1.is_true(),
