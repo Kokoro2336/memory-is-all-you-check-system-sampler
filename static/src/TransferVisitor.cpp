@@ -78,13 +78,28 @@ bool isValueSafe(const PtrType& value_expr, llvm::Instruction* inst) {
 template <typename Target, typename PtrType>
 inline decltype(auto) safeStaticPointerCast(const PtrType& ptr) {
     if (ptr->getKind() != Target::KindT) {
-        ASSERT(0, "This ptr is not the correct kind . ");
+        ASSERT(0, "This ptr is not the correct kind .");
+    }
+    return std::static_pointer_cast<Target>(ptr);
+}
+
+template <typename Target, typename PtrType>
+inline decltype(auto) safeStaticPointerCast(const PtrType& ptr,
+                                            llvm::Instruction* inst) {
+    if (ptr->getKind() != Target::KindT) {
+        ASSERT(0, "This ptr is not the correct kind ." +
+                      getInstructionWithDebugInfo(inst));
     }
     return std::static_pointer_cast<Target>(ptr);
 }
 
 inline decltype(auto) getLocFromPtr(const SymExprPtr& ptr) {
     return safeStaticPointerCast<LocSymExpr>(ptr)->getRegion();
+}
+
+inline decltype(auto) getLocFromPtr(const SymExprPtr& ptr,
+                                    llvm::Instruction* inst) {
+    return safeStaticPointerCast<LocSymExpr>(ptr, inst)->getRegion();
 }
 
 SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
@@ -132,7 +147,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     // *ptr = value;
     Value* ptr = storeInst->getPointerOperand();
     Value* value = storeInst->getValueOperand();
-    auto value_expr = ps_.envLookup(value);
+    auto value_expr = ps_.value2SymExpr(value);
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
 
@@ -142,9 +157,10 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     }
     // checker.checkPtrUse(ptr_expr);
     // Store the value in the location pointed to by ptr
-    auto loc = getLocFromPtr(ptr_expr);
+    auto loc = getLocFromPtr(ptr_expr, storeInst);
     ps_.storeBind(loc, value_expr);
 }
+
 void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     // value = *ptr;
     Value* ptr = loadInst->getPointerOperand();
@@ -156,7 +172,7 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     }
     // checker.checkPtrUse(ptr_expr);
     // Load the value from the location pointed to by ptr
-    auto loc = getLocFromPtr(ptr_expr);
+    auto loc = getLocFromPtr(ptr_expr, loadInst);
     auto loc_expr = ps_.storeLookup(loc);
     // Bind the loaded value to the value variable
     ps_.envBind(value, std::move(loc_expr));
@@ -200,7 +216,7 @@ void TransferVisitor::HandleFree(llvm::CallInst* callInst) {
         return;
     }
     // Unbind the region from the store
-    auto loc = getLocFromPtr(ptr_expr);
+    auto loc = getLocFromPtr(ptr_expr, callInst);
     auto symbolic_region = safeStaticPointerCast<SymbolicRegion>(loc);
     if (symbolic_region->isFreed()) {
         ERROR("double free" + getInstructionWithDebugInfo(callInst));
@@ -213,8 +229,8 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     // Handle binary operations
     Value* lhs = binOp->getOperand(0);
     Value* rhs = binOp->getOperand(1);
-    auto lhs_expr = ps_.envLookup(lhs);
-    auto rhs_expr = ps_.envLookup(rhs);
+    auto lhs_expr = ps_.value2SymExpr(lhs);
+    auto rhs_expr = ps_.value2SymExpr(rhs);
     if (!isValueSafe(lhs_expr, binOp) || !isValueSafe(rhs_expr, binOp))
         return;
 
@@ -227,10 +243,8 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     // Handle integer comparisons
     Value* lhs = icmpInst->getOperand(0);
     Value* rhs = icmpInst->getOperand(1);
-    auto lhs_expr = ps_.envLookup(lhs);
-    auto rhs_expr = ps_.envLookup(rhs);
-    if (!isValueSafe(lhs_expr, icmpInst) || !isValueSafe(rhs_expr, icmpInst))
-        return;
+    auto lhs_expr = ps_.value2SymExpr(lhs);
+    auto rhs_expr = ps_.value2SymExpr(rhs);
 
     CompareSymExpr::Op op = ConvertICmpPredicate(icmpInst->getPredicate());
     auto result_expr = ps_.createCompare(lhs_expr, rhs_expr, op);
@@ -256,7 +270,7 @@ void TransferVisitor::handleGetElementPtrInst(
     if (!isValueSafe(ptr_expr, GepInst)) {
         return;
     }
-    auto base_loc = getLocFromPtr(ptr_expr);
+    auto base_loc = getLocFromPtr(ptr_expr, GepInst);
     // Create a new region for the GEP
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, ps_.createConst(0));

@@ -46,9 +46,10 @@ set_target_properties(RunTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/static/bin
 )
 
-# 添加测试
-enable_testing()
-add_test(NAME MyTest COMMAND RunTests)
-set_tests_properties(MyTest PROPERTIES
-    TIMEOUT 10
+# main file
+file(GLOB_RECURSE MAIN_FILES ${CMAKE_SOURCE_DIR}/static/main.cpp)
+add_executable(OSProject248 ${MAIN_FILES})
+target_link_libraries(OSProject248 PRIVATE MyStaticLib ${llvm_libs} z3)
+set_target_properties(OSProject248 PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/static
 )

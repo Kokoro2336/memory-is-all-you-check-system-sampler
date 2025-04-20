@@ -5,6 +5,7 @@
 #include "SymExpr.h"
 
 void ProgramState::processBasicBlock(llvm::BasicBlock* BB) {
+    // 暂时只能处理一个基本块，不添加其他的工作项
     for (auto& instruction : *BB) {
         transfer(instruction);
     }
