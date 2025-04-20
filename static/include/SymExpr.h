@@ -101,6 +101,8 @@ class RangeSymExpr : public VarSymExpr {
         : VarSymExpr(std::move(name)),
           low_(std::move(low)),
           high_(std::move(high)) {}
+    RangeSymExpr(SymExprPtr low, SymExprPtr high)
+        : VarSymExpr("Range"), low_(std::move(low)), high_(std::move(high)) {}
     ~RangeSymExpr() override = default;
 
     Kind getKind() const override { return Kind::Range; }

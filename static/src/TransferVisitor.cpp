@@ -90,7 +90,7 @@ void TransferVisitor::HandleMalloc(llvm::CallInst* callInst) {
     // Create a new symbolic region for the malloc
     auto region = std::make_shared<SymbolicRegion>(callInst, size_expr);
     // Create a new LocSymExpr for the ptr returned by malloc
-    auto ptr_expr = std::make_shared<LocSymExpr>(region);
+    auto ptr_expr = ps_.createLoc(region);  // create a new LocSymExpr
     // Bind the ptr to the environment
     ps_.envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions

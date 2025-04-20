@@ -29,6 +29,7 @@ class SymbolicRegion : public MemoryRegion {
    private:
     bool isFreed_ = false;
 };
+using SymbolicRegionPtr = std::shared_ptr<SymbolicRegion>;
 
 // 全局变量或栈变量
 class VarRegion : public MemoryRegion {
@@ -38,6 +39,7 @@ class VarRegion : public MemoryRegion {
         : MemoryRegion(std::move(size)), var(v) {}
     RegionType getType() const override { return RegionType::Var; }
 };
+using VarRegionPtr = std::shared_ptr<VarRegion>;
 
 // 子区域
 class ElementRegion : public MemoryRegion {
@@ -50,3 +52,4 @@ class ElementRegion : public MemoryRegion {
           offset(std::move(offset)) {}
     RegionType getType() const override { return RegionType::Element; }
 };
+using ElementRegionPtr = std::shared_ptr<ElementRegion>;

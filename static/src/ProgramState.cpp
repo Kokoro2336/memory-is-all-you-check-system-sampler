@@ -23,13 +23,12 @@ SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     if (auto expr = env_.lookup(V)) {
         return expr;
     }
-    // 生成一个新的 SymExpr
     SymExprPtr ptr = nullptr;
     // Constant
     if (auto* ci = llvm::dyn_cast<llvm::ConstantInt>(V)) {
-        ptr = std::make_shared<ConstSymExpr>(ci->getValue().getZExtValue());
+        ptr = createConst(ci->getValue().getZExtValue());
     } else {
-        ptr = std::make_shared<VarSymExpr>(V->getName().str());
+        ptr = createVar(V->getName().str());
     }
     return ptr;
 }

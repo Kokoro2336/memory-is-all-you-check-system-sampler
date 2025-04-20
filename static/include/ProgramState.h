@@ -4,8 +4,10 @@
 #include <unordered_set>
 #include "BindMap.h"
 #include "MemoryRegion.h"
+#include "MemoryRegionFactory.h"
 #include "PathConstraints.h"
 #include "SymExpr.h"
+#include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
 
@@ -44,7 +46,44 @@ class ProgramState {
         return store_.lookup(region);
     }
 
+    // Symexpr
+
+    ConstSymExprPtr createConst(ConstType value) {
+        return exprFactory_->createConst(value);
+    }
+    VarSymExprPtr createVar(std::string name) {
+        return exprFactory_->createVar(std::move(name));
+    }
+    BinarySymExprPtr createBinary(SymExprPtr lhs, SymExprPtr rhs,
+                                  BinarySymExpr::Op op) {
+        return exprFactory_->createBinary(std::move(lhs), std::move(rhs), op);
+    }
+    CompareSymExprPtr createCompare(SymExprPtr lhs, SymExprPtr rhs,
+                                    CompareSymExpr::Op op) {
+        return exprFactory_->createCompare(std::move(lhs), std::move(rhs), op);
+    }
+    RangeSymExprPtr createRange(SymExprPtr lhs, SymExprPtr rhs) {
+        return exprFactory_->createRange(std::move(lhs), std::move(rhs));
+    }
+    LocSymExprPtr createLoc(MemoryRegionPtr region) {
+        return exprFactory_->createLoc(std::move(region));
+    }
     SymExprPtr value2SymExpr(llvm::Value* V);
+
+    // MemoryRegion
+
+    SymbolicRegionPtr createSymbolicRegion(const llvm::Instruction* inst,
+                                           SymExprPtr size) {
+        return regionFactory_->createSymbolicRegion(inst, std::move(size));
+    }
+    VarRegionPtr createVarRegion(const llvm::Value* v, SymExprPtr size) {
+        return regionFactory_->createVarRegion(v, std::move(size));
+    }
+    ElementRegionPtr createElementRegion(MemoryRegionPtr base,
+                                         SymExprPtr offset, SymExprPtr size) {
+        return regionFactory_->createElementRegion(
+            std::move(base), std::move(offset), std::move(size));
+    }
 
     void processBasicBlock(llvm::BasicBlock*);
     void processLoopHeader(llvm::BasicBlock*, llvm::Loop*);
@@ -55,4 +94,7 @@ class ProgramState {
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
     BindMap<MemoryRegionPtr, SymExprPtr> store_;
+    SymExprFactoryPtr exprFactory_ = std::make_shared<DefaultSymExprFactory>();
+    MemoryRegionFactoryPtr regionFactory_ =
+        std::make_shared<DefaultMemoryRegionFactory>();
 };
