@@ -1,5 +1,6 @@
 #pragma once
 
+#include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Value.h>
 #include <unordered_set>
 #include "BindMap.h"
@@ -24,9 +25,10 @@ class ProgramState {
     PathConstraints pathConstraints;
     SymbolManager& SM;
     WorkList& workList;
+    llvm::DataLayout& DL;
 
-    ProgramState(SymbolManager& SM, WorkList& workList)
-        : SM(SM), workList(workList), tv_(*this) {}
+    ProgramState(SymbolManager& SM, WorkList& workList, llvm::DataLayout& DL)
+        : SM(SM), workList(workList), DL(DL), tv_(*this) {}
 
     // env
     void envBind(llvm::Value* v, SymExprPtr&& expr) {

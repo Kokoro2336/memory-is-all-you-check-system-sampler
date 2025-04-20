@@ -28,6 +28,7 @@ SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     if (auto* ci = llvm::dyn_cast<llvm::ConstantInt>(V)) {
         ptr = createConst(ci->getValue().getZExtValue());
     } else {
+        // Variable
         ptr = createVar(V->getName().str());
     }
     return ptr;

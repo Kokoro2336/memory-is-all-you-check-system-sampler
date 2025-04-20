@@ -1,20 +1,21 @@
 #pragma once
 #include <unordered_map>
 
-template <typename Key, typename Value>
+// ValuePtr must be a pointer type
+template <typename Key, typename ValuePtr>
 class BindMap {
    private:
-    std::unordered_map<Key, Value> map_;
+    std::unordered_map<Key, ValuePtr> map_;
 
    public:
-    void bind(const Key& key, const Value& value) { map_[key] = value; }
+    void bind(const Key& key, const ValuePtr& value) { map_[key] = value; }
 
-    Value lookup(const Key& key) {
+    ValuePtr lookup(const Key& key) {
         auto it = map_.find(key);
         if (it != map_.end()) {
             return it->second;
         }
-        return Value();
+        return nullptr;
     }
 
     void unbind(const Key& key) {
