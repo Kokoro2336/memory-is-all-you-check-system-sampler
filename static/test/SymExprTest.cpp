@@ -2,9 +2,14 @@
 #include "SymExpr.h"
 #include "SymbolManager.h"
 #include "debug.h"
-
 namespace {
-void testConstSymExpr(SymbolManager& SM) {
+z3::expr getZ3Expr(const SymExprPtr& expr) {
+    return SYMCACHE().getZ3Expr(expr);
+}
+
+}  // namespace
+namespace {
+void testConstSymExpr() {
     ConstSymExprPtr const_expr_ptr = std::make_shared<ConstSymExpr>(42);
     ConstSymExprPtr const_expr_ptr_2 = std::make_shared<ConstSymExpr>(42);
     ConstSymExprPtr const_expr_ptr_3 = std::make_shared<ConstSymExpr>(91);
@@ -12,25 +17,25 @@ void testConstSymExpr(SymbolManager& SM) {
     ASSERT(const_expr_ptr->getKind() == SymExpr::Kind::Const,
            " Kind should be Const ");
     ASSERT(const_expr_ptr->getValue() == 42, " Value should be 42 ");
-    ASSERT((SM.getZ3Expr(const_expr_ptr).is_int() &&
-            SM.getZ3Expr(const_expr_ptr).get_numeral_int() == 42),
+    ASSERT((getZ3Expr(const_expr_ptr).is_int() &&
+            getZ3Expr(const_expr_ptr).get_numeral_int() == 42),
            " Z3 expression should be equal to 42 ");
-    ASSERT(SM.getZ3Expr(const_expr_ptr).get_numeral_int() == 42,
+    ASSERT(getZ3Expr(const_expr_ptr).get_numeral_int() == 42,
            "getZ3Expr should return the same z3 expression");
 
     LOG("The const_expr's z3::expr is: " +
-        SM.getZ3Expr(const_expr_ptr).to_string());
+        getZ3Expr(const_expr_ptr).to_string());
     LOG("The const_expr_2's z3::expr is: " +
-        SM.getZ3Expr(const_expr_ptr_2).to_string());
+        getZ3Expr(const_expr_ptr_2).to_string());
     LOG("The const_expr_3's z3::expr is: " +
-        SM.getZ3Expr(const_expr_ptr_3).to_string());
+        getZ3Expr(const_expr_ptr_3).to_string());
     PASS("testConstSymExpr passed");
 }
 
-void testVarSymExpr(SymbolManager& SM) {
+void testVarSymExpr() {
     VarSymExprPtr var_expr_ptr = std::make_shared<VarSymExpr>("x");
-    z3::expr var_expr_1 = SM.getZ3Expr(var_expr_ptr);
-    auto var_expr_2_op = SM.getZ3Expr(var_expr_ptr);
+    z3::expr var_expr_1 = getZ3Expr(var_expr_ptr);
+    auto var_expr_2_op = getZ3Expr(var_expr_ptr);
 
     const z3::expr& var_expr_2 = var_expr_2_op;
 
@@ -38,16 +43,15 @@ void testVarSymExpr(SymbolManager& SM) {
            " Kind should be Var ");
     ASSERT((var_expr_ptr->getName()[0] == 'x'), " Name should include 'x' ");
 
-    z3::expr bool_expr_1 = SM.ctx.bool_val(var_expr_1 == var_expr_2);
+    z3::expr bool_expr_1 = CTX().bool_val(var_expr_1 == var_expr_2);
     ASSERT(bool_expr_1.is_true(),
            " The result of var_expr should be equal to var_expr_2 ");
 
-    LOG("The var_expr's z3::expr is: " +
-        SM.getZ3Expr(var_expr_ptr).to_string());
+    LOG("The var_expr's z3::expr is: " + getZ3Expr(var_expr_ptr).to_string());
     PASS("testVarSymExpr passed");
 }
 
-void testBinarySymExpr(SymbolManager& SM) {
+void testBinarySymExpr() {
 
     ConstSymExprPtr const_expr_ptr_1 = std::make_shared<ConstSymExpr>(42);
     ConstSymExprPtr const_expr_ptr_2 = std::make_shared<ConstSymExpr>(13);
@@ -68,18 +72,16 @@ void testBinarySymExpr(SymbolManager& SM) {
     BinarySymExprPtr binary_expr_ptr_4 = std::make_shared<BinarySymExpr>(
         BinarySymExpr::Op::Sub, var_expr_ptr_1, const_expr_ptr_3);
 
-    z3::expr bool_expr_1 =
-        SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_1) == 55);
-    z3::expr bool_expr_2 =
-        SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_2) == 29);
-    z3::expr bool_expr_3 = SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_1) ==
-                                           SM.getZ3Expr(const_expr_ptr_3));
-    z3::expr bool_expr_4 = SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_2) ==
-                                           SM.getZ3Expr(const_expr_ptr_4));
-    z3::expr bool_expr_5 = SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_3) >
-                                           SM.getZ3Expr(var_expr_ptr_1));
-    z3::expr bool_expr_6 = SM.ctx.bool_val(SM.getZ3Expr(binary_expr_ptr_4) <
-                                           SM.getZ3Expr(var_expr_ptr_1));
+    z3::expr bool_expr_1 = CTX().bool_val(getZ3Expr(binary_expr_ptr_1) == 55);
+    z3::expr bool_expr_2 = CTX().bool_val(getZ3Expr(binary_expr_ptr_2) == 29);
+    z3::expr bool_expr_3 = CTX().bool_val(getZ3Expr(binary_expr_ptr_1) ==
+                                          getZ3Expr(const_expr_ptr_3));
+    z3::expr bool_expr_4 = CTX().bool_val(getZ3Expr(binary_expr_ptr_2) ==
+                                          getZ3Expr(const_expr_ptr_4));
+    z3::expr bool_expr_5 = CTX().bool_val(getZ3Expr(binary_expr_ptr_3) >
+                                          getZ3Expr(var_expr_ptr_1));
+    z3::expr bool_expr_6 = CTX().bool_val(getZ3Expr(binary_expr_ptr_4) <
+                                          getZ3Expr(var_expr_ptr_1));
 
     ASSERT(binary_expr_ptr_1->getKind() == SymExpr::Kind::Binary,
            " Kind should be Binary ");
@@ -101,27 +103,26 @@ void testBinarySymExpr(SymbolManager& SM) {
            " The result of binary expression should be less than var_expr_1 ");
 
     LOG("The binary_expr_1's z3::expr is: " +
-        SM.getZ3Expr(binary_expr_ptr_1).to_string());
+        getZ3Expr(binary_expr_ptr_1).to_string());
     LOG("The binary_expr_2's z3::expr is: " +
-        SM.getZ3Expr(binary_expr_ptr_2).to_string());
+        getZ3Expr(binary_expr_ptr_2).to_string());
     LOG("The const_expr_3's z3::expr is: " +
-        SM.getZ3Expr(const_expr_ptr_3).to_string());
+        getZ3Expr(const_expr_ptr_3).to_string());
     LOG("The const_expr_4's z3::expr is: " +
-        SM.getZ3Expr(const_expr_ptr_4).to_string());
+        getZ3Expr(const_expr_ptr_4).to_string());
     LOG("The var_expr_1's z3::expr is: " +
-        SM.getZ3Expr(var_expr_ptr_1).to_string());
+        getZ3Expr(var_expr_ptr_1).to_string());
     LOG("The var_expr_2's z3::expr is: " +
-        SM.getZ3Expr(var_expr_ptr_2).to_string());
+        getZ3Expr(var_expr_ptr_2).to_string());
     PASS("testBinarySymExpr passed");
 }
 }  // namespace
 
 int main() {
-    SymbolManager sm;
     // Test ConstSymExpr
-    testConstSymExpr(sm);
+    testConstSymExpr();
     // Test VarSymExpr
-    testVarSymExpr(sm);
+    testVarSymExpr();
     // Test BinarySymExpr
-    testBinarySymExpr(sm);
+    testBinarySymExpr();
 }

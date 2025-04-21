@@ -9,10 +9,10 @@ int64_t unique_var_id = 0;
 }
 
 // 所有相同常数共用一个z3表达式
-z3::expr SymbolManager::getStaticNum(ConstType value) {
+z3::expr SymbolCache::getStaticNum(ConstType value) {
     auto it = constCache_.find(value);
     if (it == constCache_.end()) {
-        z3::expr z3_expr = ctx.int_val(value);
+        z3::expr z3_expr = ctx_.int_val(value);
         constCache_.insert({value, z3_expr});
         return z3_expr;
     }
@@ -21,7 +21,7 @@ z3::expr SymbolManager::getStaticNum(ConstType value) {
 
 // 根据缓存的符号表达式获取z3表达式,如果没有缓存则计算并缓存
 // 对不同类型的表达式进行分发
-z3::expr SymbolManager::getZ3Expr(const SymExprPtr& expr) {
+z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
 
     if (expr->getKind() == SymExpr::Kind::Const) {
         return getStaticNum(
@@ -31,7 +31,7 @@ z3::expr SymbolManager::getZ3Expr(const SymExprPtr& expr) {
     auto* org_ptr = expr.get();
     auto it = exprCache_.find(org_ptr);
     if (it == exprCache_.end()) {
-        z3::expr z3_expr(ctx);
+        z3::expr z3_expr(ctx_);
         switch (expr->getKind()) {
             case SymExpr::Kind::Loc:
             case SymExpr::Kind::Range:
@@ -57,13 +57,13 @@ z3::expr SymbolManager::getZ3Expr(const SymExprPtr& expr) {
     return it->second;
 }
 
-z3::expr SymbolManager::getZ3(const VarSymExprPtr&) {
+z3::expr SymbolCache::getZ3(const VarSymExprPtr&) {
     std::string name = "var" + std::to_string(unique_var_id++);
-    z3::expr var = ctx.int_const(name.c_str());
+    z3::expr var = ctx_.int_const(name.c_str());
     return var;
 }
 
-z3::expr SymbolManager::getZ3(const BinarySymExprPtr& expr) {
+z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
     switch (expr->getOp()) {
@@ -80,7 +80,7 @@ z3::expr SymbolManager::getZ3(const BinarySymExprPtr& expr) {
     }
 }
 
-z3::expr SymbolManager::getZ3(const CompareSymExprPtr& expr) {
+z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
     switch (expr->getOp()) {
@@ -99,28 +99,4 @@ z3::expr SymbolManager::getZ3(const CompareSymExprPtr& expr) {
         default:
             ASSERT(0, "Unsupported CompareSymExpr kind");
     }
-}
-
-bool SymbolManager::CheckFeasible(PathConstraints& pathConstraints) {
-    solver.push();
-    for (auto& constraint : pathConstraints.GetConstraints()) {
-        z3::expr z3_expr = getZ3Expr(constraint);
-        solver.add(z3_expr);
-    }
-    z3::check_result result = solver.check();
-    solver.pop();
-    return result == z3::check_result::sat;
-}
-bool SymbolManager::CheckFeasible(PathConstraints& pathConstraints,
-                                  const SymExprPtr& expr) {
-    solver.push();
-    for (auto& constraint : pathConstraints.GetConstraints()) {
-        z3::expr z3_expr = getZ3Expr(constraint);
-        solver.add(z3_expr);
-    }
-    z3::expr z3_expr = getZ3Expr(expr);
-    solver.add(z3_expr);
-    z3::check_result result = solver.check();
-    solver.pop();
-    return result == z3::check_result::sat;
 }

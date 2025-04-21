@@ -22,13 +22,11 @@ class ProgramState {
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
 
     MemoryRegionSet mallocatedRegions;
-    PathConstraints pathConstraints;
-    SymbolManager& SM;
     WorkList& workList;
     llvm::DataLayout& DL;
 
-    ProgramState(SymbolManager& SM, WorkList& workList, llvm::DataLayout& DL)
-        : SM(SM), workList(workList), DL(DL), tv_(*this) {}
+    ProgramState(WorkList& workList, llvm::DataLayout& DL)
+        : workList(workList), DL(DL), tv_(*this) {}
 
     // env
     void envBind(llvm::Value* v, SymExprPtr&& expr) {
@@ -87,12 +85,33 @@ class ProgramState {
             std::move(base), std::move(offset), std::move(size));
     }
 
+    // Solver
+    void addPathConstraint(const SymExprPtr& expr) {
+        pathConstraints_.push(expr);
+        solver_.add(SYMCACHE().getZ3Expr(expr));
+    }
+
+    bool isFeasible() { return solver_.checkFeasible(); }
+    bool isFeasible(const SymExprPtr& expr) {
+        return solver_.checkFeasible(SYMCACHE().getZ3Expr(expr));
+    }
+
+    void clearPathConstraints() {
+        pathConstraints_.clearConstraints();
+        solver_.clear();
+    }
+
+    // clone & fork
+    // wait to implement
+
     void processBasicBlock(llvm::BasicBlock*);
     void processLoopHeader(llvm::BasicBlock*, llvm::Loop*);
 
    private:
     inline void transfer(llvm::Instruction& I);
 
+    Solver solver_;
+    PathConstraints pathConstraints_;
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
     BindMap<MemoryRegionPtr, SymExprPtr> store_;
