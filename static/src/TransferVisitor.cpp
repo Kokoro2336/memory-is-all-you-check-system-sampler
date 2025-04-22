@@ -2,7 +2,6 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
 #include <cstdint>
-#include <memory>
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
@@ -10,24 +9,12 @@
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "utils.h"
 
 using Value = llvm::Value;
 using Function = llvm::Function;
 
 namespace {
-std::string getInstructionWithDebugInfo(llvm::Instruction* inst) {
-    std::string info;
-    llvm::raw_string_ostream rso(info);
-    // 输出指令的 IR
-    inst->print(rso);
-    // 如果有调试信息，则附加文件名和行号
-    if (const auto& dbgloc = inst->getDebugLoc()) {
-        rso << " // ";
-        rso << dbgloc->getFilename().str() << ":" << dbgloc->getLine();
-    }
-    rso.flush();
-    return info;
-}
 
 BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
     switch (op) {
@@ -65,41 +52,13 @@ CompareSymExpr::Op ConvertICmpPredicate(llvm::ICmpInst::Predicate pred) {
     }
 }
 
-template <typename PtrType>
-bool isValueSafe(const PtrType& value_expr, llvm::Instruction* inst) {
-    if (!value_expr) {
-        ERROR("Value is not found in env(value is not initialized)" +
-              getInstructionWithDebugInfo(inst));
-        return false;
+SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, ProgramState& ps_) {
+    auto size_opt = allocInst->getAllocationSizeInBits(ps_.DL);
+    if (size_opt.has_value()) {
+        return ps_.createConst(size_opt.value() / 8);
     }
-    return true;
-}
-
-template <typename Target, typename PtrType>
-inline decltype(auto) safeStaticPointerCast(const PtrType& ptr) {
-    if (ptr->getKind() != Target::KindT) {
-        ASSERT(0, "This ptr is not the correct kind .");
-    }
-    return std::static_pointer_cast<Target>(ptr);
-}
-
-template <typename Target, typename PtrType>
-inline decltype(auto) safeStaticPointerCast(const PtrType& ptr,
-                                            llvm::Instruction* inst) {
-    if (ptr->getKind() != Target::KindT) {
-        ASSERT(0, "This ptr is not the correct kind ." +
-                      getInstructionWithDebugInfo(inst));
-    }
-    return std::static_pointer_cast<Target>(ptr);
-}
-
-inline decltype(auto) getLocFromPtr(const SymExprPtr& ptr) {
-    return safeStaticPointerCast<LocSymExpr>(ptr)->getRegion();
-}
-
-inline decltype(auto) getLocFromPtr(const SymExprPtr& ptr,
-                                    llvm::Instruction* inst) {
-    return safeStaticPointerCast<LocSymExpr>(ptr, inst)->getRegion();
+    WARN("Allocation size is dynamic");
+    return ps_.value2SymExprOrNew(allocInst);
 }
 
 SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
@@ -147,17 +106,22 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     // *ptr = value;
     Value* ptr = storeInst->getPointerOperand();
     Value* value = storeInst->getValueOperand();
-    auto value_expr = ps_.value2SymExpr(value);
+    // access size
+    llvm::Type* value_type = value->getType();
+    uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
+    auto access_size_expr = ps_.createConst(access_size);
+
+    auto value_expr = ps_.value2SymExprOrNew(value);
+    // if (!value_expr) {
+    //     ERROR("value is nullptr" + getInstructionWithDebugInfo(storeInst));
+    //     return;
+    // }
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
-
-    if (!isValueSafe(ptr_expr, storeInst) ||
-        !isValueSafe(value_expr, storeInst)) {
+    if (!ps_.checkStore(storeInst, ptr_expr, access_size_expr))
         return;
-    }
-    // checker.checkPtrUse(ptr_expr);
     // Store the value in the location pointed to by ptr
-    auto loc = getLocFromPtr(ptr_expr, storeInst);
+    auto loc = getLocFromPtr(ptr_expr);
     ps_.storeBind(loc, value_expr);
 }
 
@@ -167,13 +131,22 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     Value* value = loadInst;
 
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!isValueSafe(ptr_expr, loadInst)) {
+
+    // access size
+    llvm::Type* value_type = value->getType();
+    uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
+    auto access_size_expr = ps_.createConst(access_size);
+
+    if (!ps_.checkLoad(loadInst, ptr_expr, access_size_expr))
+        return;
+    // Load the value from the location pointed to by ptr
+    auto loc = getLocFromPtr(ptr_expr);
+    auto loc_expr = ps_.storeLookup(loc);
+    if (!loc_expr) {
+        ERROR("Load From Uninitialied Memory" +
+              getInstructionWithDebugInfo(loadInst));
         return;
     }
-    // checker.checkPtrUse(ptr_expr);
-    // Load the value from the location pointed to by ptr
-    auto loc = getLocFromPtr(ptr_expr, loadInst);
-    auto loc_expr = ps_.storeLookup(loc);
     // Bind the loaded value to the value variable
     ps_.envBind(value, std::move(loc_expr));
 }
@@ -212,16 +185,12 @@ void TransferVisitor::HandleFree(llvm::CallInst* callInst) {
     // Handle free
     Value* ptr = callInst->getArgOperand(0);
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!isValueSafe(ptr_expr, callInst)) {
-        return;
-    }
+
     // Unbind the region from the store
-    auto loc = getLocFromPtr(ptr_expr, callInst);
-    auto symbolic_region = safeStaticPointerCast<SymbolicRegion>(loc);
-    if (symbolic_region->isFreed()) {
-        ERROR("double free" + getInstructionWithDebugInfo(callInst));
+    if (!ps_.checkFree(callInst, ptr_expr, nullptr))
         return;
-    }
+    auto loc = getLocFromPtr(ptr_expr);
+    auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
     symbolic_region->setFreed();
 }
 
@@ -229,10 +198,12 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     // Handle binary operations
     Value* lhs = binOp->getOperand(0);
     Value* rhs = binOp->getOperand(1);
-    auto lhs_expr = ps_.value2SymExpr(lhs);
-    auto rhs_expr = ps_.value2SymExpr(rhs);
-    if (!isValueSafe(lhs_expr, binOp) || !isValueSafe(rhs_expr, binOp))
+    auto lhs_expr = ps_.value2SymExprOrNew(lhs);
+    auto rhs_expr = ps_.value2SymExprOrNew(rhs);
+    if (!lhs_expr || !rhs_expr) {
+        ERROR("lhs or rhs is nullptr" + getInstructionWithDebugInfo(binOp));
         return;
+    }
 
     BinarySymExpr::Op op = ConvertBinaryOp(binOp->getOpcode());
     auto result_expr = ps_.createBinary(lhs_expr, rhs_expr, op);
@@ -243,8 +214,8 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     // Handle integer comparisons
     Value* lhs = icmpInst->getOperand(0);
     Value* rhs = icmpInst->getOperand(1);
-    auto lhs_expr = ps_.value2SymExpr(lhs);
-    auto rhs_expr = ps_.value2SymExpr(rhs);
+    auto lhs_expr = ps_.value2SymExprOrNew(lhs);
+    auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
     CompareSymExpr::Op op = ConvertICmpPredicate(icmpInst->getPredicate());
     auto result_expr = ps_.createCompare(lhs_expr, rhs_expr, op);
@@ -252,8 +223,7 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
 }
 
 void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
-    auto* array_size = allocInst->getArraySize();
-    auto size_expr = ps_.value2SymExpr(array_size);
+    auto size_expr = GetAllocaInstSize(allocInst, ps_);
     auto region = ps_.createVarRegion(allocInst, size_expr);
     auto loc_expr = ps_.createLoc(region);
     // Bind the loc to the environment
@@ -267,10 +237,17 @@ void TransferVisitor::handleGetElementPtrInst(
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!isValueSafe(ptr_expr, GepInst)) {
+
+    if (!ptr_expr) {
+        ERROR("ptr is nullptr" + getInstructionWithDebugInfo(GepInst));
         return;
     }
-    auto base_loc = getLocFromPtr(ptr_expr, GepInst);
+
+    auto base_loc = getLocFromPtr(ptr_expr);
+    if (!base_loc) {
+        ERROR("base_loc is nullptr" + getInstructionWithDebugInfo(GepInst));
+        return;
+    }
     // Create a new region for the GEP
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, ps_.createConst(0));
@@ -283,7 +260,8 @@ void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
     // Handle sign extension
     Value* operand = sextInst->getOperand(0);
     auto operand_expr = ps_.envLookup(operand);
-    if (!isValueSafe(operand_expr, sextInst)) {
+    if (!operand_expr) {
+        ERROR("operand is nullptr" + getInstructionWithDebugInfo(sextInst));
         return;
     }
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
@@ -294,7 +272,8 @@ void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
     // Handle zero extension
     Value* operand = ZExtInst->getOperand(0);
     auto operand_expr = ps_.envLookup(operand);
-    if (!isValueSafe(operand_expr, ZExtInst)) {
+    if (!operand_expr) {
+        ERROR("operand is nullptr" + getInstructionWithDebugInfo(ZExtInst));
         return;
     }
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),

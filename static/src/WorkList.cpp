@@ -1,4 +1,5 @@
 #include "WorkList.h"
+#include "debug.h"
 
 void WorkList::run() {
     auto* entry_block = &F->getEntryBlock();
@@ -7,6 +8,8 @@ void WorkList::run() {
     llvm::DataLayout dl;
     entry_item.states.push_back(std::make_shared<ProgramState>(*this, dl));
     workList.push(entry_item);
+
+    LOG("Work On Function : " + F->getName().str());
 
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList.empty()) {

@@ -11,6 +11,9 @@ using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 class SymExpr {
    public:
     enum class Kind { Const, Var, Binary, Compare, Loc, Range };
+    bool unknown;  // 是否是未知的表达式
+    SymExpr() : unknown(false) {}
+    explicit SymExpr(bool unknown) : unknown(unknown) {}
 
     virtual ~SymExpr() = default;
     virtual Kind getKind() const = 0;
@@ -52,6 +55,7 @@ class VarSymExpr : public SymExpr {
     static constexpr Kind KindT = Kind::Var;
 
     Kind getKind() const override { return KindT; }
+    VarSymExpr() : SymExpr(true) {}
 
     ~VarSymExpr() override = default;
     explicit VarSymExpr(std::string name) : name_(std::move(name)) {}
@@ -71,7 +75,10 @@ class BinarySymExpr : public SymExpr {
 
     enum class Op { Add, Sub, Mul, Div };
     BinarySymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
-        : op_(op), lhs_(std::move(lhs)), rhs_(std::move(rhs)) {}
+        : SymExpr(lhs->unknown || rhs->unknown),
+          op_(op),
+          lhs_(std::move(lhs)),
+          rhs_(std::move(rhs)) {}
     ~BinarySymExpr() override = default;
     Op getOp() const { return op_; }
     SymExprPtr getLhs() const { return lhs_; }
@@ -93,7 +100,10 @@ class CompareSymExpr : public SymExpr {
 
     enum class Op { Eq, Ne, Gt, Ge, Lt, Le };
     CompareSymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
-        : op_(op), lhs_(std::move(lhs)), rhs_(std::move(rhs)) {}
+        : SymExpr(lhs->unknown || rhs->unknown),
+          op_(op),
+          lhs_(std::move(lhs)),
+          rhs_(std::move(rhs)) {}
     ~CompareSymExpr() override = default;
     Op getOp() const { return op_; }
     SymExprPtr getLhs() const { return lhs_; }

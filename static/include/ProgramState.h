@@ -2,8 +2,11 @@
 
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Value.h>
+#include <memory>
 #include <unordered_set>
+#include <vector>
 #include "BindMap.h"
+#include "Checker.h"
 #include "MemoryRegion.h"
 #include "MemoryRegionFactory.h"
 #include "PathConstraints.h"
@@ -11,12 +14,12 @@
 #include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
-
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
 using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
+
 class ProgramState {
    public:
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
@@ -26,7 +29,7 @@ class ProgramState {
     llvm::DataLayout& DL;
 
     ProgramState(WorkList& workList, llvm::DataLayout& DL)
-        : workList(workList), DL(DL), tv_(*this) {}
+        : workList(workList), DL(DL), ptrChecker_(*this), tv_(*this) {}
 
     // env
     void envBind(llvm::Value* v, SymExprPtr&& expr) {
@@ -68,7 +71,10 @@ class ProgramState {
     LocSymExprPtr createLoc(MemoryRegionPtr region) {
         return exprFactory_->createLoc(std::move(region));
     }
+    // 查找，或返回常量，如果没找到返回nullptr
     SymExprPtr value2SymExpr(llvm::Value* V);
+    // 查找，或返回常量，如果没找到返回新的VarSymExpr(即无法确定值的符号表达式)
+    SymExprPtr value2SymExprOrNew(llvm::Value* V);
 
     // MemoryRegion
 
@@ -104,6 +110,24 @@ class ProgramState {
     // clone & fork
     // wait to implement
 
+    // checker
+
+    void addCheckerResult(CheckerResult&& result) {
+        checkerResults_.emplace_back(std::move(result));
+    }
+    bool checkLoad(const llvm::Instruction* inst, const SymExprPtr& ptr,
+                   const SymExprPtr& accessSize = nullptr) {
+        return ptrChecker_.checkLoadPtr(ptr, inst, accessSize);
+    }
+    bool checkStore(const llvm::Instruction* inst, const SymExprPtr& ptr,
+                    const SymExprPtr& accessSize = nullptr) {
+        return ptrChecker_.checkStorePtr(ptr, inst, accessSize);
+    }
+    bool checkFree(const llvm::Instruction* inst, const SymExprPtr& ptr,
+                   const SymExprPtr& accessSize = nullptr) {
+        return ptrChecker_.checkFreePtr(ptr, inst, accessSize);
+    }
+
     void processBasicBlock(llvm::BasicBlock*);
     void processLoopHeader(llvm::BasicBlock*, llvm::Loop*);
 
@@ -111,6 +135,7 @@ class ProgramState {
     inline void transfer(llvm::Instruction& I);
 
     Solver solver_;
+    PtrChecker ptrChecker_;
     PathConstraints pathConstraints_;
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
@@ -118,4 +143,5 @@ class ProgramState {
     SymExprFactoryPtr exprFactory_ = std::make_shared<DefaultSymExprFactory>();
     MemoryRegionFactoryPtr regionFactory_ =
         std::make_shared<DefaultMemoryRegionFactory>();
+    std::vector<CheckerResult> checkerResults_;
 };
