@@ -23,6 +23,9 @@ include_directories(${CMAKE_SOURCE_DIR}/utils)
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
+# 全局链接器选项，添加 -rdynamic
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -rdynamic")
+
 # 查找源代码文件
 file(GLOB_RECURSE SRC_FILES ${CMAKE_SOURCE_DIR}/static/src/*.cpp)
 
