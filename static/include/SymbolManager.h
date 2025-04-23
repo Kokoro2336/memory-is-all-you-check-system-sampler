@@ -1,6 +1,7 @@
 #pragma once
 
 #include <llvm/ADT/DenseMap.h>
+#include <map>
 #include "SymExpr.h"
 #include "def.h"
 #include "z3++.h"
@@ -45,7 +46,7 @@ class SymbolCache {
     // 全局公用一个z3::context
     SymbolCache() : ctx_(Z3Context::getContext()) {}
     z3::context& ctx_;
-    llvm::DenseMap<SymExpr*, z3::expr> exprCache_;
+    std::map<SymExprPtr, z3::expr> exprCache_;
     llvm::DenseMap<ConstType, z3::expr> constCache_;
 
     z3::expr getZ3(const VarSymExprPtr& expr);

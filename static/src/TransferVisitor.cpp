@@ -1,7 +1,6 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
-#include <cstdint>
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
@@ -69,7 +68,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
 
     if (GepInst->getNumIndices() == 1) {
         auto* index = GepInst->getOperand(1);
-        auto index_expr = ps_.value2SymExpr(index);
+        auto index_expr = ps_.value2SymExprOrNew(index);
 
         uint64_t type_size = ps_.DL.getTypeAllocSize(base_type);
         auto type_expr = ps_.createConst(type_size);
@@ -200,11 +199,10 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     Value* rhs = binOp->getOperand(1);
     auto lhs_expr = ps_.value2SymExprOrNew(lhs);
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
-    if (!lhs_expr || !rhs_expr) {
-        ERROR("lhs or rhs is nullptr" + getInstructionWithDebugInfo(binOp));
-        return;
-    }
-
+    // if (!lhs_expr || !rhs_expr) {
+    //     ERROR("lhs or rhs is nullptr" + getInstructionWithDebugInfo(binOp));
+    //     return;
+    // }
     BinarySymExpr::Op op = ConvertBinaryOp(binOp->getOpcode());
     auto result_expr = ps_.createBinary(lhs_expr, rhs_expr, op);
     ps_.envBind(binOp, result_expr);
@@ -234,12 +232,14 @@ void TransferVisitor::handleGetElementPtrInst(
     llvm::GetElementPtrInst* GepInst) {
     // Get Offset
     auto offset_expr = GetGEPOffsetExpr(GepInst, ps_);
+    LOG("GEP offset: " + offset_expr->toString());
+
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
 
     if (!ptr_expr) {
-        ERROR("ptr is nullptr" + getInstructionWithDebugInfo(GepInst));
+        ERROR("ptr not find in env" + getInstructionWithDebugInfo(GepInst));
         return;
     }
 
@@ -248,6 +248,8 @@ void TransferVisitor::handleGetElementPtrInst(
         ERROR("base_loc is nullptr" + getInstructionWithDebugInfo(GepInst));
         return;
     }
+    LOG("base_loc: " + base_loc->size->toString());
+    LOG("offset_expr: " + offset_expr->toString());
     // Create a new region for the GEP
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, ps_.createConst(0));
@@ -261,7 +263,8 @@ void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
     Value* operand = sextInst->getOperand(0);
     auto operand_expr = ps_.envLookup(operand);
     if (!operand_expr) {
-        ERROR("operand is nullptr" + getInstructionWithDebugInfo(sextInst));
+        ERROR("operand expr not find in env(may detected error before)" +
+              getInstructionWithDebugInfo(sextInst));
         return;
     }
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
@@ -273,7 +276,8 @@ void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
     Value* operand = ZExtInst->getOperand(0);
     auto operand_expr = ps_.envLookup(operand);
     if (!operand_expr) {
-        ERROR("operand is nullptr" + getInstructionWithDebugInfo(ZExtInst));
+        ERROR("operand expr not find in env(may detected error before)" +
+              getInstructionWithDebugInfo(ZExtInst));
         return;
     }
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),

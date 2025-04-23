@@ -14,6 +14,8 @@ class SymExpr {
     bool unknown;  // 是否是未知的表达式
     SymExpr() : unknown(false) {}
     explicit SymExpr(bool unknown) : unknown(unknown) {}
+    virtual std::string KindToString() const = 0;
+    virtual std::string toString() const = 0;
 
     virtual ~SymExpr() = default;
     virtual Kind getKind() const = 0;
@@ -30,6 +32,10 @@ class ConstSymExpr : public SymExpr {
     ~ConstSymExpr() override = default;
     Kind getKind() const override { return KindT; }
     ConstType getValue() const { return value_; }
+    std::string KindToString() const override { return "Const"; }
+    std::string toString() const override {
+        return "([Const] val:" + std::to_string(value_) + ")";
+    }
 
     bool operator==(const ConstSymExpr& other) const {
         return value_ == other.value_;
@@ -56,6 +62,10 @@ class VarSymExpr : public SymExpr {
 
     Kind getKind() const override { return KindT; }
     VarSymExpr() : SymExpr(true) {}
+    std::string KindToString() const override { return "Var"; }
+    std::string toString() const override {
+        return "([Var] name : " + name_ + ")";
+    }
 
     ~VarSymExpr() override = default;
     explicit VarSymExpr(std::string name) : name_(std::move(name)) {}
@@ -72,8 +82,28 @@ class BinarySymExpr : public SymExpr {
     static constexpr Kind KindT = Kind::Binary;
 
     Kind getKind() const override { return KindT; }
+    std::string KindToString() const override { return "Binary"; }
+    std::string toString() const override {
+        return "([Binary] " + lhs_->toString() + " " + OptoString() + " " +
+               rhs_->toString() + ")";
+    }
 
     enum class Op { Add, Sub, Mul, Div };
+    std::string OptoString() const {
+        switch (op_) {
+            case Op::Add:
+                return "+";
+            case Op::Sub:
+                return "-";
+            case Op::Mul:
+                return "*";
+            case Op::Div:
+                return "/";
+            default:
+                return "Unknown";
+        }
+    }
+
     BinarySymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
         : SymExpr(lhs->unknown || rhs->unknown),
           op_(op),
@@ -97,8 +127,31 @@ class CompareSymExpr : public SymExpr {
     static constexpr Kind KindT = Kind::Compare;
 
     Kind getKind() const override { return KindT; }
+    std::string KindToString() const override { return "Compare"; }
+    std::string toString() const override {
+        return "([Compare] " + lhs_->toString() + " " + OptoString() + " " +
+               rhs_->toString() + ")";
+    }
 
     enum class Op { Eq, Ne, Gt, Ge, Lt, Le };
+    std::string OptoString() const {
+        switch (op_) {
+            case Op::Eq:
+                return "==";
+            case Op::Ne:
+                return "!=";
+            case Op::Gt:
+                return ">";
+            case Op::Ge:
+                return ">=";
+            case Op::Lt:
+                return "<";
+            case Op::Le:
+                return "<=";
+            default:
+                return "Unknown";
+        }
+    }
     CompareSymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
         : SymExpr(lhs->unknown || rhs->unknown),
           op_(op),
@@ -122,6 +175,10 @@ class RangeSymExpr : public VarSymExpr {
     static constexpr Kind KindT = Kind::Range;
 
     Kind getKind() const override { return KindT; }
+    std::string KindToString() const override { return "Range"; }
+    std::string toString() const override {
+        return "([Range]" + low_->toString() + " to " + high_->toString() + ")";
+    }
 
     RangeSymExpr(std::string name, SymExprPtr low, SymExprPtr high)
         : VarSymExpr(std::move(name)),
@@ -146,6 +203,8 @@ class LocSymExpr : public VarSymExpr {
     static constexpr Kind KindT = Kind::Loc;
 
     Kind getKind() const override { return KindT; }
+    std::string KindToString() const override { return "Loc"; }
+    std::string toString() const override { return "[Loc]"; }
 
     ~LocSymExpr() override = default;
     LocSymExpr(std::string name, MemoryRegionPtr region)

@@ -156,9 +156,13 @@ CheckerResult PtrChecker::checkHeapOverflow(const MemoryRegionPtr& region,
             break;
         }
         case MemoryRegion::Kind::Element: {
-            // 出界判断： base(size) <= accessSize + offset
+            // 出界判断： base(size) < accessSize + offset
             auto element_region =
                 std::dynamic_pointer_cast<ElementRegion>(region);
+            LOG("Element region size: " +
+                element_region->base->size->toString());
+            LOG("Element region offset: " + element_region->offset->toString());
+            LOG("Element region access size: " + accessSize->toString());
             auto bool_sym = state_.createCompare(
                 element_region->base->size,
                 state_.createBinary(accessSize, element_region->offset,

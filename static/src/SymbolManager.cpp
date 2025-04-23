@@ -28,7 +28,7 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
             std::static_pointer_cast<ConstSymExpr>(expr)->getValue());
     }
 
-    auto* org_ptr = expr.get();
+    auto org_ptr = expr;
     auto it = exprCache_.find(org_ptr);
     if (it == exprCache_.end()) {
         z3::expr z3_expr(ctx_);
@@ -66,6 +66,7 @@ z3::expr SymbolCache::getZ3(const VarSymExprPtr&) {
 z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
+
     switch (expr->getOp()) {
         case BinarySymExpr::Op::Add:
             return left_expr + right_expr;
