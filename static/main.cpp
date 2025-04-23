@@ -9,7 +9,7 @@
 using namespace llvm;
 
 static std::vector<std::string> Tests = {
-    "HeapOverFlow.ll",
+    "irtest/HeapOverFlow.ll",
 };
 
 int main() {
