@@ -127,6 +127,10 @@ class ProgramState {
                    const SymExprPtr& accessSize = nullptr) {
         return ptrChecker_.checkFreePtr(ptr, inst, accessSize);
     }
+    bool checkPtr(const llvm::Instruction* inst, const SymExprPtr& ptr,
+                  CheckFlag flags, const SymExprPtr& accessSize = nullptr) {
+        return ptrChecker_.checkPointer(ptr, flags, inst, accessSize);
+    }
 
     void processBasicBlock(llvm::BasicBlock*);
     void processLoopHeader(llvm::BasicBlock*, llvm::Loop*);

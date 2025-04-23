@@ -1,10 +1,11 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
+#include "Checker.h"
+#include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-#include "debug.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
@@ -26,7 +27,7 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::UDiv:
             return BinarySymExpr::Op::Div;
         default:
-            ERROR("Unsupported binary operation");
+            LOG_ERROR << ("Unsupported binary operation");
             return BinarySymExpr::Op::Add;  // Default case
     }
 }
@@ -46,7 +47,7 @@ CompareSymExpr::Op ConvertICmpPredicate(llvm::ICmpInst::Predicate pred) {
         case llvm::ICmpInst::ICMP_SGE:
             return CompareSymExpr::Op::Ge;
         default:
-            ERROR("Unsupported comparison operation");
+            LOG_ERROR << ("Unsupported comparison operation");
             return CompareSymExpr::Op::Eq;  // Default case
     }
 }
@@ -56,7 +57,7 @@ SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, ProgramState& ps_) {
     if (size_opt.has_value()) {
         return ps_.createConst(size_opt.value() / 8);
     }
-    WARN("Allocation size is dynamic");
+    LOG_WARN << ("Allocation size is dynamic");
     return ps_.value2SymExprOrNew(allocInst);
 }
 
@@ -78,11 +79,14 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
     } else {
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
             auto* index = GepInst->getOperand(i);
-            auto index_expr = ps_.value2SymExpr(index);
+            auto index_expr = ps_.value2SymExprOrNew(index);
             uint64_t type_size = 0;
             if (auto* st = llvm::dyn_cast<llvm::StructType>(current_type)) {
                 auto* index_ci = llvm::dyn_cast<llvm::ConstantInt>(index);
-                ASSERT(index_ci, "Index should be constant int");
+                if (!index_ci) {
+                    LOG_ERROR << "Struct type index is not a constant";
+                    return nullptr;
+                }
                 unsigned field = index_ci->getZExtValue();
                 type_size = ps_.DL.getStructLayout(st)->getElementOffset(field);
             } else {
@@ -111,10 +115,6 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     auto access_size_expr = ps_.createConst(access_size);
 
     auto value_expr = ps_.value2SymExprOrNew(value);
-    // if (!value_expr) {
-    //     ERROR("value is nullptr" + getInstructionWithDebugInfo(storeInst));
-    //     return;
-    // }
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
     if (!ps_.checkStore(storeInst, ptr_expr, access_size_expr))
@@ -142,9 +142,10 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     auto loc = getLocFromPtr(ptr_expr);
     auto loc_expr = ps_.storeLookup(loc);
     if (!loc_expr) {
-        ERROR("Load From Uninitialied Memory" +
-              getInstructionWithDebugInfo(loadInst));
-        return;
+        CheckerResult result =
+            CheckerResult::Error("Load from uninitialized memory", loadInst);
+        result.report();
+        ps_.addCheckerResult(std::move(result));
     }
     // Bind the loaded value to the value variable
     ps_.envBind(value, std::move(loc_expr));
@@ -154,7 +155,8 @@ void TransferVisitor::handleCall(llvm::CallInst* callInst) {
     // Handle function calls
     Function* callee = callInst->getCalledFunction();
     if (!callee) {
-        WARN("Indirect function call" + getInstructionWithDebugInfo(callInst));
+        LOG_WARN << ("Indirect function call" +
+                     getInstructionWithDebugInfo(callInst));
         return;
     }
     if (callee->getName() == "malloc") {
@@ -199,10 +201,7 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     Value* rhs = binOp->getOperand(1);
     auto lhs_expr = ps_.value2SymExprOrNew(lhs);
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
-    // if (!lhs_expr || !rhs_expr) {
-    //     ERROR("lhs or rhs is nullptr" + getInstructionWithDebugInfo(binOp));
-    //     return;
-    // }
+
     BinarySymExpr::Op op = ConvertBinaryOp(binOp->getOpcode());
     auto result_expr = ps_.createBinary(lhs_expr, rhs_expr, op);
     ps_.envBind(binOp, result_expr);
@@ -232,24 +231,15 @@ void TransferVisitor::handleGetElementPtrInst(
     llvm::GetElementPtrInst* GepInst) {
     // Get Offset
     auto offset_expr = GetGEPOffsetExpr(GepInst, ps_);
-    LOG("GEP offset: " + offset_expr->toString());
+    if (!offset_expr) {
+        return;
+    }
 
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
-
-    if (!ptr_expr) {
-        ERROR("ptr not find in env" + getInstructionWithDebugInfo(GepInst));
-        return;
-    }
-
+    ps_.checkPtr(GepInst, ptr_expr, BaseFlag);
     auto base_loc = getLocFromPtr(ptr_expr);
-    if (!base_loc) {
-        ERROR("base_loc is nullptr" + getInstructionWithDebugInfo(GepInst));
-        return;
-    }
-    LOG("base_loc: " + base_loc->size->toString());
-    LOG("offset_expr: " + offset_expr->toString());
     // Create a new region for the GEP
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, ps_.createConst(0));
@@ -261,12 +251,7 @@ void TransferVisitor::handleGetElementPtrInst(
 void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
     // Handle sign extension
     Value* operand = sextInst->getOperand(0);
-    auto operand_expr = ps_.envLookup(operand);
-    if (!operand_expr) {
-        ERROR("operand expr not find in env(may detected error before)" +
-              getInstructionWithDebugInfo(sextInst));
-        return;
-    }
+    auto operand_expr = ps_.value2SymExprOrNew(operand);
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
                                         BinarySymExpr::Op::Add);
     ps_.envBind(sextInst, result_expr);
@@ -274,12 +259,7 @@ void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
 void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
     // Handle zero extension
     Value* operand = ZExtInst->getOperand(0);
-    auto operand_expr = ps_.envLookup(operand);
-    if (!operand_expr) {
-        ERROR("operand expr not find in env(may detected error before)" +
-              getInstructionWithDebugInfo(ZExtInst));
-        return;
-    }
+    auto operand_expr = ps_.value2SymExprOrNew(operand);
     auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
                                         BinarySymExpr::Op::Add);
     ps_.envBind(ZExtInst, result_expr);
@@ -287,5 +267,5 @@ void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
 void TransferVisitor::handleOtherInstructions(llvm::Instruction* I) {
     // Handle other instructions
     // For now, we just ignore them
-    WARN("Ignoring instruction: " + getInstructionWithDebugInfo(I));
+    LOG_WARN << ("Ignoring instruction: " + getInstructionWithDebugInfo(I));
 }

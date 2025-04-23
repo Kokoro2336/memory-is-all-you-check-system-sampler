@@ -1,7 +1,7 @@
 #include <z3++.h>
+#include "Log.h"
 #include "SymExpr.h"
 #include "SymbolManager.h"
-#include "debug.h"
 namespace {
 z3::expr getZ3Expr(const SymExprPtr& expr) {
     return SYMCACHE().getZ3Expr(expr);

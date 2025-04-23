@@ -3,6 +3,7 @@
 #include <llvm/IR/Instruction.h>
 #include <string>
 #include "SymExpr.h"
+#include "def.h"
 
 class ProgramState;
 enum class CheckerStatus {
@@ -34,6 +35,8 @@ struct CheckerResult {
         return CheckerResult(CheckerStatus::Error, std::move(message),
                              instruction);
     }
+
+    void report() const;
 };
 
 using CheckFlag = uint32_t;
@@ -46,7 +49,7 @@ constexpr CheckFlag NoCheckFlag = 0;
 constexpr CheckFlag LoadFlag = UseAfterFreeFlag | HeapOverflowFlag;
 constexpr CheckFlag StoreFlag = LoadFlag;
 constexpr CheckFlag FreeFlag = DoubleFreeFlag;
-
+constexpr CheckFlag BaseFlag = 0;
 class PtrChecker {
    public:
     explicit PtrChecker(ProgramState& state) : state_(state) {}

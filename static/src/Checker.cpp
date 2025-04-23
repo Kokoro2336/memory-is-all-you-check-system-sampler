@@ -1,24 +1,30 @@
 #include "Checker.h"
 #include <memory>
+#include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-#include "debug.h"
 #include "utils.h"
 
 namespace {
 
 void reportAndAdd(ProgramState& state, CheckerResult& result) {
-    // 这里可以添加日志记录或其他处理
-    if (result.status == CheckerStatus::Error) {
-        ERROR(result.message);
-    } else if (result.status == CheckerStatus::Warning) {
-        WARN(result.message);
-    }
+    result.report();
     state.addCheckerResult(std::move(result));
 }  // namespace
 }  // namespace
 // 主检查接口 - 根据传入的检查标志执行相应检查
+void CheckerResult::report() const {
+    // 这里可以添加日志记录或其他处理
+    if (this->status == CheckerStatus::Error) {
+        LOG_ERROR << this->message << " "
+                  << getInstructionWithDebugInfo(this->instruction);
+    } else if (this->status == CheckerStatus::Warning) {
+        LOG_WARN << this->message << " "
+                 << getInstructionWithDebugInfo(this->instruction);
+    }
+}
+
 bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
                               const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
@@ -38,9 +44,7 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
     // 获取内存区域，如果前面检查没有通过，不会执行到这里
     auto region = getLocFromPtr(ptr);
     if (!region) {
-        auto result = CheckerResult::Error(
-            "Not a valid memory region" + getInstructionWithDebugInfo(inst),
-            inst);
+        auto result = CheckerResult::Error("Ptr unbind memory region", inst);
         reportAndAdd(state_, result);
         return false;  // 立即返回
     }
@@ -82,9 +86,7 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
 CheckerResult PtrChecker::checkNull(const SymExprPtr& ptr,
                                     const llvm::Instruction* inst) {
     if (!ptr) {
-        return CheckerResult::Error(
-            "Null pointer dereference" + getInstructionWithDebugInfo(inst),
-            inst);
+        return CheckerResult::Error("Null pointer dereference", inst);
     }
     return CheckerResult::Success();
 }
@@ -92,8 +94,7 @@ CheckerResult PtrChecker::checkNull(const SymExprPtr& ptr,
 CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr,
                                      const llvm::Instruction* inst) {
     if (ptr->getKind() != SymExpr::Kind::Loc) {
-        return CheckerResult::Error(
-            "Not a pointer type" + getInstructionWithDebugInfo(inst), inst);
+        return CheckerResult::Error("Not a pointer type", inst);
     }
     return CheckerResult::Success();
 }
@@ -106,8 +107,7 @@ CheckerResult PtrChecker::checkUseAfterFree(const MemoryRegionPtr& region,
         return CheckerResult::Success();
     }
     if (symbolic_region->isFreed()) {
-        return CheckerResult::Error(
-            "Use after free" + getInstructionWithDebugInfo(inst), inst);
+        return CheckerResult::Error("Use after free", inst);
     }
     return CheckerResult::Success();
 }
@@ -117,12 +117,10 @@ CheckerResult PtrChecker::checkDoubleFree(const MemoryRegionPtr& region,
     // 检查是否是堆内存
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
     if (!symbolic_region) {
-        return CheckerResult::Error(
-            "Invalid Free" + getInstructionWithDebugInfo(inst), inst);
+        return CheckerResult::Error("Invalid Free", inst);
     }
     if (symbolic_region->isFreed()) {
-        return CheckerResult::Error(
-            "Double free" + getInstructionWithDebugInfo(inst), inst);
+        return CheckerResult::Error("Double free", inst);
     }
     return CheckerResult::Success();
 }
@@ -146,12 +144,9 @@ CheckerResult PtrChecker::checkHeapOverflow(const MemoryRegionPtr& region,
             if (state_.isFeasible(bool_sym)) {
                 // 如果size是不确定的值，只输出警告，因为无法准确判断是否会溢出，只是可能移除
                 if (region->size->unknown) {
-                    return CheckerResult::Warning(
-                        "Heap overflow" + getInstructionWithDebugInfo(inst),
-                        inst);
+                    return CheckerResult::Warning("Heap overflow", inst);
                 }
-                return CheckerResult::Error(
-                    "Heap overflow" + getInstructionWithDebugInfo(inst), inst);
+                return CheckerResult::Error("Heap overflow", inst);
             }
             break;
         }
@@ -159,10 +154,6 @@ CheckerResult PtrChecker::checkHeapOverflow(const MemoryRegionPtr& region,
             // 出界判断： base(size) < accessSize + offset
             auto element_region =
                 std::dynamic_pointer_cast<ElementRegion>(region);
-            LOG("Element region size: " +
-                element_region->base->size->toString());
-            LOG("Element region offset: " + element_region->offset->toString());
-            LOG("Element region access size: " + accessSize->toString());
             auto bool_sym = state_.createCompare(
                 element_region->base->size,
                 state_.createBinary(accessSize, element_region->offset,

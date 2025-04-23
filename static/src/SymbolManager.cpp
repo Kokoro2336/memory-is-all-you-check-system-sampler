@@ -1,8 +1,8 @@
 #include "SymbolManager.h"
 #include <memory>
 
+#include "Log.h"
 #include "SymExpr.h"
-#include "debug.h"
 
 namespace {
 int64_t unique_var_id = 0;
@@ -48,7 +48,8 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
                 break;
             }
             default:
-                ASSERT(0, "Unsupported SymExpr kind");
+                LOG_ERROR << "Unknown expression";  // Unknown expression
+                return z3::expr(ctx_);
         }
         z3_expr = z3_expr.simplify();
         exprCache_.insert({org_ptr, z3_expr});
@@ -77,7 +78,8 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
         default:
-            ASSERT(0, "Unsupported BinarySymExpr kind");
+            LOG_ERROR << "Unsupported BinarySymExpr kind";
+            return z3::expr(ctx_);
     }
 }
 
@@ -98,6 +100,7 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
         case CompareSymExpr::Op::Ge:
             return left_expr >= right_expr;
         default:
-            ASSERT(0, "Unsupported CompareSymExpr kind");
+            LOG_ERROR << "Unsupported CompareSymExpr kind";
+            return z3::expr(ctx_);
     }
 }
