@@ -97,4 +97,8 @@ class PtrChecker {
     CheckerResult checkHeapOverflow(const MemoryRegionPtr& region,
                                     const llvm::Instruction* inst,
                                     const SymExprPtr& accessSize);
+
+    CheckerResult recursiveCheckHeapOverflow(
+        const MemoryRegionPtr& region, const llvm::Instruction* inst,
+        const SymExprPtr& accessSize, SymExprPtr cumulativeOffset = nullptr);
 };

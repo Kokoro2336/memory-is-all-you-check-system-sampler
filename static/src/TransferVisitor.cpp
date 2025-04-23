@@ -78,7 +78,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
         s = offset_expr;
     } else {
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
-            auto* index = GepInst->getOperand(i);
+            auto* index = GepInst->getOperand(i + 1);
             auto index_expr = ps_.value2SymExprOrNew(index);
             uint64_t type_size = 0;
             if (auto* st = llvm::dyn_cast<llvm::StructType>(current_type)) {
@@ -239,13 +239,16 @@ void TransferVisitor::handleGetElementPtrInst(
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
     ps_.checkPtr(GepInst, ptr_expr, BaseFlag);
+
     auto base_loc = getLocFromPtr(ptr_expr);
-    // Create a new region for the GEP
+    uint64_t element_size =
+        ps_.DL.getTypeStoreSize(GepInst->getResultElementType());
+    auto size_expr = ps_.createConst(element_size);
     auto element_region =
-        ps_.createElementRegion(base_loc, offset_expr, ps_.createConst(0));
-    // Create a new LocSymExpr for the GEP
+        ps_.createElementRegion(base_loc, offset_expr, size_expr);
+
+    // 创建新的位置表达式并绑定
     auto loc_expr = ps_.createLoc(element_region);
-    // Bind the loc to the environment
     ps_.envBind(GepInst, loc_expr);
 }
 void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {

@@ -12,6 +12,17 @@ class MemoryRegion {
     virtual ~MemoryRegion() = default;
     virtual Kind getKind() const = 0;
     explicit MemoryRegion(SymExprPtr size) : size(std::move(size)) {}
+    std::string getKindString() const {
+        switch (getKind()) {
+            case Kind::Symbolic:
+                return "Symbolic";
+            case Kind::Var:
+                return "Var";
+            case Kind::Element:
+                return "Element";
+        }
+        return "Unknown";
+    }
 };
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 
