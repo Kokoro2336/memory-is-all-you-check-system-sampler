@@ -1,5 +1,4 @@
 #pragma once
-#include <utility>
 
 #include "SymExpr.h"
 #include "llvm/IR/Instruction.h"
@@ -7,11 +6,13 @@
 // 对内存位置的建模
 class MemoryRegion {
    public:
+    int id;
+    int getId() const { return id; }
     enum class Kind { Symbolic, Var, Element };
     SymExprPtr size = nullptr;
     virtual ~MemoryRegion() = default;
     virtual Kind getKind() const = 0;
-    explicit MemoryRegion(SymExprPtr size) : size(std::move(size)) {}
+    explicit MemoryRegion(const SymExprPtr& size);
     std::string getKindString() const {
         switch (getKind()) {
             case Kind::Symbolic:
@@ -34,9 +35,9 @@ class SymbolicRegion : public MemoryRegion {
 
     Kind getKind() const override { return KindT; }
 
-    SymbolicRegion(const llvm::Instruction* inst, SymExprPtr size,
+    SymbolicRegion(const llvm::Instruction* inst, const SymExprPtr& size,
                    bool isFreed = false)
-        : MemoryRegion(std::move(size)), allocInst(inst), isFreed_(isFreed) {}
+        : MemoryRegion(size), allocInst(inst), isFreed_(isFreed) {}
     void setFreed() { isFreed_ = true; }
     bool isFreed() const { return isFreed_; }
 
@@ -50,8 +51,8 @@ class VarRegion : public MemoryRegion {
    public:
     static constexpr Kind KindT = Kind::Var;
     const llvm::Value* var;
-    VarRegion(const llvm::Value* v, SymExprPtr size)
-        : MemoryRegion(std::move(size)), var(v) {}
+    VarRegion(const llvm::Value* v, const SymExprPtr& size)
+        : MemoryRegion(size), var(v) {}
     Kind getKind() const override { return KindT; }
 };
 using VarRegionPtr = std::shared_ptr<VarRegion>;
@@ -62,10 +63,9 @@ class ElementRegion : public MemoryRegion {
     static constexpr Kind KindT = Kind::Element;
     MemoryRegionPtr base;
     SymExprPtr offset;
-    ElementRegion(MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size)
-        : MemoryRegion(std::move(size)),
-          base(std::move(base)),
-          offset(std::move(offset)) {}
+    ElementRegion(const MemoryRegionPtr& base, const SymExprPtr& offset,
+                  const SymExprPtr& size)
+        : MemoryRegion(size), base(base), offset(offset) {}
     Kind getKind() const override { return KindT; }
 };
 using ElementRegionPtr = std::shared_ptr<ElementRegion>;

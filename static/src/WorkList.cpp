@@ -1,24 +1,76 @@
 #include "WorkList.h"
+#include <llvm/IR/BasicBlock.h>
+#include <memory>
+#include <string>
 #include "Log.h"
+#include "ProgramState.h"
+#include "SymExpr.h"
+#include "utils.h"
 
 void WorkList::run() {
-    auto* entry_block = &F->getEntryBlock();
-    WorkItem entry_item;
-    entry_item.BB = entry_block;
-    llvm::DataLayout dl;
-    entry_item.states.push_back(std::make_shared<ProgramState>(*this, dl));
-    workList.push(entry_item);
+    auto* entry_block = &F_->getEntryBlock();
+    auto dl = F_->getParent()->getDataLayout();
+    auto entry_state = std::make_shared<ProgramState>(dl);
+    addState(entry_block, entry_state);
 
-    LOG_INFO << ("Work On Function : " + F->getName().str());
+    LOG_INFO << ("Work On Function : " + F_->getName().str());
 
     // 暂时只能处理一个基本块，不添加其他的工作项
-    while (!workList.empty()) {
-        auto item = workList.front();
-        workList.pop();
-        auto* bb = item.BB;
-        auto& states = item.states;
-        for (auto& state : states) {
-            state->processBasicBlock(bb);
+    while (!workList_.empty()) {
+        auto& item = workList_.front();
+
+        processWorkItem(item);
+        workList_.pop();
+    }
+}
+
+void WorkList::addState(llvm::BasicBlock* BB,
+                        ProgramState::ProgramStatePtr state) {
+    workList_.emplace(WorkItem{BB, std::move(state)});
+}
+
+void WorkList::processWorkItem(WorkItem& item) {
+    auto* bb = item.BB;
+
+    // 处理当前基本块的每一条指令
+    for (auto& i : *bb) {
+        LOG_INFO << ("Process Instruction : " + getInstructionWithDebugInfo(&i))
+                 << "state ptr : " << item.state.get();
+        if (auto* br = llvm::dyn_cast<llvm::BranchInst>(&i)) {
+            handleBranch(br, item);
+        } else {
+            item.state->transfer(i);
         }
+    }
+}
+
+void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
+    // 处理条件分支
+    if (br->isConditional()) {
+        auto* true_block = br->getSuccessor(0);
+        auto* false_block = br->getSuccessor(1);
+        auto cond = item.state->value2SymExpr(br->getCondition());
+        auto test = std::dynamic_pointer_cast<CompareSymExpr>(cond);
+        LOG_INFO << "value * = " << br->getCondition()
+                 << ("Branch Condition : " + cond->toString() + " ")
+                 << cond.get() << "with env ptr :" << &(item.state->getEnv());
+        if (cond->getKind() == SymExpr::Kind::Compare) {
+            auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
+            auto true_sym = item.state->createCompare(compare_expr, true);
+            auto false_sym = item.state->createCompare(compare_expr, false);
+            auto true_state = std::make_shared<ProgramState>(*item.state);
+            auto false_state = std::make_shared<ProgramState>(*item.state);
+            true_state->addPathConstraint(true_sym);
+            false_state->addPathConstraint(false_sym);
+            if (true_state->isFeasible()) {
+                addState(true_block, true_state);
+            }
+            if (false_state->isFeasible()) {
+                addState(false_block, false_state);
+            }
+        }
+    } else {
+        auto* target_block = br->getSuccessor(0);
+        addState(target_block, item.state);
     }
 }

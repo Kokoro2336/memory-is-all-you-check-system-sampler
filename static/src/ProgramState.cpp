@@ -3,23 +3,8 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/Support/Casting.h>
 #include "SymExpr.h"
-// #include "debug.h"
-// #include "utils.h"
 
-void ProgramState::processBasicBlock(llvm::BasicBlock* BB) {
-    // 暂时只能处理一个基本块，不添加其他的工作项
-    for (auto& instruction : *BB) {
-        // LOG("Processing instruction: " +
-        //     getInstructionWithDebugInfo(&instruction));
-        transfer(instruction);
-    }
-}
-
-void ProgramState::processLoopHeader(llvm::BasicBlock*, llvm::Loop*) {
-    // waiting for impl
-}
-
-inline void ProgramState::transfer(llvm::Instruction& I) {
+void ProgramState::transfer(llvm::Instruction& I) {
     tv_.visit(I);
 }
 

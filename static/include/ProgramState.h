@@ -7,6 +7,7 @@
 #include <vector>
 #include "BindMap.h"
 #include "Checker.h"
+#include "Log.h"
 #include "MemoryRegion.h"
 #include "MemoryRegionFactory.h"
 #include "PathConstraints.h"
@@ -14,7 +15,6 @@
 #include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
-#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
@@ -25,15 +25,37 @@ class ProgramState {
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
 
     MemoryRegionSet mallocatedRegions;
-    WorkList& workList;
     llvm::DataLayout& DL;
 
-    ProgramState(WorkList& workList, llvm::DataLayout& DL)
-        : workList(workList), DL(DL), ptrChecker_(*this), tv_(*this) {}
+    explicit ProgramState(llvm::DataLayout& DL)
+        : DL(DL), ptrChecker_(*this), tv_(*this) {}
+
+    // 复制构造函数
+    ProgramState(const ProgramState& other)
+        : DL(other.DL),
+          ptrChecker_(*this),
+          pathConstraints_(other.pathConstraints_),
+          tv_(*this),
+          exprFactory_(other.exprFactory_),
+          regionFactory_(other.regionFactory_),
+          checkerResults_(other.checkerResults_) {
+        for (const auto& constraint : pathConstraints_.GetConstraints()) {
+            solver_.add(constraint);
+        }
+        for (const auto& [id, expr] : other.store_.getMap()) {
+            store_.bind(id, expr);
+        }
+        for (const auto& [v, expr] : other.env_.getMap()) {
+            env_.bind(v, expr);
+        }
+    }
 
     // env
-    void envBind(llvm::Value* v, SymExprPtr&& expr) {
-        env_.bind(v, std::move(expr));
+    auto& getEnv() { return env_; }
+    void envBind(llvm::Value* v, const SymExprPtr& expr) {
+        env_.bind(v, expr);
+        LOG_INFO << "envBind: " << v << " -> " << expr->toString() << expr.get()
+                 << "with env ptr :" << &env_;
     }
     void envUnbind(llvm::Value* v) { env_.unbind(v); }
     void envClear() { env_.clear(); }
@@ -41,12 +63,14 @@ class ProgramState {
 
     // store
     void storeBind(const MemoryRegionPtr& region, const SymExprPtr& expr) {
-        store_.bind(region, expr);
+        store_.bind(region->getId(), expr);
     }
-    void storeUnbind(const MemoryRegionPtr& region) { store_.unbind(region); }
+    void storeUnbind(const MemoryRegionPtr& region) {
+        store_.unbind(region->getId());
+    }
     void storeClear() { store_.clear(); }
     SymExprPtr storeLookup(const MemoryRegionPtr& region) {
-        return store_.lookup(region);
+        return store_.lookup(region->getId());
     }
 
     // Symexpr
@@ -54,22 +78,33 @@ class ProgramState {
     ConstSymExprPtr createConst(ConstType value) {
         return exprFactory_->createConst(value);
     }
-    VarSymExprPtr createVar(std::string name) {
-        return exprFactory_->createVar(std::move(name));
+
+    VarSymExprPtr createVar(const std::string& name) {
+        return exprFactory_->createVar(name);
     }
-    BinarySymExprPtr createBinary(SymExprPtr lhs, SymExprPtr rhs,
+
+    BinarySymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
                                   BinarySymExpr::Op op) {
-        return exprFactory_->createBinary(std::move(lhs), std::move(rhs), op);
+        return exprFactory_->createBinary(lhs, rhs, op);
     }
-    CompareSymExprPtr createCompare(SymExprPtr lhs, SymExprPtr rhs,
+
+    CompareSymExprPtr createCompare(const CompareSymExprPtr& cond,
+                                    bool isTrue) {
+        return exprFactory_->createCompare(cond, isTrue);
+    }
+
+    CompareSymExprPtr createCompare(const SymExprPtr& lhs,
+                                    const SymExprPtr& rhs,
                                     CompareSymExpr::Op op) {
-        return exprFactory_->createCompare(std::move(lhs), std::move(rhs), op);
+        return exprFactory_->createCompare(lhs, rhs, op);
     }
-    RangeSymExprPtr createRange(SymExprPtr lhs, SymExprPtr rhs) {
-        return exprFactory_->createRange(std::move(lhs), std::move(rhs));
+
+    RangeSymExprPtr createRange(const SymExprPtr& lhs, const SymExprPtr& rhs) {
+        return exprFactory_->createRange(lhs, rhs);
     }
-    LocSymExprPtr createLoc(MemoryRegionPtr region) {
-        return exprFactory_->createLoc(std::move(region));
+
+    LocSymExprPtr createLoc(const MemoryRegionPtr& region) {
+        return exprFactory_->createLoc(region);
     }
     // 查找，或返回常量，如果没找到返回nullptr
     SymExprPtr value2SymExpr(llvm::Value* V);
@@ -79,16 +114,16 @@ class ProgramState {
     // MemoryRegion
 
     SymbolicRegionPtr createSymbolicRegion(const llvm::Instruction* inst,
-                                           SymExprPtr size) {
-        return regionFactory_->createSymbolicRegion(inst, std::move(size));
+                                           const SymExprPtr& size) {
+        return regionFactory_->createSymbolicRegion(inst, size);
     }
-    VarRegionPtr createVarRegion(const llvm::Value* v, SymExprPtr size) {
-        return regionFactory_->createVarRegion(v, std::move(size));
+    VarRegionPtr createVarRegion(const llvm::Value* v, const SymExprPtr& size) {
+        return regionFactory_->createVarRegion(v, size);
     }
-    ElementRegionPtr createElementRegion(MemoryRegionPtr base,
-                                         SymExprPtr offset, SymExprPtr size) {
-        return regionFactory_->createElementRegion(
-            std::move(base), std::move(offset), std::move(size));
+    ElementRegionPtr createElementRegion(const MemoryRegionPtr& base,
+                                         const SymExprPtr& offset,
+                                         const SymExprPtr& size) {
+        return regionFactory_->createElementRegion(base, offset, size);
     }
 
     // Solver
@@ -112,8 +147,8 @@ class ProgramState {
 
     // checker
 
-    void addCheckerResult(CheckerResult&& result) {
-        checkerResults_.emplace_back(std::move(result));
+    void addCheckerResult(const CheckerResult& result) {
+        checkerResults_.emplace_back(result);
     }
     bool checkLoad(const llvm::Instruction* inst, const SymExprPtr& ptr,
                    const SymExprPtr& accessSize = nullptr) {
@@ -132,18 +167,15 @@ class ProgramState {
         return ptrChecker_.checkPointer(ptr, flags, inst, accessSize);
     }
 
-    void processBasicBlock(llvm::BasicBlock*);
-    void processLoopHeader(llvm::BasicBlock*, llvm::Loop*);
+    void transfer(llvm::Instruction& I);
 
    private:
-    inline void transfer(llvm::Instruction& I);
-
     Solver solver_;
     PtrChecker ptrChecker_;
     PathConstraints pathConstraints_;
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
-    BindMap<MemoryRegionPtr, SymExprPtr> store_;
+    BindMap<int, SymExprPtr> store_;
     SymExprFactoryPtr exprFactory_ = std::make_shared<DefaultSymExprFactory>();
     MemoryRegionFactoryPtr regionFactory_ =
         std::make_shared<DefaultMemoryRegionFactory>();

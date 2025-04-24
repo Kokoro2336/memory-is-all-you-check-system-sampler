@@ -26,4 +26,6 @@ class BindMap {
     }
 
     void clear() { map_.clear(); }
+
+    auto& getMap() const { return map_; }
 };

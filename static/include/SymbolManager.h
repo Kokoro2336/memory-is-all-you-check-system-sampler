@@ -46,7 +46,7 @@ class SymbolCache {
     // 全局公用一个z3::context
     SymbolCache() : ctx_(Z3Context::getContext()) {}
     z3::context& ctx_;
-    std::map<SymExprPtr, z3::expr> exprCache_;
+    std::map<int, z3::expr> exprCache_;  // 用id作为key
     llvm::DenseMap<ConstType, z3::expr> constCache_;
 
     z3::expr getZ3(const VarSymExprPtr& expr);
@@ -64,6 +64,9 @@ class Solver {
     Solver() : ctx_(Z3Context::getContext()), solver_(ctx_) {}
 
     void add(const z3::expr& expr) { solver_.add(expr); }
+    void add(const SymExprPtr& expr) {
+        solver_.add(SYMCACHE().getZ3Expr(expr));
+    }
 
     bool checkFeasible() { return solver_.check() == z3::check_result::sat; }
     bool checkFeasible(const z3::expr& expr) {

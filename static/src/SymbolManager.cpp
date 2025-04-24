@@ -27,24 +27,24 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
         return getStaticNum(
             std::static_pointer_cast<ConstSymExpr>(expr)->getValue());
     }
-
-    auto org_ptr = expr;
-    auto it = exprCache_.find(org_ptr);
+    auto id = expr->getId();
+    auto it = exprCache_.find(id);
     if (it == exprCache_.end()) {
         z3::expr z3_expr(ctx_);
         switch (expr->getKind()) {
             case SymExpr::Kind::Loc:
             case SymExpr::Kind::Range:
             case SymExpr::Kind::Var: {
-                z3_expr = getZ3(std::static_pointer_cast<VarSymExpr>(expr));
+                z3_expr = getZ3(std::dynamic_pointer_cast<VarSymExpr>(expr));
                 break;
             }
             case SymExpr::Kind::Binary: {
-                z3_expr = getZ3(std::static_pointer_cast<BinarySymExpr>(expr));
+                z3_expr = getZ3(std::dynamic_pointer_cast<BinarySymExpr>(expr));
                 break;
             }
             case SymExpr::Kind::Compare: {
-                z3_expr = getZ3(std::static_pointer_cast<CompareSymExpr>(expr));
+                z3_expr =
+                    getZ3(std::dynamic_pointer_cast<CompareSymExpr>(expr));
                 break;
             }
             default:
@@ -52,7 +52,7 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
                 return z3::expr(ctx_);
         }
         z3_expr = z3_expr.simplify();
-        exprCache_.insert({org_ptr, z3_expr});
+        exprCache_.insert({id, z3_expr});
         return z3_expr;
     }
     return it->second;
