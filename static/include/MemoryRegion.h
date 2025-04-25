@@ -1,9 +1,13 @@
 #pragma once
 
+#include <memory>
+#include <vector>
 #include "SymExpr.h"
 #include "def.h"
 #include "llvm/IR/Instruction.h"
 
+class ElementRegion;
+using ElementRegionPtr = std::shared_ptr<ElementRegion>;
 // 对内存位置的建模
 class MemoryRegion {
    public:
@@ -30,6 +34,35 @@ class MemoryRegion {
         }
         return "Unknown";
     }
+
+    void addSubRegion(const ElementRegionPtr& subRegion) {
+        // 清理失效的弱指针
+        // subRegions_.erase(
+        //     std::remove_if(subRegions_.begin(), subRegions_.end(),
+        //                    [](const std::weak_ptr<ElementRegion>& weakPtr) {
+        //                        return weakPtr.expired();
+        //                    }),
+        //     subRegions_.end());
+        // 添加新的子区域
+        subRegions_.push_back(subRegion);
+    }
+
+    // 通过函数查找子区域
+    template <typename Func>
+    ElementRegionPtr findSubRegions(Func func) {
+        std::vector<ElementRegionPtr> result;
+        for (const auto& weak : subRegions_) {
+            if (auto sub = weak.lock()) {
+                if (func(sub)) {
+                    return sub;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+   protected:
+    std::vector<std::weak_ptr<ElementRegion>> subRegions_;
 };
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 
@@ -73,5 +106,6 @@ class ElementRegion : public MemoryRegion {
                   const SymExprPtr& size)
         : MemoryRegion(size), base(base), offset(offset) {}
     Kind getKind() const override { return KindT; }
+    SymExprPtr getOffset() const { return offset; }
 };
 using ElementRegionPtr = std::shared_ptr<ElementRegion>;

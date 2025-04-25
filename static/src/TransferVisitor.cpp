@@ -146,6 +146,7 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
             CheckerResult::Error("Load from uninitialized memory", loadInst);
         result.report();
         ps_.addCheckerResult(std::move(result));
+        return;
     }
     // Bind the loaded value to the value variable
     ps_.envBind(value, std::move(loc_expr));
@@ -238,7 +239,8 @@ void TransferVisitor::handleGetElementPtrInst(
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
-    ps_.checkPtr(GepInst, ptr_expr, BaseFlag);
+    if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
+        return;
 
     auto base_loc = getLocFromPtr(ptr_expr);
     uint64_t element_size =

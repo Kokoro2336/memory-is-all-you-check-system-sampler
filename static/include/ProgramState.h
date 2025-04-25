@@ -113,6 +113,14 @@ class ProgramState {
     ElementRegionPtr createElementRegion(const MemoryRegionPtr& base,
                                          const SymExprPtr& offset,
                                          const SymExprPtr& size) {
+
+        LOG_WARN << "createElementRegion: "
+                 << " offset: " << offset->toString()
+                 << " size: " << size->toString();
+        auto ptr = findSubRegion(base, offset);
+        if (ptr) {
+            return std::dynamic_pointer_cast<ElementRegion>(ptr);
+        }
         return regionFactory_->createElementRegion(base, offset, size);
     }
 
@@ -125,9 +133,38 @@ class ProgramState {
     }
     void clearPathConstraints() { solver_.clear(); }
 
-    // clone & fork
-    // wait to implement
+    // Solver的应用
+    bool isSame(const SymExprPtr& lhs, const SymExprPtr& rhs) {
+        const auto& same_expr = createCompare(lhs, rhs, CompareSymExpr::Op::Eq);
+        return isFeasible(same_expr);
+    }
+    bool isInside(const SymExprPtr& var, const RangeSymExpr& range) {
+        const auto& inside_expr =
+            createCompare(var, range.getLow(), CompareSymExpr::Op::Ge);
+        const auto& inside_expr2 =
+            createCompare(var, range.getHigh(), CompareSymExpr::Op::Le);
+        return isFeasible(inside_expr) && isFeasible(inside_expr2);
+    }
 
+    // 通过offset symexpr来查找子区域
+    // 对于在约束下相同的(如果添加了Range的话可能是Inside)的offset应该返回同一块子区域
+    MemoryRegionPtr findSubRegion(const MemoryRegionPtr& base,
+                                  const SymExprPtr& offset) {
+        auto sub =
+            base->findSubRegions([this, &offset](const ElementRegionPtr& sub) {
+                auto sub_offset = sub->getOffset();
+                if (isSame(sub_offset, offset)) {
+                    return true;
+                }
+                // 可能是范围
+                if (auto range =
+                        std::dynamic_pointer_cast<RangeSymExpr>(sub_offset)) {
+                    return isInside(offset, *range);
+                }
+                return false;
+            });
+        return sub;
+    }
     // checker
 
     void addCheckerResult(const CheckerResult& result) {

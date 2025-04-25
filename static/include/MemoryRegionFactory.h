@@ -39,6 +39,9 @@ class DefaultMemoryRegionFactory : public MemoryRegionFactory {
     ElementRegionPtr createElementRegion(MemoryRegionPtr base,
                                          SymExprPtr offset,
                                          SymExprPtr size) override {
-        return std::make_shared<ElementRegion>(base, offset, size);
+
+        auto ptr = std::make_shared<ElementRegion>(base, offset, size);
+        base->addSubRegion(ptr);
+        return ptr;
     }
 };
