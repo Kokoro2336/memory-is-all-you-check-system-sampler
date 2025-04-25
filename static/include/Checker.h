@@ -3,7 +3,6 @@
 #include <llvm/IR/Instruction.h>
 #include <string>
 #include "SymExpr.h"
-#include "def.h"
 
 class ProgramState;
 enum class CheckerStatus {
@@ -93,10 +92,6 @@ class PtrChecker {
 
     static CheckerResult checkInvalidFree(const MemoryRegionPtr& region,
                                           const llvm::Instruction* inst);
-
-    CheckerResult checkHeapOverflow(const MemoryRegionPtr& region,
-                                    const llvm::Instruction* inst,
-                                    const SymExprPtr& accessSize);
 
     CheckerResult recursiveCheckHeapOverflow(
         const MemoryRegionPtr& region, const llvm::Instruction* inst,

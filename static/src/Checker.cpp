@@ -70,7 +70,7 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
     }
 
     if (flags & HeapOverflowFlag) {
-        auto result = checkHeapOverflow(region, inst, accessSize);
+        auto result = recursiveCheckHeapOverflow(region, inst, accessSize);
         if (result.status != CheckerStatus::Success) {
             reportAndAdd(state_, result);
         }
@@ -140,10 +140,6 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     if (!cumulativeOffset) {
         cumulativeOffset = state_.createConst(0);
     }
-    // 递归检查每一层是否越界,即 当前层(size) < cumulativeOffset + accessSize && cumulativeOffset + accessSize > 0
-    // LOG_WARN << "Check heap overflow: " << region->getKindString()
-    //          << " cumulativeOffset: " << cumulativeOffset->toString()
-    //          << " accessSize: " << accessSize->toString();
 
     auto off_add_access = state_.createBinary(cumulativeOffset, accessSize,
                                               BinarySymExpr::Op::Add);
@@ -173,11 +169,4 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
                                           new_cumulative_offset);
     }
     return CheckerResult::Success();
-}
-
-CheckerResult PtrChecker::checkHeapOverflow(const MemoryRegionPtr& region,
-                                            const llvm::Instruction* inst,
-                                            const SymExprPtr& accessSize) {
-    // 使用递归检查所有嵌套的ElementRegion
-    return recursiveCheckHeapOverflow(region, inst, accessSize);
 }

@@ -1,18 +1,24 @@
 #pragma once
 
 #include "SymExpr.h"
+#include "def.h"
 #include "llvm/IR/Instruction.h"
 
 // 对内存位置的建模
 class MemoryRegion {
    public:
-    int id;
-    int getId() const { return id; }
+    IdType id;
+    IdType getId() const { return id; }
+
     enum class Kind { Symbolic, Var, Element };
+
     SymExprPtr size = nullptr;
+
     virtual ~MemoryRegion() = default;
     virtual Kind getKind() const = 0;
+
     explicit MemoryRegion(const SymExprPtr& size);
+
     std::string getKindString() const {
         switch (getKind()) {
             case Kind::Symbolic:

@@ -1,7 +1,12 @@
 #include "SymExpr.h"
+#include "SymbolManager.h"
 
 namespace {
-int64_t unique_var_id = 0;
+IdType unique_var_id = 0;
 }
 
-SymExpr::SymExpr(bool unknown) : unknown(unknown), id(unique_var_id++) {}
+SymExpr::SymExpr(bool unknown) : id(unique_var_id++), unknown(unknown) {}
+
+SymExpr::~SymExpr() {
+    SYMCACHE().removeExpr(id);
+}

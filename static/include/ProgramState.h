@@ -10,11 +10,11 @@
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "MemoryRegionFactory.h"
-#include "PathConstraints.h"
 #include "SymExpr.h"
 #include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
+#include "def.h"
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
@@ -33,22 +33,14 @@ class ProgramState {
     // 复制构造函数
     ProgramState(const ProgramState& other)
         : DL(other.DL),
+          solver_(other.solver_),
           ptrChecker_(*this),
-          pathConstraints_(other.pathConstraints_),
           tv_(*this),
+          env_(other.env_),
+          store_(other.store_),
           exprFactory_(other.exprFactory_),
           regionFactory_(other.regionFactory_),
-          checkerResults_(other.checkerResults_) {
-        for (const auto& constraint : pathConstraints_.GetConstraints()) {
-            solver_.add(constraint);
-        }
-        for (const auto& [id, expr] : other.store_.getMap()) {
-            store_.bind(id, expr);
-        }
-        for (const auto& [v, expr] : other.env_.getMap()) {
-            env_.bind(v, expr);
-        }
-    }
+          checkerResults_(other.checkerResults_) {}
 
     // env
     auto& getEnv() { return env_; }
@@ -75,35 +67,33 @@ class ProgramState {
 
     // Symexpr
 
-    ConstSymExprPtr createConst(ConstType value) {
+    SymExprPtr createConst(ConstType value) {
         return exprFactory_->createConst(value);
     }
 
-    VarSymExprPtr createVar(const std::string& name) {
+    SymExprPtr createVar(const std::string& name) {
         return exprFactory_->createVar(name);
     }
 
-    BinarySymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                                  BinarySymExpr::Op op) {
+    SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
+                            BinarySymExpr::Op op) {
         return exprFactory_->createBinary(lhs, rhs, op);
     }
 
-    CompareSymExprPtr createCompare(const CompareSymExprPtr& cond,
-                                    bool isTrue) {
+    SymExprPtr createCompare(const CompareSymExprPtr& cond, bool isTrue) {
         return exprFactory_->createCompare(cond, isTrue);
     }
 
-    CompareSymExprPtr createCompare(const SymExprPtr& lhs,
-                                    const SymExprPtr& rhs,
-                                    CompareSymExpr::Op op) {
+    SymExprPtr createCompare(const SymExprPtr& lhs, const SymExprPtr& rhs,
+                             CompareSymExpr::Op op) {
         return exprFactory_->createCompare(lhs, rhs, op);
     }
 
-    RangeSymExprPtr createRange(const SymExprPtr& lhs, const SymExprPtr& rhs) {
+    SymExprPtr createRange(const SymExprPtr& lhs, const SymExprPtr& rhs) {
         return exprFactory_->createRange(lhs, rhs);
     }
 
-    LocSymExprPtr createLoc(const MemoryRegionPtr& region) {
+    SymExprPtr createLoc(const MemoryRegionPtr& region) {
         return exprFactory_->createLoc(region);
     }
     // 查找，或返回常量，如果没找到返回nullptr
@@ -127,20 +117,13 @@ class ProgramState {
     }
 
     // Solver
-    void addPathConstraint(const SymExprPtr& expr) {
-        pathConstraints_.push(expr);
-        solver_.add(SYMCACHE().getZ3Expr(expr));
-    }
+    void addPathConstraint(const SymExprPtr& expr) { solver_.add(expr); }
 
     bool isFeasible() { return solver_.checkFeasible(); }
     bool isFeasible(const SymExprPtr& expr) {
-        return solver_.checkFeasible(SYMCACHE().getZ3Expr(expr));
+        return solver_.checkFeasible(expr);
     }
-
-    void clearPathConstraints() {
-        pathConstraints_.clearConstraints();
-        solver_.clear();
-    }
+    void clearPathConstraints() { solver_.clear(); }
 
     // clone & fork
     // wait to implement
@@ -172,11 +155,10 @@ class ProgramState {
    private:
     Solver solver_;
     PtrChecker ptrChecker_;
-    PathConstraints pathConstraints_;
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
-    BindMap<int, SymExprPtr> store_;
-    SymExprFactoryPtr exprFactory_ = std::make_shared<DefaultSymExprFactory>();
+    BindMap<IdType, SymExprPtr> store_;
+    SymExprFactoryPtr exprFactory_ = std::make_shared<SimplifySymExprFactory>();
     MemoryRegionFactoryPtr regionFactory_ =
         std::make_shared<DefaultMemoryRegionFactory>();
     std::vector<CheckerResult> checkerResults_;

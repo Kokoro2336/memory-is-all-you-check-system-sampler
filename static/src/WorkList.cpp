@@ -1,7 +1,6 @@
 #include "WorkList.h"
 #include <llvm/IR/BasicBlock.h>
 #include <memory>
-#include <string>
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"

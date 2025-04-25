@@ -11,17 +11,26 @@ using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 class SymExpr {
    public:
     enum class Kind { Const, Var, Binary, Compare, Loc, Range };
-    bool unknown;  // 是否是未知的表达式
     explicit SymExpr(bool unknown = false);
+
     Kind kind;
+    bool isConst() const { return kind == Kind::Const; }
+    bool isVar() const { return kind == Kind::Var; }
+    bool isBinary() const { return kind == Kind::Binary; }
+    bool isCompare() const { return kind == Kind::Compare; }
+    bool isLoc() const { return kind == Kind::Loc; }
+    bool isRange() const { return kind == Kind::Range; }
     virtual std::string KindToString() const = 0;
     virtual std::string toString() const = 0;
 
-    virtual ~SymExpr() = default;
+    virtual ~SymExpr();
     virtual Kind getKind() const = 0;
 
-    int id;  // 符号表达式的唯一标识符
-    int getId() const { return id; }
+    IdType id;  // 符号表达式的唯一标识符
+    IdType getId() const { return id; }
+
+    bool unknown;  // 是否是未知的表达式
+    bool isUnknown() const { return unknown; }
 };
 
 using SymExprPtr = std::shared_ptr<SymExpr>;
@@ -38,19 +47,6 @@ class ConstSymExpr : public SymExpr {
     std::string KindToString() const override { return "Const"; }
     std::string toString() const override {
         return "([Const] val:" + std::to_string(value_) + ")";
-    }
-
-    bool operator==(const ConstSymExpr& other) const {
-        return value_ == other.value_;
-    }
-    bool operator!=(const ConstSymExpr& other) const {
-        return value_ != other.value_;
-    }
-    bool operator<(const ConstSymExpr& other) const {
-        return value_ < other.value_;
-    }
-    bool operator<=(const ConstSymExpr& other) const {
-        return value_ <= other.value_;
     }
 
    private:

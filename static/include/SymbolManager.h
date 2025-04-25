@@ -42,11 +42,19 @@ class SymbolCache {
     z3::expr getZ3Expr(const SymExprPtr& expr);
     z3::expr getStaticNum(ConstType value);
 
+    void removeExpr(IdType id) {
+        auto it = exprCache_.find(id);
+        if (it != exprCache_.end()) {
+            exprCache_.erase(it);
+        }
+    }
+
    private:
     // 全局公用一个z3::context
     SymbolCache() : ctx_(Z3Context::getContext()) {}
     z3::context& ctx_;
-    std::map<int, z3::expr> exprCache_;  // 用id作为key
+
+    std::map<IdType, z3::expr> exprCache_;  // 用id作为key
     llvm::DenseMap<ConstType, z3::expr> constCache_;
 
     z3::expr getZ3(const VarSymExprPtr& expr);
@@ -63,12 +71,34 @@ class Solver {
    public:
     Solver() : ctx_(Z3Context::getContext()), solver_(ctx_) {}
 
-    void add(const z3::expr& expr) { solver_.add(expr); }
+    // 复制构造函数
+    Solver(const Solver& other) : ctx_(other.ctx_), solver_(ctx_) {
+        // 复制路径约束
+        for (const auto& s : other.pathConstraints_) {
+            pathConstraints_.push_back(s);
+        }
+        // 生成求解器
+        for (const auto& s : pathConstraints_) {
+            solver_.add(SYMCACHE().getZ3Expr(s));
+        }
+    }
+
     void add(const SymExprPtr& expr) {
+        pathConstraints_.push_back(expr);
         solver_.add(SYMCACHE().getZ3Expr(expr));
     }
 
+    bool checkFeasible(const SymExprPtr& expr) {
+        return checkFeasible(SYMCACHE().getZ3Expr(expr));
+    }
     bool checkFeasible() { return solver_.check() == z3::check_result::sat; }
+    void clear() {
+        pathConstraints_.clear();
+        solver_.reset();
+    }
+
+   private:
+    void add(const z3::expr& expr) { solver_.add(expr); }
     bool checkFeasible(const z3::expr& expr) {
         solver_.push();
         solver_.add(expr);
@@ -76,9 +106,7 @@ class Solver {
         solver_.pop();
         return result == z3::check_result::sat;
     }
-    void clear() { solver_.reset(); }
-
-   private:
+    std::vector<SymExprPtr> pathConstraints_;
     z3::context& ctx_;
     z3::solver solver_;
 };
