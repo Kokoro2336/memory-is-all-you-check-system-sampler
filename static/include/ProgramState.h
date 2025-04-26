@@ -44,11 +44,7 @@ class ProgramState {
 
     // env
     auto& getEnv() { return env_; }
-    void envBind(llvm::Value* v, const SymExprPtr& expr) {
-        env_.bind(v, expr);
-        LOG_INFO << "envBind: " << v << " -> " << expr->toString() << expr.get()
-                 << "with env ptr :" << &env_;
-    }
+    void envBind(llvm::Value* v, const SymExprPtr& expr) { env_.bind(v, expr); }
     void envUnbind(llvm::Value* v) { env_.unbind(v); }
     void envClear() { env_.clear(); }
     SymExprPtr envLookup(llvm::Value* v) { return env_.lookup(v); }
@@ -114,9 +110,9 @@ class ProgramState {
                                          const SymExprPtr& offset,
                                          const SymExprPtr& size) {
 
-        LOG_WARN << "createElementRegion: "
-                 << " offset: " << offset->toString()
-                 << " size: " << size->toString();
+        // LOG_WARN << "createElementRegion: "
+        //          << " offset: " << offset->toString()
+        //          << " size: " << size->toString();
         auto ptr = findSubRegion(base, offset);
         if (ptr) {
             return std::dynamic_pointer_cast<ElementRegion>(ptr);
@@ -138,11 +134,11 @@ class ProgramState {
         const auto& same_expr = createCompare(lhs, rhs, CompareSymExpr::Op::Eq);
         return isFeasible(same_expr);
     }
-    bool isInside(const SymExprPtr& var, const RangeSymExpr& range) {
+    bool isInside(const SymExprPtr& var, const RangeSymExprPtr& range) {
         const auto& inside_expr =
-            createCompare(var, range.getLow(), CompareSymExpr::Op::Ge);
+            createCompare(var, range->getLow(), CompareSymExpr::Op::Ge);
         const auto& inside_expr2 =
-            createCompare(var, range.getHigh(), CompareSymExpr::Op::Le);
+            createCompare(var, range->getHigh(), CompareSymExpr::Op::Le);
         return isFeasible(inside_expr) && isFeasible(inside_expr2);
     }
 
@@ -159,7 +155,7 @@ class ProgramState {
                 // 可能是范围
                 if (auto range =
                         std::dynamic_pointer_cast<RangeSymExpr>(sub_offset)) {
-                    return isInside(offset, *range);
+                    return isInside(offset, range);
                 }
                 return false;
             });

@@ -36,14 +36,6 @@ class MemoryRegion {
     }
 
     void addSubRegion(const ElementRegionPtr& subRegion) {
-        // 清理失效的弱指针
-        // subRegions_.erase(
-        //     std::remove_if(subRegions_.begin(), subRegions_.end(),
-        //                    [](const std::weak_ptr<ElementRegion>& weakPtr) {
-        //                        return weakPtr.expired();
-        //                    }),
-        //     subRegions_.end());
-        // 添加新的子区域
         subRegions_.push_back(subRegion);
     }
 
@@ -51,18 +43,16 @@ class MemoryRegion {
     template <typename Func>
     ElementRegionPtr findSubRegions(Func func) {
         std::vector<ElementRegionPtr> result;
-        for (const auto& weak : subRegions_) {
-            if (auto sub = weak.lock()) {
-                if (func(sub)) {
-                    return sub;
-                }
+        for (const auto& ptr : subRegions_) {
+            if (func(ptr)) {
+                return ptr;
             }
         }
         return nullptr;
     }
 
    protected:
-    std::vector<std::weak_ptr<ElementRegion>> subRegions_;
+    std::vector<std::shared_ptr<ElementRegion>> subRegions_;
 };
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 

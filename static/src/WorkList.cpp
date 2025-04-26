@@ -33,8 +33,8 @@ void WorkList::processWorkItem(WorkItem& item) {
 
     // 处理当前基本块的每一条指令
     for (auto& i : *bb) {
-        LOG_INFO << ("Process Instruction : " + getInstructionWithDebugInfo(&i))
-                 << "state ptr : " << item.state.get();
+        // LOG_INFO << ("Process Instruction : " + getInstructionWithDebugInfo(&i))
+        //          << "state ptr : " << item.state.get();
         if (auto* br = llvm::dyn_cast<llvm::BranchInst>(&i)) {
             handleBranch(br, item);
         } else {
@@ -50,9 +50,6 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
         auto* false_block = br->getSuccessor(1);
         auto cond = item.state->value2SymExpr(br->getCondition());
         auto test = std::dynamic_pointer_cast<CompareSymExpr>(cond);
-        LOG_INFO << "value * = " << br->getCondition()
-                 << ("Branch Condition : " + cond->toString() + " ")
-                 << cond.get() << "with env ptr :" << &(item.state->getEnv());
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
             auto true_sym = item.state->createCompare(compare_expr, true);

@@ -9,6 +9,7 @@
 using namespace llvm;
 
 static std::vector<std::string> Tests = {
+    "irtest/DoubleFree.ll",
     "irtest/HeapOverFlow.ll",
 };
 
