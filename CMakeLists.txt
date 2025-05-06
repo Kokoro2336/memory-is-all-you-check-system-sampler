@@ -26,7 +26,7 @@ add_definitions(${LLVM_DEFINITIONS})
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -rdynamic")
 
 # 映射LLVM库
-llvm_map_components_to_libnames(llvm_libs bitreader core support irreader)
+llvm_map_components_to_libnames(llvm_libs bitreader core support irreader analysis)
 
 # 添加static模块
 add_subdirectory(static)

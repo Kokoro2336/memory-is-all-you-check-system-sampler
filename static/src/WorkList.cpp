@@ -4,7 +4,6 @@
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-#include "utils.h"
 
 void WorkList::run() {
     auto* entry_block = &F_->getEntryBlock();
@@ -13,12 +12,14 @@ void WorkList::run() {
     addState(entry_block, entry_state);
 
     LOG_INFO << ("Work On Function : " + F_->getName().str());
-
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
         auto& item = workList_.front();
-
-        processWorkItem(item);
+        auto* l = Li_.getLoopFor(item.BB);
+        if (l && l->getHeader() == item.BB)
+            processLoopHeader(item);
+        else
+            processWorkItem(item);
         workList_.pop();
     }
 }
@@ -68,5 +69,29 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
     } else {
         auto* target_block = br->getSuccessor(0);
         addState(target_block, item.state);
+    }
+}
+
+bool WorkList::exceedsLoopLimit(llvm::BasicBlock* BB) {
+    auto it = loopHeaderVisitCount_.find(BB);
+    if (it != loopHeaderVisitCount_.end()) {
+        it->second++;
+        if (it->second > 10) {
+            it->second = 0;
+            return true;
+        }
+    } else {
+        loopHeaderVisitCount_[BB] = 1;
+    }
+    return false;
+}
+
+void WorkList::processLoopHeader(WorkItem& item) {
+    if (!exceedsLoopLimit(item.BB)) {
+        // 如果没有超出循环限制，正常处理
+        processWorkItem(item);
+    } else {
+        // 如果超出循环限制，直接跳过
+        LOG_INFO << "Exceeds loop limit, skipping loop header ";
     }
 }

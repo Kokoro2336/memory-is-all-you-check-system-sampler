@@ -44,7 +44,7 @@ void test3() {
     *y = 2;
     *x = 1;
     free(x);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 1000; i++) {
         // error
         free(x);
     }
