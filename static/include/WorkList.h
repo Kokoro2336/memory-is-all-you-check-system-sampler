@@ -11,7 +11,13 @@ class WorkItem {
    public:
     // 处理的基本块
     llvm::BasicBlock* BB;
+
     ProgramState::ProgramStatePtr state;
+    int loopHeaderVisitCount = 0;
+
+    WorkItem(llvm::BasicBlock* bb, const ProgramState::ProgramStatePtr& state,
+             int loopHeaderVisitCount = 0)
+        : BB(bb), state(state), loopHeaderVisitCount(loopHeaderVisitCount) {}
 };
 
 class WorkList {
@@ -29,11 +35,8 @@ class WorkList {
     llvm::LoopInfo Li_;
     llvm::DominatorTree DT_;
 
-    // 添加循环计数器，记录每个循环头部的访问次数
-    std::map<llvm::BasicBlock*, unsigned> loopHeaderVisitCount_;
     // 添加辅助方法检查是否超过循环限制
-    bool exceedsLoopLimit(llvm::BasicBlock* BB);
-    void addState(llvm::BasicBlock*, ProgramState::ProgramStatePtr);
+    static bool exceedsLoopLimit(WorkItem& item);
     void processWorkItem(WorkItem& item);
     void processLoopHeader(WorkItem& item);
 

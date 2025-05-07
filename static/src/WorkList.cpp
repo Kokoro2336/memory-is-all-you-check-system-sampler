@@ -1,4 +1,5 @@
 #include "WorkList.h"
+#include <llvm/ADT/SmallVector.h>
 #include <llvm/IR/BasicBlock.h>
 #include <memory>
 #include "Log.h"
@@ -9,8 +10,7 @@ void WorkList::run() {
     auto* entry_block = &F_->getEntryBlock();
     auto dl = F_->getParent()->getDataLayout();
     auto entry_state = std::make_shared<ProgramState>(dl);
-    addState(entry_block, entry_state);
-
+    workList_.push({entry_block, entry_state});
     LOG_INFO << ("Work On Function : " + F_->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
@@ -22,11 +22,6 @@ void WorkList::run() {
             processWorkItem(item);
         workList_.pop();
     }
-}
-
-void WorkList::addState(llvm::BasicBlock* BB,
-                        ProgramState::ProgramStatePtr state) {
-    workList_.emplace(WorkItem{BB, std::move(state)});
 }
 
 void WorkList::processWorkItem(WorkItem& item) {
@@ -60,38 +55,52 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             true_state->addPathConstraint(true_sym);
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
-                addState(true_block, true_state);
+                workList_.emplace(true_block, true_state,
+                                  item.loopHeaderVisitCount);
             }
             if (false_state->isFeasible()) {
-                addState(false_block, false_state);
+                workList_.emplace(false_block, false_state,
+                                  item.loopHeaderVisitCount);
             }
         }
     } else {
         auto* target_block = br->getSuccessor(0);
-        addState(target_block, item.state);
+        workList_.emplace(target_block, item.state, item.loopHeaderVisitCount);
     }
 }
 
-bool WorkList::exceedsLoopLimit(llvm::BasicBlock* BB) {
-    auto it = loopHeaderVisitCount_.find(BB);
-    if (it != loopHeaderVisitCount_.end()) {
-        it->second++;
-        if (it->second > 10) {
-            it->second = 0;
-            return true;
-        }
-    } else {
-        loopHeaderVisitCount_[BB] = 1;
+bool WorkList::exceedsLoopLimit(WorkItem& item) {
+    if (++item.loopHeaderVisitCount > 10) {
+        item.loopHeaderVisitCount = 0;
+        return true;
     }
     return false;
 }
 
 void WorkList::processLoopHeader(WorkItem& item) {
-    if (!exceedsLoopLimit(item.BB)) {
+    if (!exceedsLoopLimit(item)) {
         // 如果没有超出循环限制，正常处理
         processWorkItem(item);
     } else {
         // 如果超出循环限制，直接跳过
+        // TODO(qiuy) : 添加widen等处理循环的方法
+        // 这里直接把跳出循环循环的后继块添加到工作列表中
         LOG_INFO << "Exceeds loop limit, skipping loop header ";
+        // 找到对应的 Loop
+        llvm::Loop* l = Li_.getLoopFor(item.BB);
+        if (!l) {
+            // 如果意外查不到 Loop，就把所有后继当作出口处理
+            for (auto* succ : successors(item.BB)) {
+                workList_.emplace(succ, item.state, /*reset*/ 0);
+            }
+            return;
+        }
+
+        // 获取所有循环出口块
+        llvm::SmallVector<llvm::BasicBlock*, 4> exits;
+        l->getExitBlocks(exits);
+        for (auto* exit_bb : exits) {
+            workList_.emplace(exit_bb, item.state, /*reset*/ 0);
+        }
     }
 }
