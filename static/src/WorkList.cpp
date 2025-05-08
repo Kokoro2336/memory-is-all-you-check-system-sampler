@@ -1,11 +1,13 @@
 #include "WorkList.h"
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/Value.h>
 #include <memory>
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-
+#include "utils.h"
 void WorkList::run() {
     auto* entry_block = &F_->getEntryBlock();
     auto dl = F_->getParent()->getDataLayout();
@@ -15,8 +17,8 @@ void WorkList::run() {
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
         auto& item = workList_.front();
-        auto* l = Li_.getLoopFor(item.BB);
-        if (l && l->getHeader() == item.BB)
+        auto* l = Li_.getLoopFor(item.getBB());
+        if (l && l->getHeader() == item.getBB())
             processLoopHeader(item);
         else
             processWorkItem(item);
@@ -25,17 +27,29 @@ void WorkList::run() {
 }
 
 void WorkList::processWorkItem(WorkItem& item) {
-    auto* bb = item.BB;
+    auto* bb = item.getBB();
 
     // 处理当前基本块的每一条指令
-    for (auto& i : *bb) {
-        // LOG_INFO << ("Process Instruction : " + getInstructionWithDebugInfo(&i))
-        //          << "state ptr : " << item.state.get();
+    for (auto it = item.getNextIt(); it != bb->end(); ++it) {
+        auto& i = *it;
+        // LOG_INFO << ("Process Instruction : " +
+        //              getInstructionWithDebugInfo(&i));
         if (auto* br = llvm::dyn_cast<llvm::BranchInst>(&i)) {
             handleBranch(br, item);
-        } else {
-            item.state->transfer(i);
+            return;
         }
+        if (auto* ret = llvm::dyn_cast<llvm::ReturnInst>(&i)) {
+            handleReturn(ret, item);
+            return;
+        }
+        if (auto* ci = llvm::dyn_cast<llvm::CallInst>(&i)) {
+            // 如果转移到了其他地方，直接返回
+            if (handleCall(ci, item))
+                return;
+            continue;
+        }
+
+        item.state->transfer(i);
     }
 }
 
@@ -56,22 +70,23 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
                 workList_.emplace(true_block, true_state,
-                                  item.loopHeaderVisitCount);
+                                  item.getLoopHeaderVisitCount());
             }
             if (false_state->isFeasible()) {
                 workList_.emplace(false_block, false_state,
-                                  item.loopHeaderVisitCount);
+                                  item.getLoopHeaderVisitCount());
             }
         }
     } else {
         auto* target_block = br->getSuccessor(0);
-        workList_.emplace(target_block, item.state, item.loopHeaderVisitCount);
+        workList_.emplace(target_block, item.state,
+                          item.getLoopHeaderVisitCount());
     }
 }
 
 bool WorkList::exceedsLoopLimit(WorkItem& item) {
-    if (++item.loopHeaderVisitCount > 10) {
-        item.loopHeaderVisitCount = 0;
+    if (++item.getLoopHeaderVisitCount() > 10) {
+        item.getLoopHeaderVisitCount() = 0;
         return true;
     }
     return false;
@@ -87,10 +102,10 @@ void WorkList::processLoopHeader(WorkItem& item) {
         // 这里直接把跳出循环循环的后继块添加到工作列表中
         LOG_INFO << "Exceeds loop limit, skipping loop header ";
         // 找到对应的 Loop
-        llvm::Loop* l = Li_.getLoopFor(item.BB);
+        llvm::Loop* l = Li_.getLoopFor(item.getBB());
         if (!l) {
             // 如果意外查不到 Loop，就把所有后继当作出口处理
-            for (auto* succ : successors(item.BB)) {
+            for (auto* succ : successors(item.getBB())) {
                 workList_.emplace(succ, item.state, /*reset*/ 0);
             }
             return;
@@ -103,4 +118,52 @@ void WorkList::processLoopHeader(WorkItem& item) {
             workList_.emplace(exit_bb, item.state, /*reset*/ 0);
         }
     }
+}
+bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
+    auto* callee = call->getCalledFunction();
+
+    if (!callee || callee->isDeclaration()) {
+        // TODO(qiuy) : 处理外部函数调用或间接调用
+        item.state->transfer(*call);
+        // 不会转移到其他地方，返回false
+        return false;
+    }
+    LOG_INFO << "Process inline call : " << callee->getName().str();
+    // 处理用户函数调用
+    // 1) 克隆当前状态
+    auto callee_state = std::make_shared<ProgramState>(*item.state);
+    // 2) 绑定参数
+    unsigned idx = 0;
+    for (auto& formal : callee->args()) {
+        auto* actual = call->getArgOperand(idx++);
+        callee_state->envBind(&formal, callee_state->value2SymExpr(actual));
+    }
+
+    CallFrame frame;
+    frame.callState =
+        WorkItemState(item.getBB(), std::next(call->getIterator()),
+                      item.getLoopHeaderVisitCount());
+    auto& cs = item.callStack;
+    cs.push_back(frame);
+    // 3) 内联分析
+    auto* entry = &callee->getEntryBlock();
+    workList_.emplace(entry, callee_state, 0, std::move(cs));
+    // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
+    return true;
+}
+void WorkList::handleReturn(llvm::ReturnInst* ret, WorkItem& item) {
+    if (item.callStack.empty()) {
+        return;
+    }
+    // 1) 弹出调用帧
+    auto frame = item.callStack.back();
+    item.callStack.pop_back();
+    // 2) 获取返回值
+    if (ret->getReturnValue()) {
+        auto ret_val = item.state->value2SymExpr(ret->getReturnValue());
+        // 3) 绑定返回值
+        item.state->envBind(frame.callInst, ret_val);
+    }
+    // 4) 恢复状态
+    workList_.emplace(frame.callState, item.state, item.callStack);
 }

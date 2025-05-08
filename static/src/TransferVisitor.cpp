@@ -164,8 +164,6 @@ void TransferVisitor::handleCall(llvm::CallInst* callInst) {
         HandleMalloc(callInst);
     } else if (callee->getName() == "free") {
         HandleFree(callInst);
-    } else {
-        // find if it is user's function
     }
 }
 
