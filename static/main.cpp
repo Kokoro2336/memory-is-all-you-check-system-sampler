@@ -8,10 +8,7 @@
 
 using namespace llvm;
 
-static std::vector<std::string> Tests = {
-    "irtest/DoubleFree.ll",
-    "irtest/HeapOverFlow.ll",
-};
+static std::vector<std::string> Tests = {"irtest/LoopTest.ll"};
 
 int main() {
     LLVMContext context;
@@ -23,10 +20,10 @@ int main() {
             return 1;
         }
         for (Function& f : *module) {
-            if (f.isDeclaration())
-                continue;
-            WorkList worklist(&f);
-            worklist.run();
+            if (f.getName() == "main") {
+                WorkList worklist(&f);
+                worklist.run();
+            }
         }
     }
     return 0;

@@ -7,6 +7,8 @@
 #include <llvm/IR/Instruction.h>
 #include <map>
 #include <queue>
+#include <utility>
+#include <vector>
 #include "ProgramState.h"
 
 // 工作项本身的一些状态，在函数返回时需要恢复
@@ -33,20 +35,21 @@ struct CallFrame {
 class WorkItem {
    public:
     // 处理的基本块
-    WorkItemState workState;
+    using CallStack_t = std::vector<CallFrame>;
     ProgramState::ProgramStatePtr state;
-    std::vector<CallFrame> callStack;
+    CallStack_t callStack;
+    WorkItemState workState;
 
-    WorkItem(llvm::BasicBlock* bb, const ProgramState::ProgramStatePtr& st,
-             llvm::BasicBlock::iterator it, int cnt = 0,
-             std::vector<CallFrame> cs = {})
-        : workState(bb, it, cnt), state(st), callStack(std::move(cs)) {}
-    WorkItem(llvm::BasicBlock* bb, const ProgramState::ProgramStatePtr& st,
-             int cnt = 0, std::vector<CallFrame> cs = {})
-        : workState(bb, cnt), state(st), callStack(std::move(cs)) {}
-    WorkItem(WorkItemState st, const ProgramState::ProgramStatePtr& st2,
-             std::vector<CallFrame> cs = {})
-        : workState(st), state(st2), callStack(std::move(cs)) {}
+    template <typename... Args>
+    WorkItem(const ProgramState::ProgramStatePtr& s, const CallStack_t& cs,
+             Args&&... args)
+        : state(s), callStack(cs), workState(std::forward<Args>(args)...) {}
+    template <typename... Args>
+    WorkItem(ProgramState::ProgramStatePtr&& s, CallStack_t&& cs,
+             Args&&... args)
+        : state(std::move(s)),
+          callStack(std::move(cs)),
+          workState(std::forward<Args>(args)...) {}
 
     llvm::BasicBlock* getBB() const { return workState.BB; }
     llvm::BasicBlock::iterator& getNextIt() { return workState.nextIt; }

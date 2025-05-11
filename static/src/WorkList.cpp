@@ -12,7 +12,7 @@ void WorkList::run() {
     auto* entry_block = &F_->getEntryBlock();
     auto dl = F_->getParent()->getDataLayout();
     auto entry_state = std::make_shared<ProgramState>(dl);
-    workList_.push({entry_block, entry_state});
+    workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block);
     LOG_INFO << ("Work On Function : " + F_->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
@@ -69,17 +69,17 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             true_state->addPathConstraint(true_sym);
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
-                workList_.emplace(true_block, true_state,
+                workList_.emplace(true_state, item.callStack, true_block,
                                   item.getLoopHeaderVisitCount());
             }
             if (false_state->isFeasible()) {
-                workList_.emplace(false_block, false_state,
+                workList_.emplace(false_state, item.callStack, false_block,
                                   item.getLoopHeaderVisitCount());
             }
         }
     } else {
         auto* target_block = br->getSuccessor(0);
-        workList_.emplace(target_block, item.state,
+        workList_.emplace(item.state, item.callStack, target_block,
                           item.getLoopHeaderVisitCount());
     }
 }
@@ -106,7 +106,8 @@ void WorkList::processLoopHeader(WorkItem& item) {
         if (!l) {
             // 如果意外查不到 Loop，就把所有后继当作出口处理
             for (auto* succ : successors(item.getBB())) {
-                workList_.emplace(succ, item.state, /*reset*/ 0);
+                workList_.emplace(item.state, item.callStack, succ,
+                                  /*reset*/ 0);
             }
             return;
         }
@@ -115,7 +116,7 @@ void WorkList::processLoopHeader(WorkItem& item) {
         llvm::SmallVector<llvm::BasicBlock*, 4> exits;
         l->getExitBlocks(exits);
         for (auto* exit_bb : exits) {
-            workList_.emplace(exit_bb, item.state, /*reset*/ 0);
+            workList_.emplace(item.state, item.callStack, exit_bb, /*reset*/ 0);
         }
     }
 }
@@ -143,11 +144,11 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
     frame.callState =
         WorkItemState(item.getBB(), std::next(call->getIterator()),
                       item.getLoopHeaderVisitCount());
-    auto& cs = item.callStack;
+    auto cs = item.callStack;
     cs.push_back(frame);
     // 3) 内联分析
     auto* entry = &callee->getEntryBlock();
-    workList_.emplace(entry, callee_state, 0, std::move(cs));
+    workList_.emplace(callee_state, cs, entry, 0);
     // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
     return true;
 }
@@ -165,5 +166,5 @@ void WorkList::handleReturn(llvm::ReturnInst* ret, WorkItem& item) {
         item.state->envBind(frame.callInst, ret_val);
     }
     // 4) 恢复状态
-    workList_.emplace(frame.callState, item.state, item.callStack);
+    workList_.emplace(item.state, item.callStack, frame.callState);
 }
