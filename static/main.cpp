@@ -1,5 +1,6 @@
 #include <string>
 #include <vector>
+#include "Log.h"
 #include "WorkList.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
@@ -8,9 +9,12 @@
 
 using namespace llvm;
 
-static std::vector<std::string> Tests = {"irtest/LoopTest.ll"};
+static std::vector<std::string> Tests = {"irtest/GEPTest.ll"};
 
 int main() {
+
+    init_logger();
+
     LLVMContext context;
     SMDiagnostic err;
     for (const auto& test : Tests) {

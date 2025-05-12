@@ -29,7 +29,7 @@ struct WorkItemState {
 };
 struct CallFrame {
     WorkItemState callState;
-    llvm::Instruction* callInst;
+    llvm::CallInst* callInst;
 };
 
 class WorkItem {

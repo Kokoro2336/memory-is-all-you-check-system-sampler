@@ -14,6 +14,10 @@ find_package(LLVM REQUIRED CONFIG)
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
 
+find_package(spdlog REQUIRED)
+message(STATUS "Found spdlog ${spdlog_VERSION}")
+message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
+
 # 编译选项
 add_compile_options(-Wall -Wextra -g)
 

@@ -27,7 +27,7 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::UDiv:
             return BinarySymExpr::Op::Div;
         default:
-            LOG_ERROR << ("Unsupported binary operation");
+            LOG_ERROR("Unsupported binary operation");
             return BinarySymExpr::Op::Add;  // Default case
     }
 }
@@ -47,18 +47,37 @@ CompareSymExpr::Op ConvertICmpPredicate(llvm::ICmpInst::Predicate pred) {
         case llvm::ICmpInst::ICMP_SGE:
             return CompareSymExpr::Op::Ge;
         default:
-            LOG_ERROR << ("Unsupported comparison operation");
+            LOG_ERROR("Unsupported ICmp predicate");
             return CompareSymExpr::Op::Eq;  // Default case
     }
 }
 
 SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, ProgramState& ps_) {
+    // 尝试一：使用 getAllocationSizeInBits 获取确定大小
     auto size_opt = allocInst->getAllocationSizeInBits(ps_.DL);
     if (size_opt.has_value()) {
+        LOG_DEBUG("Got alloca size from getAllocationSizeInBits: {} bits",
+                  size_opt.value());
         return ps_.createConst(size_opt.value() / 8);
     }
-    LOG_WARN << ("Allocation size is dynamic");
-    return ps_.value2SymExprOrNew(allocInst);
+
+    // 尝试二：手动计算分配大小
+    llvm::Type* alloc_type = allocInst->getAllocatedType();
+    uint64_t type_size = ps_.DL.getTypeAllocSize(alloc_type);
+    SymExprPtr type_size_expr = ps_.createConst(type_size);
+
+    // 获取数组元素数量（可能是动态的）
+    llvm::Value* num_elements = allocInst->getArraySize();
+    SymExprPtr num_elements_expr = ps_.value2SymExprOrNew(num_elements);
+
+    // 计算总大小 = 类型大小 * 元素数量
+    SymExprPtr total_size = ps_.createBinary(num_elements_expr, type_size_expr,
+                                             BinarySymExpr::Op::Mul);
+
+    LOG_DEBUG("AllocaInst size calculated: type={}, numElements={}", type_size,
+              num_elements->getName().str());
+
+    return total_size;
 }
 
 SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
@@ -84,7 +103,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
             if (auto* st = llvm::dyn_cast<llvm::StructType>(current_type)) {
                 auto* index_ci = llvm::dyn_cast<llvm::ConstantInt>(index);
                 if (!index_ci) {
-                    LOG_ERROR << "Struct type index is not a constant";
+                    LOG_ERROR("Struct type index is not a constant");
                     return nullptr;
                 }
                 unsigned field = index_ci->getZExtValue();
@@ -156,8 +175,8 @@ void TransferVisitor::handleCall(llvm::CallInst* callInst) {
     // Handle function calls
     Function* callee = callInst->getCalledFunction();
     if (!callee) {
-        LOG_WARN << ("Indirect function call" +
-                     getInstructionWithDebugInfo(callInst));
+        LOG_WARN("Indirect function call {}",
+                 getInstructionWithDebugInfo(callInst));
         return;
     }
     if (callee->getName() == "malloc") {
@@ -220,6 +239,7 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
 
 void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
     auto size_expr = GetAllocaInstSize(allocInst, ps_);
+    LOG_DEBUG("[handleAllocaInst] alloc size is : {}", size_expr->toString());
     auto region = ps_.createVarRegion(allocInst, size_expr);
     auto loc_expr = ps_.createLoc(region);
     // Bind the loc to the environment
@@ -233,6 +253,8 @@ void TransferVisitor::handleGetElementPtrInst(
     if (!offset_expr) {
         return;
     }
+    LOG_DEBUG("[handleGetElementPtrInst] offset is : {}",
+              offset_expr->toString());
 
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
@@ -270,5 +292,5 @@ void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
 void TransferVisitor::handleOtherInstructions(llvm::Instruction* I) {
     // Handle other instructions
     // For now, we just ignore them
-    LOG_WARN << ("Ignoring instruction: " + getInstructionWithDebugInfo(I));
+    LOG_WARN("Ignoring instruction: {}" + getInstructionWithDebugInfo(I));
 }

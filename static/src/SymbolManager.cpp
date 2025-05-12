@@ -48,7 +48,7 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
                 break;
             }
             default:
-                LOG_ERROR << "Unknown expression";  // Unknown expression
+                LOG_ERROR("Unsupported SymExpr kind");
                 return z3::expr(ctx_);
         }
         z3_expr = z3_expr.simplify();
@@ -78,7 +78,7 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
         default:
-            LOG_ERROR << "Unsupported BinarySymExpr kind";
+            LOG_ERROR("Unsupported BinarySymExpr kind");
             return z3::expr(ctx_);
     }
 }
@@ -100,7 +100,7 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
         case CompareSymExpr::Op::Ge:
             return left_expr >= right_expr;
         default:
-            LOG_ERROR << "Unsupported CompareSymExpr kind";
+            LOG_ERROR("Unsupported CompareSymExpr kind");
             return z3::expr(ctx_);
     }
 }

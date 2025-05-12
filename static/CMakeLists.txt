@@ -16,14 +16,7 @@ target_include_directories(MyStaticLib PUBLIC
 target_link_libraries(MyStaticLib PUBLIC
     ${llvm_libs}
     z3
-)
-
-# 测试程序
-file(GLOB_RECURSE TEST_FILES ${CMAKE_CURRENT_SOURCE_DIR}/test/*.cpp)
-add_executable(RunTests ${TEST_FILES})
-target_link_libraries(RunTests PRIVATE MyStaticLib)
-set_target_properties(RunTests PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin
+    spdlog::spdlog
 )
 
 # main程序

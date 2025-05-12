@@ -110,11 +110,11 @@ class ProgramState {
                                          const SymExprPtr& offset,
                                          const SymExprPtr& size) {
 
-        // LOG_WARN << "createElementRegion: "
-        //          << " offset: " << offset->toString()
-        //          << " size: " << size->toString();
+        LOG_DEBUG("createElementRegion : offset : {} , size : {} ",
+                 offset->toString(), size->toString());
         auto ptr = findSubRegion(base, offset);
         if (ptr) {
+            LOG_DEBUG("findSubRegion!");
             return std::dynamic_pointer_cast<ElementRegion>(ptr);
         }
         return regionFactory_->createElementRegion(base, offset, size);
@@ -146,6 +146,7 @@ class ProgramState {
     // 对于在约束下相同的(如果添加了Range的话可能是Inside)的offset应该返回同一块子区域
     MemoryRegionPtr findSubRegion(const MemoryRegionPtr& base,
                                   const SymExprPtr& offset) {
+        LOG_DEBUG("findSubRegion : offset : {} ", offset->toString());
         auto sub =
             base->findSubRegions([this, &offset](const ElementRegionPtr& sub) {
                 auto sub_offset = sub->getOffset();

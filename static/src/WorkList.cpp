@@ -8,12 +8,14 @@
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "utils.h"
+
 void WorkList::run() {
     auto* entry_block = &F_->getEntryBlock();
     auto dl = F_->getParent()->getDataLayout();
     auto entry_state = std::make_shared<ProgramState>(dl);
     workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block);
-    LOG_INFO << ("Work On Function : " + F_->getName().str());
+    LOG_INFO("Work On Function : {} ", F_->getName().str());
+    CLOG_INFO("Work On Function : {} ", F_->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
         auto& item = workList_.front();
@@ -32,8 +34,7 @@ void WorkList::processWorkItem(WorkItem& item) {
     // 处理当前基本块的每一条指令
     for (auto it = item.getNextIt(); it != bb->end(); ++it) {
         auto& i = *it;
-        // LOG_INFO << ("Process Instruction : " +
-        //              getInstructionWithDebugInfo(&i));
+        LOG_DEBUG("Process Instruction : {}", getInstructionWithDebugInfo(&i));
         if (auto* br = llvm::dyn_cast<llvm::BranchInst>(&i)) {
             handleBranch(br, item);
             return;
@@ -100,7 +101,7 @@ void WorkList::processLoopHeader(WorkItem& item) {
         // 如果超出循环限制，直接跳过
         // TODO(qiuy) : 添加widen等处理循环的方法
         // 这里直接把跳出循环循环的后继块添加到工作列表中
-        LOG_INFO << "Exceeds loop limit, skipping loop header ";
+        LOG_DEBUG("Exceeds loop limit, skipping loop header ");
         // 找到对应的 Loop
         llvm::Loop* l = Li_.getLoopFor(item.getBB());
         if (!l) {
@@ -129,7 +130,8 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
         // 不会转移到其他地方，返回false
         return false;
     }
-    LOG_INFO << "Process inline call : " << callee->getName().str();
+    LOG_INFO("Process inline call : {} ", callee->getName().str());
+    CLOG_INFO("Process inline call : {} ", callee->getName().str());
     // 处理用户函数调用
     // 1) 克隆当前状态
     auto callee_state = std::make_shared<ProgramState>(*item.state);
@@ -141,6 +143,7 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
     }
 
     CallFrame frame;
+    frame.callInst = call;
     frame.callState =
         WorkItemState(item.getBB(), std::next(call->getIterator()),
                       item.getLoopHeaderVisitCount());
@@ -158,6 +161,10 @@ void WorkList::handleReturn(llvm::ReturnInst* ret, WorkItem& item) {
     }
     // 1) 弹出调用帧
     auto frame = item.callStack.back();
+    LOG_INFO("Process return : {} ",
+             frame.callInst->getCalledFunction()->getName().str());
+    CLOG_INFO("Process return : {} ",
+              frame.callInst->getCalledFunction()->getName().str());
     item.callStack.pop_back();
     // 2) 获取返回值
     if (ret->getReturnValue()) {

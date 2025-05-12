@@ -39,6 +39,10 @@ class MemoryRegion {
         subRegions_.push_back(subRegion);
     }
 
+    std::vector<std::shared_ptr<ElementRegion>>& getSubRegions() {
+        return subRegions_;
+    }
+
     // 通过函数查找子区域
     template <typename Func>
     ElementRegionPtr findSubRegions(Func func) {

@@ -17,11 +17,16 @@ void reportAndAdd(ProgramState& state, CheckerResult& result) {
 void CheckerResult::report() const {
     // 这里可以添加日志记录或其他处理
     if (this->status == CheckerStatus::Error) {
-        LOG_ERROR << this->message << " "
-                  << getInstructionWithDebugInfo(this->instruction);
+        LOG_ERROR("{} {}", this->message,
+                  getInstructionWithDebugInfo(this->instruction));
+        CLOG_ERROR("{} {}", this->message,
+                   getInstructionWithDebugInfo(this->instruction));
+
     } else if (this->status == CheckerStatus::Warning) {
-        LOG_WARN << this->message << " "
-                 << getInstructionWithDebugInfo(this->instruction);
+        LOG_WARN("{} {}", this->message,
+                 getInstructionWithDebugInfo(this->instruction));
+        CLOG_WARN("{} {}", this->message,
+                  getInstructionWithDebugInfo(this->instruction));
     }
 }
 
@@ -149,12 +154,16 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto size_check =
         state_.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
     if (state_.isFeasible(size_check)) {
+        LOG_ERROR("off_and_access : {} , size : {} ",
+                  off_add_access->toString(), size->toString());
         return CheckerResult::Error("Heap overflow", inst);
     }
     // 是否可能小于0
     auto down_check = state_.createCompare(
         off_add_access, state_.createConst(0), CompareSymExpr::Op::Lt);
     if (state_.isFeasible(down_check)) {
+        LOG_ERROR("off_and_access : {} , size : {} ",
+                  off_add_access->toString(), size->toString());
         return CheckerResult::Error("Index is less than zero ", inst);
     }
     // 然后如果是ElementRegion,叠加偏移量cumulativeOffset += offset,递归检查base
