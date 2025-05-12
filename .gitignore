@@ -7,3 +7,5 @@ main
 .vscode
 static/bin
 OSProject248
+logs
+*.log
