@@ -1,6 +1,7 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
+#include <algorithm>
 #include "Checker.h"
 #include "Log.h"
 #include "MemoryRegion.h"
@@ -176,11 +177,13 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
         result.report();
         ps_.addCheckerResult(std::move(result));
         // 给value绑定一个不确定的值
-        ps_.envBind(value, ps_.value2SymExprOrNew(ptr));
+        loc_expr = ps_.value2SymExprOrNew(ptr);
+        ps_.storeBind(loc, loc_expr);
+        ps_.envBind(value, loc_expr);
         return;
     }
     // Bind the loaded value to the value variable
-    ps_.envBind(value, std::move(loc_expr));
+    ps_.envBind(value, loc_expr);
 }
 
 void TransferVisitor::handleCall(llvm::CallInst* callInst) {
