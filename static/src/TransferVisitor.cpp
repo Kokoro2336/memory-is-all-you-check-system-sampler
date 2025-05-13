@@ -175,6 +175,8 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
             CheckerResult::Error("Load from uninitialized memory", loadInst);
         result.report();
         ps_.addCheckerResult(std::move(result));
+        // 给value绑定一个不确定的值
+        ps_.envBind(value, ps_.value2SymExprOrNew(ptr));
         return;
     }
     // Bind the loaded value to the value variable
