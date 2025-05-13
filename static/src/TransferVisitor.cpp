@@ -87,6 +87,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
     SymExprPtr s = ps_.createConst(0);
 
     if (GepInst->getNumIndices() == 1) {
+        // 单个索引情况（通常是数组）
         auto* index = GepInst->getOperand(1);
         auto index_expr = ps_.value2SymExprOrNew(index);
 
@@ -99,23 +100,32 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
             auto* index = GepInst->getOperand(i + 1);
             auto index_expr = ps_.value2SymExprOrNew(index);
-            uint64_t type_size = 0;
+
             if (auto* st = llvm::dyn_cast<llvm::StructType>(current_type)) {
+                // 结构体类型：直接使用字段偏移量
                 auto* index_ci = llvm::dyn_cast<llvm::ConstantInt>(index);
                 if (!index_ci) {
                     LOG_ERROR("Struct type index is not a constant");
                     return nullptr;
                 }
                 unsigned field = index_ci->getZExtValue();
-                type_size = ps_.DL.getStructLayout(st)->getElementOffset(field);
+                uint64_t field_offset =
+                    ps_.DL.getStructLayout(st)->getElementOffset(field);
+                // 直接添加偏移量，不乘以索引
+                s = ps_.createBinary(s, ps_.createConst(field_offset),
+                                     BinarySymExpr::Op::Add);
             } else {
+                // 数组或指针类型：计算 索引 * 元素大小
                 llvm::Type* elem_type = llvm::GetElementPtrInst::getTypeAtIndex(
                     current_type, index);
-                type_size = ps_.DL.getTypeAllocSize(elem_type);
+                uint64_t elem_size = ps_.DL.getTypeAllocSize(elem_type);
+
+                auto offset =
+                    ps_.createBinary(index_expr, ps_.createConst(elem_size),
+                                     BinarySymExpr::Op::Mul);
+                s = ps_.createBinary(s, offset, BinarySymExpr::Op::Add);
             }
-            auto new_ptr = ps_.createBinary(
-                index_expr, ps_.createConst(type_size), BinarySymExpr::Op::Mul);
-            s = ps_.createBinary(s, new_ptr, BinarySymExpr::Op::Add);
+            // 更新当前类型
             current_type =
                 llvm::GetElementPtrInst::getTypeAtIndex(current_type, index);
         }
@@ -262,28 +272,23 @@ void TransferVisitor::handleGetElementPtrInst(
     if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
         return;
 
+    bool use_base_pointer = false;
+
+    // 检查是否为零偏移
     if (auto const_expr =
             std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
         if (const_expr->getValue() == 0) {
-            // 检查指令索引模式
-            if (GepInst->hasAllZeroIndices() ||
-                (GepInst->getNumIndices() == 2 &&
-                 llvm::isa<llvm::ConstantInt>(GepInst->getOperand(1)) &&
-                 llvm::isa<llvm::ConstantInt>(GepInst->getOperand(2)) &&
-                 llvm::cast<llvm::ConstantInt>(GepInst->getOperand(1))
-                     ->isZero() &&
-                 llvm::cast<llvm::ConstantInt>(GepInst->getOperand(2))
-                     ->isZero())) {
-
-                // 对于 [n x type], ptr %base, i64 0, i64 0 模式
-                // 直接使用基指针
-                LOG_DEBUG(
-                    "[handleGetElementPtrInst] Using base pointer for zero "
-                    "offset");
-                ps_.envBind(GepInst, ptr_expr);
-                return;
-            }
+            // TODO(qiuy) 这里需要完善use_base_pointer的检测逻辑，这里暂时选择只要是offset = 0就使用基指针
+            use_base_pointer = true;
         }
+    }
+
+    if (use_base_pointer) {
+        // GEP可能出现索引出base_ptr的情况
+        LOG_DEBUG(
+            "[handleGetElementPtrInst] Using base pointer for zero offset");
+        ps_.envBind(GepInst, ptr_expr);
+        return;
     }
 
     auto base_loc = getLocFromPtr(ptr_expr);

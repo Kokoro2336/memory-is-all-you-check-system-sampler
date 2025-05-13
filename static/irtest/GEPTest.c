@@ -7,14 +7,14 @@
 // 测试结构体定义
 typedef struct {
     int x;
-    float y;
+    int y;
     char z;
 } SimpleStruct;
 
 typedef struct {
     int a;
     SimpleStruct nested;
-    double c[3];
+    int c[3];
 } NestedStruct;
 
 // 基本数组索引测试
@@ -44,8 +44,10 @@ int test_array_gep() {
     test_basic_array_gep();
     int test_array[5];
     test_array[3] = 2;
+    test_array[0] = 1;
     // test_array[4] = 3;
     test_basic_call_array_gep(test_array);
+    int x = test_array[2];  // should not error
     // 在循环情况下的测试
     int array[9];
     int sum = 0;
@@ -117,29 +119,30 @@ int test_multidim_array_gep() {
 int test_struct_gep() {
     SimpleStruct s;
     s.x = 10;
-    s.y = 20.5;
+    s.y = 20;
     s.z = 'A';
 
     // 结构体字段的GEP访问
-    int result = s.x + (int)s.y + s.z;
+    int result = s.x + s.y + s.z;
     return result;  // 10 + 20 + 65 = 95
 }
 
 // 嵌套结构体测试
 int test_nested_struct_gep() {
     NestedStruct ns;
-    ns.a = 5;
     ns.nested.x = 10;
-    ns.nested.y = 15.5;
+    ns.nested.y = 15;
     ns.nested.z = 'B';
 
     for (int i = 0; i < 3; i++) {
-        ns.c[i] = i * 3.0;
+        ns.c[i] = i;
     }
 
     // 嵌套结构体字段访问的多个GEP操作
-    int result = ns.a + ns.nested.x + (int)ns.nested.y + ns.nested.z +
-                 (int)(ns.c[0] + ns.c[1] + ns.c[2]);
+    // error
+    int a = ns.a;
+    int result =
+        ns.nested.x + ns.nested.y + ns.nested.z + (ns.c[0] + ns.c[1] + ns.c[2]);
     return result;  // 5 + 10 + 15 + 66 + (0 + 3 + 6) = 105
 }
 
@@ -153,7 +156,8 @@ int test_pointer_gep() {
     }
 
     // 使用指针算术（GEP）
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
+        // error (i = 5)
         sum += *(ptr + i);
     }
 
@@ -167,14 +171,14 @@ int test_struct_array_gep() {
 
     for (int i = 0; i < 3; i++) {
         arr[i].x = i * 5;
-        arr[i].y = i * 2.5;
+        arr[i].y = i * 2;
         arr[i].z = 'A' + i;
     }
 
     // 结构体数组的GEP访问
     int sum = 0;
     for (int i = 0; i < 3; i++) {
-        sum += arr[i].x + (int)arr[i].y + arr[i].z;
+        sum += arr[i].x + arr[i].y + arr[i].z;
     }
 
     return sum;  // (0+0+65) + (5+2+66) + (10+5+67) = 220
@@ -185,12 +189,14 @@ int test_struct_pointer_gep() {
     SimpleStruct* ptr = (SimpleStruct*)malloc(sizeof(SimpleStruct));
 
     ptr->x = 42;
-    ptr->y = 13.5;
+    ptr->y = 13;
     ptr->z = 'Z';
 
     // 通过指针的GEP访问
-    int result = ptr->x + (int)ptr->y + ptr->z;
+    int result = ptr->x + ptr->y + ptr->z;
 
+    free(ptr);
+    // error
     free(ptr);
     return result;  // 42 + 13 + 90 = 145
 }
@@ -205,7 +211,8 @@ int test_vla_gep(int size) {
     }
 
     // VLA的GEP访问
-    for (int i = 0; i < size; i++) {
+    for (int i = 0; i < size + 1; i++) {
+        // error i = size
         sum += vla[i];
     }
 
