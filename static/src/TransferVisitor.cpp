@@ -262,6 +262,30 @@ void TransferVisitor::handleGetElementPtrInst(
     if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
         return;
 
+    if (auto const_expr =
+            std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
+        if (const_expr->getValue() == 0) {
+            // 检查指令索引模式
+            if (GepInst->hasAllZeroIndices() ||
+                (GepInst->getNumIndices() == 2 &&
+                 llvm::isa<llvm::ConstantInt>(GepInst->getOperand(1)) &&
+                 llvm::isa<llvm::ConstantInt>(GepInst->getOperand(2)) &&
+                 llvm::cast<llvm::ConstantInt>(GepInst->getOperand(1))
+                     ->isZero() &&
+                 llvm::cast<llvm::ConstantInt>(GepInst->getOperand(2))
+                     ->isZero())) {
+
+                // 对于 [n x type], ptr %base, i64 0, i64 0 模式
+                // 直接使用基指针
+                LOG_DEBUG(
+                    "[handleGetElementPtrInst] Using base pointer for zero "
+                    "offset");
+                ps_.envBind(GepInst, ptr_expr);
+                return;
+            }
+        }
+    }
+
     auto base_loc = getLocFromPtr(ptr_expr);
     uint64_t element_size =
         ps_.DL.getTypeStoreSize(GepInst->getResultElementType());
