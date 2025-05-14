@@ -1,13 +1,10 @@
 #include <string>
-#include <vector>
 #include "Log.h"
 #include "WorkList.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
-
-using namespace llvm;
 
 int main(int argc, const char* argv[]) {
 
@@ -18,12 +15,12 @@ int main(int argc, const char* argv[]) {
 
     init_logger();
 
-    LLVMContext context;
-    SMDiagnostic err;
+    llvm::LLVMContext context;
+    llvm::SMDiagnostic err;
     std::string test(argv[1]);
     auto module = parseIRFile(test, err, context);
     if (!module) {
-        err.print("Error reading IR file", errs());
+        err.print("Error reading IR file", llvm::errs());
         return 1;
     }
     WorkList work_list(module);
