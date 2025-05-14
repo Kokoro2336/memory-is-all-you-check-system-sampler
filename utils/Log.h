@@ -83,31 +83,46 @@ inline std::shared_ptr<spdlog::logger> get_console_logger() {
 #define LOG_WARN(...) SPDLOG_WARN(__VA_ARGS__)
 #define LOG_ERROR(...) SPDLOG_ERROR(__VA_ARGS__)
 
-// 控制台日志宏 - 带颜色输出到终端，用于程序结果展示
+// 控制台日志宏 - 带颜色输出到终端，用于程序结果展示(同时也输出到日志 )
 // 青色(调试)
-#define CLOG_DEBUG(...)                                            \
-    get_console_logger()->info("\033[36m[{}] \033[0m{}", __func__, \
-                               fmt::format(__VA_ARGS__))
+#define CLOG_DEBUG(...)                                                \
+    do {                                                               \
+        get_console_logger()->info("\033[36m[{}] \033[0m{}", __func__, \
+                                   fmt::format(__VA_ARGS__));          \
+        LOG_DEBUG(__VA_ARGS__);                                        \
+    } while (0)
 
 // 绿色(信息)
-#define CLOG_INFO(...)                                             \
-    get_console_logger()->info("\033[32m[{}] \033[0m{}", __func__, \
-                               fmt::format(__VA_ARGS__))
+#define CLOG_INFO(...)                                                 \
+    do {                                                               \
+        get_console_logger()->info("\033[32m[{}] \033[0m{}", __func__, \
+                                   fmt::format(__VA_ARGS__));          \
+        LOG_INFO(__VA_ARGS__);                                         \
+    } while (0)
 
 // 黄色(警告)
-#define CLOG_WARN(...)                                             \
-    get_console_logger()->info("\033[33m[{}] \033[0m{}", __func__, \
-                               fmt::format(__VA_ARGS__))
+#define CLOG_WARN(...)                                                 \
+    do {                                                               \
+        get_console_logger()->info("\033[33m[{}] \033[0m{}", __func__, \
+                                   fmt::format(__VA_ARGS__));          \
+        LOG_WARN(__VA_ARGS__);                                         \
+    } while (0)
 
 // 红色(错误)
-#define CLOG_ERROR(...)                                            \
-    get_console_logger()->info("\033[31m[{}] \033[0m{}", __func__, \
-                               fmt::format(__VA_ARGS__))
+#define CLOG_ERROR(...)                                                \
+    do {                                                               \
+        get_console_logger()->info("\033[31m[{}] \033[0m{}", __func__, \
+                                   fmt::format(__VA_ARGS__));          \
+        LOG_ERROR(__VA_ARGS__);                                        \
+    } while (0)
 
 // 紫色(结果)
-#define CLOG_RESULT(...)                                     \
-    get_console_logger()->info("\033[35m[RESULT] \033[0m{}", \
-                               fmt::format(__VA_ARGS__))
+#define CLOG_RESULT(...)                                               \
+    do {                                                               \
+        get_console_logger()->info("\033[35m[{}] \033[0m{}", __func__, \
+                                   fmt::format(__VA_ARGS__));          \
+        LOG_INFO(__VA_ARGS__);                                         \
+    } while (0)
 
 // 重置终端颜色
 #define CLOG_RESET() get_console_logger()->info("\033[0m")

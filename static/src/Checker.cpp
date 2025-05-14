@@ -17,14 +17,10 @@ void reportAndAdd(ProgramState& state, CheckerResult& result) {
 void CheckerResult::report() const {
     // 这里可以添加日志记录或其他处理
     if (this->status == CheckerStatus::Error) {
-        LOG_ERROR("{} {}", this->message,
-                  getInstructionWithDebugInfo(this->instruction));
         CLOG_ERROR("{} {}", this->message,
                    getInstructionWithDebugInfo(this->instruction));
 
     } else if (this->status == CheckerStatus::Warning) {
-        LOG_WARN("{} {}", this->message,
-                 getInstructionWithDebugInfo(this->instruction));
         CLOG_WARN("{} {}", this->message,
                   getInstructionWithDebugInfo(this->instruction));
     }

@@ -26,7 +26,6 @@ void WorkList::run() {
     auto entry_state = std::make_shared<ProgramState>(dl);
     workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block,
                       main_func);
-    LOG_INFO("Work On Function : {}", main_func->getName().str());
     CLOG_INFO("Work On Function : {}", main_func->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
@@ -135,7 +134,6 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
         // 不会转移到其他地方，返回false
         return false;
     }
-    LOG_INFO("Process inline call : {}", callee->getName().str());
     CLOG_INFO("Process inline call : {}", callee->getName().str());
     // 处理用户函数调用
     // 1) 克隆当前状态
@@ -166,8 +164,6 @@ void WorkList::handleReturn(llvm::ReturnInst* ret, WorkItem& item) {
     }
     // 1) 弹出调用帧
     auto frame = item.callStack.back();
-    LOG_INFO("Process return : {} ",
-             frame.callInst->getCalledFunction()->getName().str());
     CLOG_INFO("Process return : {} ",
               frame.callInst->getCalledFunction()->getName().str());
     item.callStack.pop_back();
