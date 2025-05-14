@@ -9,19 +9,31 @@
 #include "SymExpr.h"
 #include "utils.h"
 
+/**
+ * @brief WorkList的主循环，暂时先从main函数开始进行bfs
+ */
 void WorkList::run() {
-    auto* entry_block = &F_->getEntryBlock();
-    auto dl = F_->getParent()->getDataLayout();
+    // TODO(qiuy) : 这里应该构建CFG，然后根据拓扑图一个个处理函数并生成函数摘要
+    // 暂时先处理main函数
+    auto* main_func = M_->getFunction("main");
+    if (!main_func) {
+        CLOG_ERROR("No main function found");
+        return;
+    }
+
+    auto* entry_block = &main_func->getEntryBlock();
+    auto dl = main_func->getParent()->getDataLayout();
     auto entry_state = std::make_shared<ProgramState>(dl);
-    workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block);
-    LOG_INFO("Work On Function : {} ", F_->getName().str());
-    CLOG_INFO("Work On Function : {} ", F_->getName().str());
+    workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block,
+                      main_func);
+    LOG_INFO("Work On Function : {}", main_func->getName().str());
+    CLOG_INFO("Work On Function : {}", main_func->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
         auto& item = workList_.front();
-        auto* l = Li_.getLoopFor(item.getBB());
+        auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
         if (l && l->getHeader() == item.getBB())
-            processLoopHeader(item);
+            processLoopHeader(item, l);
         else
             processWorkItem(item);
         workList_.pop();
@@ -71,17 +83,19 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
                 workList_.emplace(true_state, item.callStack, true_block,
+                                  item.getCurrFunc(),
                                   item.getLoopHeaderVisitCount());
             }
             if (false_state->isFeasible()) {
                 workList_.emplace(false_state, item.callStack, false_block,
+                                  item.getCurrFunc(),
                                   item.getLoopHeaderVisitCount());
             }
         }
     } else {
         auto* target_block = br->getSuccessor(0);
         workList_.emplace(item.state, item.callStack, target_block,
-                          item.getLoopHeaderVisitCount());
+                          item.getCurrFunc(), item.getLoopHeaderVisitCount());
     }
 }
 
@@ -93,35 +107,26 @@ bool WorkList::exceedsLoopLimit(WorkItem& item) {
     return false;
 }
 
-void WorkList::processLoopHeader(WorkItem& item) {
+void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
     if (!exceedsLoopLimit(item)) {
         // 如果没有超出循环限制，正常处理
         processWorkItem(item);
     } else {
-        // 如果超出循环限制，直接跳过
         // TODO(qiuy) : 添加widen等处理循环的方法
         // 这里直接把跳出循环循环的后继块添加到工作列表中
         LOG_DEBUG("Exceeds loop limit, skipping loop header ");
-        // 找到对应的 Loop
-        llvm::Loop* l = Li_.getLoopFor(item.getBB());
-        if (!l) {
-            // 如果意外查不到 Loop，就把所有后继当作出口处理
-            for (auto* succ : successors(item.getBB())) {
-                workList_.emplace(item.state, item.callStack, succ,
-                                  /*reset*/ 0);
-            }
-            return;
-        }
-
         // 获取所有循环出口块
         llvm::SmallVector<llvm::BasicBlock*, 4> exits;
         l->getExitBlocks(exits);
         for (auto* exit_bb : exits) {
-            workList_.emplace(item.state, item.callStack, exit_bb, /*reset*/ 0);
+            workList_.emplace(item.state, item.callStack, exit_bb,
+                              item.getCurrFunc(), /*reset*/ 0);
         }
     }
 }
+
 bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
+    // TODO(qiuy) : 使用函数摘要机制而不是单纯内联
     auto* callee = call->getCalledFunction();
 
     if (!callee || callee->isDeclaration()) {
@@ -130,8 +135,8 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
         // 不会转移到其他地方，返回false
         return false;
     }
-    LOG_INFO("Process inline call : {} ", callee->getName().str());
-    CLOG_INFO("Process inline call : {} ", callee->getName().str());
+    LOG_INFO("Process inline call : {}", callee->getName().str());
+    CLOG_INFO("Process inline call : {}", callee->getName().str());
     // 处理用户函数调用
     // 1) 克隆当前状态
     auto callee_state = std::make_shared<ProgramState>(*item.state);
@@ -146,12 +151,12 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
     frame.callInst = call;
     frame.callState =
         WorkItemState(item.getBB(), std::next(call->getIterator()),
-                      item.getLoopHeaderVisitCount());
+                      item.getCurrFunc(), item.getLoopHeaderVisitCount());
     auto cs = item.callStack;
     cs.push_back(frame);
     // 3) 内联分析
     auto* entry = &callee->getEntryBlock();
-    workList_.emplace(callee_state, cs, entry, 0);
+    workList_.emplace(callee_state, cs, entry, callee, 0);
     // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
     return true;
 }

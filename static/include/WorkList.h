@@ -5,7 +5,9 @@
 #include <llvm/IR/Dominators.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instruction.h>
+#include <llvm/IR/Module.h>
 #include <map>
+#include <memory>
 #include <queue>
 #include <utility>
 #include <vector>
@@ -15,15 +17,21 @@
 struct WorkItemState {
     llvm::BasicBlock* BB;
     llvm::BasicBlock::iterator nextIt;
+    llvm::Function* currFunc = nullptr;
     int loopHeaderVisitCount = 0;
 
     WorkItemState(llvm::BasicBlock* bb, llvm::BasicBlock::iterator it,
-                  int cnt = 0)
-        : BB(bb), nextIt(it), loopHeaderVisitCount(cnt) {}
-    explicit WorkItemState(llvm::BasicBlock* bb, int cnt = 0)
-        : BB(bb), nextIt(bb->begin()), loopHeaderVisitCount(cnt) {}
+                  llvm::Function* currFunc, int cnt = 0)
+        : BB(bb), nextIt(it), currFunc(currFunc), loopHeaderVisitCount(cnt) {}
+    explicit WorkItemState(llvm::BasicBlock* bb, llvm::Function* currFunc,
+                           int cnt = 0)
+        : BB(bb),
+          nextIt(bb->begin()),
+          currFunc(currFunc),
+          loopHeaderVisitCount(cnt) {}
     WorkItemState() {
         BB = nullptr;
+        currFunc = nullptr;
         loopHeaderVisitCount = 0;
     }
 };
@@ -53,6 +61,7 @@ class WorkItem {
 
     llvm::BasicBlock* getBB() const { return workState.BB; }
     llvm::BasicBlock::iterator& getNextIt() { return workState.nextIt; }
+    llvm::Function* getCurrFunc() const { return workState.currFunc; }
     int& getLoopHeaderVisitCount() { return workState.loopHeaderVisitCount; }
 };
 
@@ -61,22 +70,42 @@ class WorkList {
     std::map<llvm::BasicBlock*,
              std::unordered_set<ProgramState::ProgramStatePtr>>
         stateCache;
-    explicit WorkList(llvm::Function* F) : F_(F), DT_(*F) { Li_.analyze(DT_); }
+    explicit WorkList(std::unique_ptr<llvm::Module>& M) : M_(std::move(M)) {};
 
     void run();
 
    private:
     std::queue<WorkItem> workList_;
-    llvm::Function* F_;
-    llvm::LoopInfo Li_;
-    llvm::DominatorTree DT_;
 
+    std::unique_ptr<llvm::Module> M_;
+    std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;
+    std::map<llvm::Function*, llvm::DominatorTree> dominatorTreeCache_;
     // 添加辅助方法检查是否超过循环限制
     static bool exceedsLoopLimit(WorkItem& item);
     void processWorkItem(WorkItem& item);
-    void processLoopHeader(WorkItem& item);
+    void processLoopHeader(WorkItem& item, llvm::Loop* l);
 
     bool handleCall(llvm::CallInst* call, WorkItem& item);
     void handleReturn(llvm::ReturnInst* ret, WorkItem& item);
     void handleBranch(llvm::BranchInst* br, WorkItem& item);
+
+    llvm::LoopInfo& getLoopInfo(llvm::Function* F) {
+        auto it = loopInfoCache_.find(F);
+        if (it != loopInfoCache_.end()) {
+            return it->second;
+        }
+        auto& dt = getDominatorTree(F);
+        auto& li = loopInfoCache_[F];
+        li.analyze(dt);
+        return li;
+    }
+    llvm::DominatorTree& getDominatorTree(llvm::Function* F) {
+        auto it = dominatorTreeCache_.find(F);
+        if (it != dominatorTreeCache_.end()) {
+            return it->second;
+        }
+        auto& dt = dominatorTreeCache_[F];
+        dt.recalculate(*F);
+        return dt;
+    }
 };

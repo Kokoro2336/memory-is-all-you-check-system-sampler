@@ -111,16 +111,34 @@ void test7() {
     scanf("%d", &n);
     int* x = (int*)malloc(sizeof(int) * n);
     free(x);
+    // error
+    free(x);
+}
+
+void test8() {
+    int* x = (int*)malloc(sizeof(int) * 10);
+    // error
+    free(&x[1]);
+    // error
+    free(x + 1);
+    // should be ok
+    _free(x);
+    // error
+    _free(x);
 }
 
 // 测试列表
 
-void (*testList[])() = {test0, test1, test2, test3, test4, test5, test6, test7};
-
 int main() {
-    for (unsigned long i = 0; i < sizeof(testList) / sizeof(testList[0]); i++) {
-        printf("test %ld\n", i);
-        testList[i]();
-    }
+    test0();
+    test1();
+    test2();
+    test3();
+    test4();
+    test5();
+    test6();
+    test7();
+    test8();
+
     return 0;
 }

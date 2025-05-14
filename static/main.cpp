@@ -26,11 +26,7 @@ int main(int argc, const char* argv[]) {
         err.print("Error reading IR file", errs());
         return 1;
     }
-    for (Function& f : *module) {
-        if (f.getName() == "main") {
-            WorkList worklist(&f);
-            worklist.run();
-        }
-    }
+    WorkList work_list(module);
+    work_list.run();
     return 0;
 }
