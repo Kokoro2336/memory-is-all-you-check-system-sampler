@@ -14,7 +14,7 @@ class MemoryRegion {
     IdType id;
     IdType getId() const { return id; }
 
-    enum class Kind { Symbolic, Var, Element };
+    enum class Kind { Symbolic, Var, Element, Global };
 
     SymExprPtr size = nullptr;
 
@@ -31,6 +31,8 @@ class MemoryRegion {
                 return "Var";
             case Kind::Element:
                 return "Element";
+            case Kind::Global:
+                return "Global";
         }
         return "Unknown";
     }
@@ -79,7 +81,7 @@ class SymbolicRegion : public MemoryRegion {
 };
 using SymbolicRegionPtr = std::shared_ptr<SymbolicRegion>;
 
-// 全局变量或栈变量
+// 栈变量
 class VarRegion : public MemoryRegion {
    public:
     static constexpr Kind KindT = Kind::Var;
@@ -89,6 +91,17 @@ class VarRegion : public MemoryRegion {
     Kind getKind() const override { return KindT; }
 };
 using VarRegionPtr = std::shared_ptr<VarRegion>;
+
+// 全局变量
+class GlobalRegion : public MemoryRegion {
+   public:
+    static constexpr Kind KindT = Kind::Global;
+    const llvm::GlobalVariable* var;
+    GlobalRegion(const llvm::GlobalVariable* v, const SymExprPtr& size)
+        : MemoryRegion(size), var(v) {}
+    Kind getKind() const override { return KindT; }
+};
+using GlobalRegionPtr = std::shared_ptr<GlobalRegion>;
 
 // 子区域
 class ElementRegion : public MemoryRegion {

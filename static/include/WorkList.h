@@ -70,12 +70,27 @@ class WorkList {
     std::map<llvm::BasicBlock*,
              std::unordered_set<ProgramState::ProgramStatePtr>>
         stateCache;
-    explicit WorkList(std::unique_ptr<llvm::Module>& M) : M_(std::move(M)) {};
+    explicit WorkList(std::unique_ptr<llvm::Module>& M) : M_(std::move(M)) {
+        initializeGlobals();
+    };
 
     void run();
 
    private:
     std::queue<WorkItem> workList_;
+    ProgramState::ProgramStatePtr globalInitState_;
+
+    // 初始化全局变量
+    void initializeGlobals() {
+        // 为第一个工作项创建一个初始状态
+        auto initial_state =
+            std::make_shared<ProgramState>(M_->getDataLayout());
+        // 初始化所有全局变量
+        initial_state->initializeGlobals(M_.get());
+
+        // 保存初始状态，所有函数分析都从这个状态开始
+        globalInitState_ = initial_state;
+    }
 
     std::unique_ptr<llvm::Module> M_;
     std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;

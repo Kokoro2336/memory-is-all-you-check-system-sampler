@@ -25,9 +25,9 @@ class ProgramState {
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
 
     MemoryRegionSet mallocatedRegions;
-    llvm::DataLayout& DL;
+    const llvm::DataLayout& DL;
 
-    explicit ProgramState(llvm::DataLayout& DL)
+    explicit ProgramState(const llvm::DataLayout& DL)
         : DL(DL), ptrChecker_(*this), tv_(*this) {}
 
     // 复制构造函数
@@ -106,12 +106,16 @@ class ProgramState {
     VarRegionPtr createVarRegion(const llvm::Value* v, const SymExprPtr& size) {
         return regionFactory_->createVarRegion(v, size);
     }
+    GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
+                                       const SymExprPtr& size) {
+        return regionFactory_->createGlobalRegion(v, size);
+    }
     ElementRegionPtr createElementRegion(const MemoryRegionPtr& base,
                                          const SymExprPtr& offset,
                                          const SymExprPtr& size) {
 
         LOG_DEBUG("createElementRegion : offset : {} , size : {} ",
-                 offset->toString(), size->toString());
+                  offset->toString(), size->toString());
         auto ptr = findSubRegion(base, offset);
         if (ptr) {
             LOG_DEBUG("findSubRegion!");
@@ -119,6 +123,9 @@ class ProgramState {
         }
         return regionFactory_->createElementRegion(base, offset, size);
     }
+
+    // 初始化模块中的所有全局变量
+    void initializeGlobals(llvm::Module* M);
 
     // Solver
     void addPathConstraint(const SymExprPtr& expr) { solver_.add(expr); }

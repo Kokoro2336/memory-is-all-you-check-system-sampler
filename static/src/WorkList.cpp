@@ -23,7 +23,7 @@ void WorkList::run() {
 
     auto* entry_block = &main_func->getEntryBlock();
     auto dl = main_func->getParent()->getDataLayout();
-    auto entry_state = std::make_shared<ProgramState>(dl);
+    auto entry_state = globalInitState_;
     workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block,
                       main_func);
     CLOG_INFO("Work On Function : {}", main_func->getName().str());

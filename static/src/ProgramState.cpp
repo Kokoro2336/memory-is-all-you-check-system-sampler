@@ -35,3 +35,33 @@ SymExprPtr ProgramState::value2SymExprOrNew(llvm::Value* V) {
     }
     return ptr;
 }
+
+void ProgramState::initializeGlobals(llvm::Module* M) {
+
+    for (auto& gv : M->globals()) {
+        if (gv.hasInitializer()) {
+            //TODO(qiuy):支持更多种类的初始化
+            // 获取全局变量大小
+            uint64_t size = DL.getTypeAllocSize(gv.getValueType());
+            auto size_expr = createConst(size);
+            // 创建全局变量区域
+            auto region = createGlobalRegion(&gv, size_expr);
+            // 为变量设置初始值
+            auto* initializer = gv.getInitializer();
+            if (initializer->isZeroValue()) {
+                // 零初始化
+                storeBind(region, createConst(0));
+            } else if (auto* ci =
+                           llvm::dyn_cast<llvm::ConstantInt>(initializer)) {
+                // 整数常量初始化
+                storeBind(region, createConst(ci->getZExtValue()));
+            } else {
+                // 其他类型初始化 - 可以根据需要扩展
+                auto symbol_name = "global_" + gv.getName().str();
+                storeBind(region, createVar(symbol_name));
+            }
+            // 绑定到环境
+            envBind(&gv, createLoc(region));
+        }
+    }
+}

@@ -15,6 +15,8 @@ class MemoryRegionFactory {
     virtual ElementRegionPtr createElementRegion(MemoryRegionPtr base,
                                                  SymExprPtr offset,
                                                  SymExprPtr size) = 0;
+    virtual GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
+                                               SymExprPtr size) = 0;
 };
 
 using MemoryRegionFactoryPtr = std::shared_ptr<MemoryRegionFactory>;
@@ -43,5 +45,9 @@ class DefaultMemoryRegionFactory : public MemoryRegionFactory {
         auto ptr = std::make_shared<ElementRegion>(base, offset, size);
         base->addSubRegion(ptr);
         return ptr;
+    }
+    GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
+                                       SymExprPtr size) override {
+        return std::make_shared<GlobalRegion>(v, size);
     }
 };
