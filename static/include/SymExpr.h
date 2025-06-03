@@ -55,6 +55,7 @@ class ConstSymExpr : public SymExpr {
 using ConstSymExprPtr = std::shared_ptr<ConstSymExpr>;
 
 // 变量表达式
+// 用来表示编译期间不明确的变量
 class VarSymExpr : public SymExpr {
    public:
     static constexpr Kind KindT = Kind::Var;

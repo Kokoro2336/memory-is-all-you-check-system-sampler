@@ -1,6 +1,7 @@
 #pragma once
 
 #include <llvm/IR/Instruction.h>
+#include <cstring>
 #include <string>
 #include "SymExpr.h"
 

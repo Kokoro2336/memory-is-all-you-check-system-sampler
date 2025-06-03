@@ -1,7 +1,6 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
-#include <algorithm>
 #include "Checker.h"
 #include "Log.h"
 #include "MemoryRegion.h"
@@ -184,48 +183,6 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     }
     // Bind the loaded value to the value variable
     ps_.envBind(value, loc_expr);
-}
-
-void TransferVisitor::handleCall(llvm::CallInst* callInst) {
-    // Handle function calls
-    Function* callee = callInst->getCalledFunction();
-    if (!callee) {
-        LOG_WARN("Indirect function call {}",
-                 getInstructionWithDebugInfo(callInst));
-        return;
-    }
-    if (callee->getName() == "malloc") {
-        HandleMalloc(callInst);
-    } else if (callee->getName() == "free") {
-        HandleFree(callInst);
-    }
-}
-
-void TransferVisitor::HandleMalloc(llvm::CallInst* callInst) {
-    // Handle malloc
-    Value* size = callInst->getArgOperand(0);
-    auto size_expr = ps_.value2SymExpr(size);
-    // Create a new symbolic region for the malloc
-    auto region = ps_.createSymbolicRegion(callInst, size_expr);
-    // Create a new LocSymExpr for the ptr returned by malloc
-    auto ptr_expr = ps_.createLoc(region);  // create a new LocSymExpr
-    // Bind the ptr to the environment
-    ps_.envBind(callInst, ptr_expr);
-    // Add the region to the mallocated regions
-    ps_.mallocatedRegions.insert(region);
-}
-
-void TransferVisitor::HandleFree(llvm::CallInst* callInst) {
-    // Handle free
-    Value* ptr = callInst->getArgOperand(0);
-    auto ptr_expr = ps_.envLookup(ptr);
-
-    // Unbind the region from the store
-    if (!ps_.checkFree(callInst, ptr_expr, nullptr))
-        return;
-    auto loc = getLocFromPtr(ptr_expr);
-    auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    symbolic_region->setFreed();
 }
 
 void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
