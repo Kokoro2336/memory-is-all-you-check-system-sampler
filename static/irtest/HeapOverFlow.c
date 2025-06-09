@@ -1,5 +1,8 @@
+#include <string.h>
 #include "stdio.h"
 #include "stdlib.h"
+
+#define TEST_STR "HeapOverFlow.c"
 
 void test0() {
     int* x = (int*)malloc(sizeof(int) * 2);
@@ -101,6 +104,13 @@ void test8() {
     a[y] = 1;
 }
 
+void test9() {
+    void* str = (void*)TEST_STR;
+    char* charFirst = (char*)malloc(5 * sizeof(char));
+    // error
+    strcpy(charFirst, (char*)str);
+}
+
 int main() {
     test0();
     test1();
@@ -111,4 +121,5 @@ int main() {
     test6();
     test7();
     test8();
+    test9();
 }

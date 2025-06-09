@@ -1,11 +1,13 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
+#include <memory>
 #include "Checker.h"
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "def.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
@@ -234,28 +236,39 @@ void TransferVisitor::handleGetElementPtrInst(
     if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
         return;
 
-    bool use_base_pointer = false;
+    // Get the base location
+    auto base_loc = getLocFromPtr(ptr_expr);
+    auto base_size = base_loc->size;
+
+    auto gep_base_size = ps_.DL.getTypeStoreSize(
+        GepInst->getSourceElementType());  // 获取GEP基类型的大小
+    uint64_t element_size = ps_.DL.getTypeStoreSize(
+        GepInst->getResultElementType());  // 获取GEP返回类型的大小
 
     // 检查是否为零偏移
     if (auto const_expr =
             std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
         if (const_expr->getValue() == 0) {
-            // TODO(qiuy) 这里需要完善use_base_pointer的检测逻辑，这里暂时选择只要是offset = 0就使用基指针
-            use_base_pointer = true;
+            // 如果base_loc的大小为常数且等于GEP基类型的大小，选择使用基指针
+            if (base_size->isConst() &&
+                std::dynamic_pointer_cast<ConstSymExpr>(base_size)
+                        ->getValue() == static_cast<ConstType>(gep_base_size)) {
+                // 使用基指针
+                LOG_DEBUG(
+                    "[handleGetElementPtrInst] Using base pointer for zero "
+                    "offset");
+                ps_.envBind(GepInst, ptr_expr);
+                return;
+            }
+            // 使用第零个元素，且size为GEP基类型的大小
+            LOG_DEBUG(
+                "[handleGetElementPtrInst] Zero offset, using the first "
+                "element with size: {}",
+                gep_base_size);
+            element_size = gep_base_size;
         }
     }
 
-    if (use_base_pointer) {
-        // GEP可能出现索引出base_ptr的情况
-        LOG_DEBUG(
-            "[handleGetElementPtrInst] Using base pointer for zero offset");
-        ps_.envBind(GepInst, ptr_expr);
-        return;
-    }
-
-    auto base_loc = getLocFromPtr(ptr_expr);
-    uint64_t element_size =
-        ps_.DL.getTypeStoreSize(GepInst->getResultElementType());
     auto size_expr = ps_.createConst(element_size);
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, size_expr);

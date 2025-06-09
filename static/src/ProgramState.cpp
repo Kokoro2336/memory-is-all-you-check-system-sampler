@@ -48,6 +48,8 @@ void ProgramState::initializeGlobals(llvm::Module* M) {
             auto region = createGlobalRegion(&gv, size_expr);
             // 为变量设置初始值
             auto* initializer = gv.getInitializer();
+            LOG_INFO("Initialize global variable: {} ,size = {}",
+                     gv.getName().str(), size);
             if (initializer->isZeroValue()) {
                 // 零初始化
                 storeBind(region, createConst(0));

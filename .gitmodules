@@ -1,0 +1,3 @@
+[submodule "static/test/juliet-test/juliet-test-suite-c"]
+	path = static/test/juliet-test/juliet-test-suite-c
+	url = https://github.com/arichardson/juliet-test-suite-c.git

@@ -5,6 +5,7 @@
 #include <utility>
 #include "Log.h"
 #include "SymExpr.h"
+#include "absl/strings/match.h"
 #include "utils.h"
 
 namespace {
@@ -80,7 +81,8 @@ void handleRealloc(llvm::CallInst* callInst,
 // 给scanf输入的指针指向的地址绑定一个值 防止触发uninitialized变量检查
 void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
     // 处理scanf函数调用
-    for (unsigned i = 1; i < callInst->getNumOperands(); ++i) {
+    unsigned arg_size = callInst->arg_size();
+    for (unsigned i = 1; i < arg_size; ++i) {
         auto* arg = callInst->getArgOperand(i);
         if (arg->getType()->isPointerTy()) {
             auto ptr_expr = ps_->envLookup(arg);
@@ -149,6 +151,7 @@ void handleStrcpy(llvm::CallInst* callInst,
     }
 
     // 将源区域的值复制到目标区域
+    // BUG(qiuy) 这里只复制了base ptr，应该把所有范围内的子区域也复制一遍
     auto dest_loc = getLocFromPtr(dest_expr);
     if (dest_loc && src_loc) {
         ps_->storeBind(dest_loc, ps_->storeLookup(src_loc));
@@ -194,10 +197,11 @@ bool FunctionModelManager::handleCall(llvm::CallInst* call,
     }
 
     std::string func_name = call->getCalledFunction()->getName().str();
-    auto it = modelHandlers_.find(func_name);
-    if (it != modelHandlers_.end()) {
-        it->second(call, state);
-        return true;
+    for (const auto& [key, handler] : modelHandlers_) {
+        if (func_name.find(key) != std::string::npos) {
+            handler(call, state);
+            return true;
+        }
     }
 
     // 未知函数，保守处理
