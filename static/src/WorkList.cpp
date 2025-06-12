@@ -4,6 +4,7 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <memory>
+#include "Analyzer.h"
 #include "InstructionStateManager.h"
 #include "LibFunc.h"
 #include "Log.h"
@@ -18,6 +19,7 @@ void WorkList::run() {
     // TODO(qiuy) : 这里应该构建CFG，然后根据拓扑图一个个处理函数并生成函数摘要
     // 暂时先处理main函数
 
+    Analyzer a;
     auto* main_func = M_->getFunction("main");
     if (!main_func) {
         CLOG_ERROR("No main function found");
@@ -41,6 +43,7 @@ void WorkList::run() {
             processWorkItem(item);
         workList_.pop();
     }
+    a.generateMemoryInstructionsReport(*M_);
 }
 
 void WorkList::processWorkItem(WorkItem& item) {
