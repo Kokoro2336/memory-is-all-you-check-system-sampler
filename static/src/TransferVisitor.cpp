@@ -180,7 +180,7 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     auto loc_expr = ps_.storeLookup(loc);
     if (!loc_expr) {
         CheckerResult result =
-            CheckerResult::GenError(Error::LoadFromUninitializedMemory);
+            CheckerResult::GenWarning(Error::LoadFromUninitializedMemory);
         RecordResult(loadInst, result);
         LOG_INFO("[handleLoad] Load from uninitialized memory at {}",
                  getInstructionWithDebugInfo(loadInst));

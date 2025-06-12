@@ -1,5 +1,6 @@
 #include "Checker.h"
 #include <memory>
+#include "CheckResult.h"
 #include "InstructionStateManager.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
@@ -129,12 +130,20 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto size_check =
         state.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
     if (state.isFeasible(size_check)) {
+        if (size_check->isUnknown()) {
+            // 如果size是未知的(也即是可能会发生溢出)，则返回警告
+            return CheckerResult::GenWarning(Error::HeapOverflow);
+        }
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 是否可能小于0
     auto down_check = state.createCompare(off_add_access, state.createConst(0),
                                           CompareSymExpr::Op::Lt);
     if (state.isFeasible(down_check)) {
+        if (size_check->isUnknown()) {
+            // 如果size是未知的(也即是可能会发生溢出)，则返回警告
+            return CheckerResult::GenWarning(Error::HeapOverflow);
+        }
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 然后如果是ElementRegion,叠加偏移量cumulativeOffset += offset,递归检查base

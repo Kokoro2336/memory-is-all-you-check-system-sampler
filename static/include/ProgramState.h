@@ -140,6 +140,9 @@ class ProgramState {
 
     // Solver的应用
     bool isSame(const SymExprPtr& lhs, const SymExprPtr& rhs) {
+        if (lhs->isUnknown() != rhs->isUnknown()) {
+            return false;  // 两个表达式的未知性必须相同
+        }
         const auto& same_expr = createCompare(lhs, rhs, CompareSymExpr::Op::Eq);
         return isFeasible(same_expr);
     }

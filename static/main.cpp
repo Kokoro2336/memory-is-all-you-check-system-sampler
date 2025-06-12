@@ -13,7 +13,7 @@ int main(int argc, const char* argv[]) {
         return 1;
     }
 
-    init_logger();
+    init_logger("logs/app.log");
 
     llvm::LLVMContext context;
     llvm::SMDiagnostic err;

@@ -39,7 +39,9 @@ class ConstSymExpr : public SymExpr {
    public:
     static constexpr Kind KindT = Kind::Const;
 
-    explicit ConstSymExpr(ConstType value) : value_(value) { kind = KindT; }
+    explicit ConstSymExpr(ConstType value) : SymExpr(false), value_(value) {
+        kind = KindT;
+    }
 
     ~ConstSymExpr() override = default;
     Kind getKind() const override { return KindT; }
@@ -59,16 +61,18 @@ using ConstSymExprPtr = std::shared_ptr<ConstSymExpr>;
 class VarSymExpr : public SymExpr {
    public:
     static constexpr Kind KindT = Kind::Var;
+    VarSymExpr() : SymExpr(true) { kind = KindT; }
+    explicit VarSymExpr(std::string name)
+        : SymExpr(true), name_(std::move(name)) {}
 
     Kind getKind() const override { return KindT; }
-    VarSymExpr() : SymExpr(true) { kind = KindT; }
     std::string KindToString() const override { return "Var"; }
     std::string toString() const override {
         return "([Var] name : " + name_ + ")";
     }
 
     ~VarSymExpr() override = default;
-    explicit VarSymExpr(std::string name) : name_(std::move(name)) {}
+
     std::string getName() const { return name_; }
 
    private:
