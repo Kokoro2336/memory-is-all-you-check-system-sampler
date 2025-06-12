@@ -1,100 +1,79 @@
 #pragma once
 
 #include <llvm/IR/Instruction.h>
-#include <cstring>
-#include <string>
-#include "SymExpr.h"
+#include <memory>  // Required for std::shared_ptr
+#include "CheckResult.h"
+#include "SymExpr.h"  // Forward declarations for SymExprPtr
 
 class ProgramState;
-enum class CheckerStatus {
-    Success,
-    Warning,
-    Error,
-};
 
-struct CheckerResult {
-    CheckerStatus status;
-    std::string message;                   // 错误信息
-    const llvm::Instruction* instruction;  // 出错的指令
-
-    CheckerResult(CheckerStatus status, std::string message,
-                  const llvm::Instruction* instruction)
-        : status(status),
-          message(std::move(message)),
-          instruction(instruction) {}
-    static CheckerResult Success() {
-        return CheckerResult(CheckerStatus::Success, "", nullptr);
-    }
-    static CheckerResult Warning(std::string message,
-                                 const llvm::Instruction* instruction) {
-        return CheckerResult(CheckerStatus::Warning, std::move(message),
-                             instruction);
-    }
-    static CheckerResult Error(std::string message,
-                               const llvm::Instruction* instruction) {
-        return CheckerResult(CheckerStatus::Error, std::move(message),
-                             instruction);
-    }
-
-    void report() const;
-};
+// Forward declaration for MemoryRegion (if not in SymExprFwd.h or ProgramStateFwd.h)
+class MemoryRegion;
+using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 
 using CheckFlag = uint32_t;
-constexpr CheckFlag UseAfterFreeFlag = 1 << 0;
-constexpr CheckFlag DoubleFreeFlag = 1 << 1;
-constexpr CheckFlag HeapOverflowFlag = 1 << 2;
-constexpr CheckFlag AllFlags =
-    UseAfterFreeFlag | DoubleFreeFlag | HeapOverflowFlag;
-constexpr CheckFlag NoCheckFlag = 0;
-constexpr CheckFlag LoadFlag = UseAfterFreeFlag | HeapOverflowFlag;
-constexpr CheckFlag StoreFlag = LoadFlag;
-constexpr CheckFlag FreeFlag = DoubleFreeFlag;
-constexpr CheckFlag BaseFlag = 0;
+constexpr CheckFlag NullFlag = 1 << 0;
+constexpr CheckFlag IsPtrFlag = 1 << 1;
+constexpr CheckFlag UseAfterFreeFlag = 1 << 2;
+constexpr CheckFlag DoubleFreeFlag = 1 << 3;
+constexpr CheckFlag HeapOverflowFlag = 1 << 4;
+
+// Common flag combinations
+constexpr CheckFlag LoadFlag =
+    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
+constexpr CheckFlag StoreFlag =
+    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
+constexpr CheckFlag FreeFlag =
+    NullFlag | IsPtrFlag | DoubleFreeFlag | UseAfterFreeFlag;
+constexpr CheckFlag BaseFlag =
+    IsPtrFlag;  // Minimal check: is the pointer expression itself valid?
+
 class PtrChecker {
    public:
-    explicit PtrChecker(ProgramState& state) : state_(state) {}
+    // PtrChecker is now a utility class with static methods. Prevent instantiation.
+    PtrChecker() = delete;
+    ~PtrChecker() = delete;
+    PtrChecker(const PtrChecker&) = delete;
+    PtrChecker& operator=(const PtrChecker&) = delete;
 
     // 主检查接口 - 根据传入的检查标志执行相应检查
-    bool checkPointer(const SymExprPtr& ptr, CheckFlag flags,
-                      const llvm::Instruction* inst,
-                      const SymExprPtr& accessSize = nullptr);
+    static bool checkPointer(ProgramState& state, const SymExprPtr& ptr,
+                             CheckFlag flags, const llvm::Instruction* inst,
+                             const SymExprPtr& accessSize = nullptr);
 
     // 针对具体指令类型的便捷检查方法
-    bool checkLoadPtr(const SymExprPtr& ptr, const llvm::Instruction* inst,
-                      const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(ptr, LoadFlag, inst, accessSize);
+    static bool checkLoadPtr(ProgramState& state, const SymExprPtr& ptr,
+                             const llvm::Instruction* inst,
+                             const SymExprPtr& accessSize = nullptr) {
+        return checkPointer(state, ptr, LoadFlag, inst, accessSize);
     }
 
-    bool checkStorePtr(const SymExprPtr& ptr, const llvm::Instruction* inst,
-                       const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(ptr, StoreFlag, inst, accessSize);
+    static bool checkStorePtr(ProgramState& state, const SymExprPtr& ptr,
+                              const llvm::Instruction* inst,
+                              const SymExprPtr& accessSize = nullptr) {
+        return checkPointer(state, ptr, StoreFlag, inst, accessSize);
     }
 
-    bool checkFreePtr(const SymExprPtr& ptr, const llvm::Instruction* inst,
-                      const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(ptr, FreeFlag, inst, accessSize);
+    static bool checkFreePtr(ProgramState& state, const SymExprPtr& ptr,
+                             const llvm::Instruction* inst,
+                             const SymExprPtr& accessSize = nullptr) {
+        return checkPointer(state, ptr, FreeFlag, inst, accessSize);
     }
 
-   private:
-    ProgramState& state_;
-
+    // private: // Helper methods are also static. Can be in an anonymous namespace in .cpp if preferred.
     // 各类具体检查方法
-    static CheckerResult checkNull(const SymExprPtr& ptr,
-                                   const llvm::Instruction* inst);
+    // Checks if the ptr is null
+    static CheckerResult checkNull(const SymExprPtr& ptr);
+    // Checks if the SymExprPtr is not SymExpr::Kind::Loc
+    static CheckerResult checkIsPtr(const SymExprPtr& ptr);
 
-    static CheckerResult checkIsPtr(const SymExprPtr& ptr,
-                                    const llvm::Instruction* inst);
+    // static CheckerResult checkIsPtr(const SymExprPtr& ptr , const llvm::Instruction* inst);
 
-    static CheckerResult checkUseAfterFree(const MemoryRegionPtr& region,
-                                           const llvm::Instruction* inst);
+    static CheckerResult checkUseAfterFree(const MemoryRegionPtr& region);
 
-    static CheckerResult checkDoubleFree(const MemoryRegionPtr& region,
-                                         const llvm::Instruction* inst);
+    static CheckerResult checkFree(const MemoryRegionPtr& region);
 
-    static CheckerResult checkInvalidFree(const MemoryRegionPtr& region,
-                                          const llvm::Instruction* inst);
-
-    CheckerResult recursiveCheckHeapOverflow(
-        const MemoryRegionPtr& region, const llvm::Instruction* inst,
+    static CheckerResult recursiveCheckHeapOverflow(
+        ProgramState& state, const MemoryRegionPtr& region,
         const SymExprPtr& accessSize, SymExprPtr cumulativeOffset = nullptr);
 };

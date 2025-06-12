@@ -4,10 +4,6 @@
 #include <llvm/Support/Casting.h>
 #include "SymExpr.h"
 
-void ProgramState::transfer(llvm::Instruction& I) {
-    tv_.visit(I);
-}
-
 SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     // 首先尝试从环境中查找
     auto ptr = env_.lookup(V);

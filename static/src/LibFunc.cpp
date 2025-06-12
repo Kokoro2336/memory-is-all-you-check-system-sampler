@@ -3,9 +3,9 @@
 
 #include <memory>
 #include <utility>
+#include "Checker.h"
 #include "Log.h"
 #include "SymExpr.h"
-#include "absl/strings/match.h"
 #include "utils.h"
 
 namespace {
@@ -30,7 +30,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
     auto ptr_expr = ps_->envLookup(ptr);
 
     // Unbind the region from the store
-    if (!ps_->checkFree(callInst, ptr_expr, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, ptr_expr, callInst, nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
@@ -63,7 +63,7 @@ void handleRealloc(llvm::CallInst* callInst,
     auto size_expr = ps_->value2SymExpr(size);
 
     // Unbind the region from the store
-    if (!ps_->checkFree(callInst, ptr_expr, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, ptr_expr, callInst, nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
@@ -110,8 +110,8 @@ void handleMemcpy(llvm::CallInst* callInst,
     auto src_expr = ps_->envLookup(src);
     auto size_expr = ps_->value2SymExpr(size);
 
-    if (!ps_->checkLoad(callInst, src_expr, size_expr) ||
-        !ps_->checkStore(callInst, dest_expr, size_expr)) {
+    if (!PtrChecker::checkLoadPtr(*ps_, src_expr, callInst, size_expr) ||
+        !PtrChecker::checkStorePtr(*ps_, dest_expr, callInst, size_expr)) {
         return;
     }
 
@@ -145,8 +145,8 @@ void handleStrcpy(llvm::CallInst* callInst,
     }
     auto size_expr = src_loc->size;
 
-    if (!ps_->checkLoad(callInst, src_expr, size_expr) ||
-        !ps_->checkStore(callInst, dest_expr, size_expr)) {
+    if (!PtrChecker::checkLoadPtr(*ps_, src_expr, callInst, size_expr) ||
+        !PtrChecker::checkStorePtr(*ps_, dest_expr, callInst, size_expr)) {
         return;
     }
 

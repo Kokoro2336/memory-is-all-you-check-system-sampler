@@ -2,7 +2,9 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
 #include <memory>
+#include "CheckResult.h"
 #include "Checker.h"
+#include "InstructionStateManager.h"
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
@@ -137,6 +139,8 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
 }  // namespace
 
 void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
+    // 记录Store指令的执行
+    RecordEXE(storeInst);
     // *ptr = value;
     Value* ptr = storeInst->getPointerOperand();
     Value* value = storeInst->getValueOperand();
@@ -148,7 +152,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     auto value_expr = ps_.value2SymExprOrNew(value);
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!ps_.checkStore(storeInst, ptr_expr, access_size_expr))
+    if (!PtrChecker::checkStorePtr(ps_, ptr_expr, storeInst, access_size_expr))
         return;
     // Store the value in the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
@@ -156,6 +160,8 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
 }
 
 void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
+    // 记录Load指令的执行
+    RecordEXE(loadInst);
     // value = *ptr;
     Value* ptr = loadInst->getPointerOperand();
     Value* value = loadInst;
@@ -167,16 +173,17 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = ps_.createConst(access_size);
 
-    if (!ps_.checkLoad(loadInst, ptr_expr, access_size_expr))
+    if (!PtrChecker::checkLoadPtr(ps_, ptr_expr, loadInst, access_size_expr))
         return;
     // Load the value from the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
     auto loc_expr = ps_.storeLookup(loc);
     if (!loc_expr) {
         CheckerResult result =
-            CheckerResult::Error("Load from uninitialized memory", loadInst);
-        result.report();
-        ps_.addCheckerResult(std::move(result));
+            CheckerResult::GenError(Error::LoadFromUninitializedMemory);
+        RecordResult(loadInst, result);
+        LOG_INFO("[handleLoad] Load from uninitialized memory at {}",
+                 getInstructionWithDebugInfo(loadInst));
         // 给value绑定一个不确定的值
         loc_expr = ps_.value2SymExprOrNew(ptr);
         ps_.storeBind(loc, loc_expr);
@@ -222,6 +229,8 @@ void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
 
 void TransferVisitor::handleGetElementPtrInst(
     llvm::GetElementPtrInst* GepInst) {
+    // 记录GetElementPtrInst指令的执行
+    RecordEXE(GepInst);
     // Get Offset
     auto offset_expr = GetGEPOffsetExpr(GepInst, ps_);
     if (!offset_expr) {
@@ -233,7 +242,7 @@ void TransferVisitor::handleGetElementPtrInst(
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
+    if (!PtrChecker::checkPointer(ps_, ptr_expr, BaseFlag, GepInst))
         return;
 
     // Get the base location

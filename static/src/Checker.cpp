@@ -1,59 +1,41 @@
 #include "Checker.h"
 #include <memory>
-#include "Log.h"
+#include "InstructionStateManager.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "utils.h"
 
-namespace {
+namespace {}
 
-void reportAndAdd(ProgramState& state, CheckerResult& result) {
-    result.report();
-    state.addCheckerResult(std::move(result));
-}  // namespace
-}  // namespace
-// 主检查接口 - 根据传入的检查标志执行相应检查
-void CheckerResult::report() const {
-    // 这里可以添加日志记录或其他处理
-    if (this->status == CheckerStatus::Error) {
-        CLOG_ERROR("{} {}", this->message,
-                   getInstructionWithDebugInfo(this->instruction));
-
-    } else if (this->status == CheckerStatus::Warning) {
-        CLOG_WARN("{} {}", this->message,
-                  getInstructionWithDebugInfo(this->instruction));
-    }
-}
-
-bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
-                              const llvm::Instruction* inst,
+bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
+                              CheckFlag flags, const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
     // 必须检查致命错误（会导致程序崩溃）
-    auto result = checkNull(ptr, inst);
+    auto result = checkNull(ptr);
     if (result.status != CheckerStatus::Success) {
-        reportAndAdd(state_, result);
+        RecordResult(inst, result);
         return false;  // 立即返回
     }
 
-    result = checkIsPtr(ptr, inst);
+    result = checkIsPtr(ptr);
     if (result.status != CheckerStatus::Success) {
-        reportAndAdd(state_, result);
+        RecordResult(inst, result);
         return false;
     }
 
     // 获取内存区域，如果前面检查没有通过，不会执行到这里
     auto region = getLocFromPtr(ptr);
     if (!region) {
-        auto result = CheckerResult::Error("Ptr unbind memory region", inst);
-        reportAndAdd(state_, result);
+        auto result = CheckerResult::GenError(Error::PtrUnbindMemory);
+        RecordResult(inst, result);
         return false;  // 立即返回
     }
 
     if (flags & UseAfterFreeFlag) {
-        auto result = checkUseAfterFree(region, inst);
+        auto result = checkUseAfterFree(region);
         if (result.status != CheckerStatus::Success) {
-            reportAndAdd(state_, result);
+            RecordResult(inst, result);
         }
         if (result.status == CheckerStatus::Error) {
             return false;
@@ -61,9 +43,9 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
     }
 
     if (flags & DoubleFreeFlag) {
-        auto result = checkDoubleFree(region, inst);
+        auto result = checkFree(region);
         if (result.status != CheckerStatus::Success) {
-            reportAndAdd(state_, result);
+            RecordResult(inst, result);
         }
         if (result.status == CheckerStatus::Error) {
             return false;
@@ -71,9 +53,9 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
     }
 
     if (flags & HeapOverflowFlag) {
-        auto result = recursiveCheckHeapOverflow(region, inst, accessSize);
+        auto result = recursiveCheckHeapOverflow(state, region, accessSize);
         if (result.status != CheckerStatus::Success) {
-            reportAndAdd(state_, result);
+            RecordResult(inst, result);
         }
         if (result.status == CheckerStatus::Error) {
             return false;
@@ -84,46 +66,43 @@ bool PtrChecker::checkPointer(const SymExprPtr& ptr, CheckFlag flags,
 }
 
 // 各类具体检查方法
-CheckerResult PtrChecker::checkNull(const SymExprPtr& ptr,
-                                    const llvm::Instruction* inst) {
+CheckerResult PtrChecker::checkNull(const SymExprPtr& ptr) {
     if (!ptr) {
-        return CheckerResult::Error("Null pointer dereference", inst);
+        return CheckerResult::GenError(Error::NullPtr);
     }
-    return CheckerResult::Success();
+    // TODO(qiuy) Check if the ptr is zero
+    return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr,
-                                     const llvm::Instruction* inst) {
+CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr) {
     if (ptr->getKind() != SymExpr::Kind::Loc) {
-        return CheckerResult::Error("Not a pointer type", inst);
+        return CheckerResult::GenError(Error::NotAPointerType);
     }
-    return CheckerResult::Success();
+    return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkUseAfterFree(const MemoryRegionPtr& region,
-                                            const llvm::Instruction* inst) {
+CheckerResult PtrChecker::checkUseAfterFree(const MemoryRegionPtr& region) {
     // 检查是否是堆内存
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
     if (!symbolic_region) {
-        return CheckerResult::Success();
+        return CheckerResult::GenSuccess();
     }
     if (symbolic_region->isFreed()) {
-        return CheckerResult::Error("Use after free", inst);
+        return CheckerResult::GenError(Error::UseAfterFree);
     }
-    return CheckerResult::Success();
+    return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkDoubleFree(const MemoryRegionPtr& region,
-                                          const llvm::Instruction* inst) {
+CheckerResult PtrChecker::checkFree(const MemoryRegionPtr& region) {
     // 检查是否是堆内存
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
     if (!symbolic_region) {
-        return CheckerResult::Error("Invalid Free", inst);
+        return CheckerResult::GenError(Error::InvalidFree);
     }
     if (symbolic_region->isFreed()) {
-        return CheckerResult::Error("Double free", inst);
+        return CheckerResult::GenError(Error::DoubleFree);
     }
-    return CheckerResult::Success();
+    return CheckerResult::GenSuccess();
 }
 
 // 检查堆溢出
@@ -134,44 +113,40 @@ CheckerResult PtrChecker::checkDoubleFree(const MemoryRegionPtr& region,
 */
 
 CheckerResult PtrChecker::recursiveCheckHeapOverflow(
-    const MemoryRegionPtr& region, const llvm::Instruction* inst,
+    ProgramState& state, const MemoryRegionPtr& region,
     const SymExprPtr& accessSize, SymExprPtr cumulativeOffset) {
 
     // 初始化累积偏移量
     if (!cumulativeOffset) {
-        cumulativeOffset = state_.createConst(0);
+        cumulativeOffset = state.createConst(0);
     }
 
-    auto off_add_access = state_.createBinary(cumulativeOffset, accessSize,
-                                              BinarySymExpr::Op::Add);
+    auto off_add_access = state.createBinary(cumulativeOffset, accessSize,
+                                             BinarySymExpr::Op::Add);
     auto size = region->size;
 
     // 是否可能溢出
     auto size_check =
-        state_.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
-    if (state_.isFeasible(size_check)) {
-        LOG_ERROR("off_and_access : {} , size : {} ",
-                  off_add_access->toString(), size->toString());
-        return CheckerResult::Error("Heap overflow", inst);
+        state.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
+    if (state.isFeasible(size_check)) {
+        return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 是否可能小于0
-    auto down_check = state_.createCompare(
-        off_add_access, state_.createConst(0), CompareSymExpr::Op::Lt);
-    if (state_.isFeasible(down_check)) {
-        LOG_ERROR("off_and_access : {} , size : {} ",
-                  off_add_access->toString(), size->toString());
-        return CheckerResult::Error("Index is less than zero ", inst);
+    auto down_check = state.createCompare(off_add_access, state.createConst(0),
+                                          CompareSymExpr::Op::Lt);
+    if (state.isFeasible(down_check)) {
+        return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 然后如果是ElementRegion,叠加偏移量cumulativeOffset += offset,递归检查base
 
     if (region->getKind() == MemoryRegion::Kind::Element) {
         auto element_region = std::static_pointer_cast<ElementRegion>(region);
         auto offset = element_region->offset;
-        auto new_cumulative_offset = state_.createBinary(
+        auto new_cumulative_offset = state.createBinary(
             cumulativeOffset, offset, BinarySymExpr::Op::Add);
         auto base = element_region->base;
-        return recursiveCheckHeapOverflow(base, inst, accessSize,
+        return recursiveCheckHeapOverflow(state, base, accessSize,
                                           new_cumulative_offset);
     }
-    return CheckerResult::Success();
+    return CheckerResult::GenSuccess();
 }

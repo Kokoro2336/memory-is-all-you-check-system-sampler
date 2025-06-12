@@ -4,6 +4,7 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <memory>
+#include "InstructionStateManager.h"
 #include "LibFunc.h"
 #include "Log.h"
 #include "ProgramState.h"
@@ -158,6 +159,8 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
     if (callee->isDeclaration()) {
         // 处理声明/库函数调用
         LOG_INFO("Call to library function : {}", callee->getName().str());
+        // 记录一次执行(这个指令可能出现内存问题)
+        RecordEXE(call);
         // 使用函数模型处理库函数调用
         auto& model_manager = FunctionModelManager::getInstance();
         if (!model_manager.handleCall(call, item.state)) {
