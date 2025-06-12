@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <iostream>
 
+#define ENABLE_CONSOLE_LOG
 // 初始化日志系统 - 默认输出到文件
 inline void init_logger(const std::string& log_file = "") {
     try {
@@ -85,6 +86,7 @@ inline std::shared_ptr<spdlog::logger> get_console_logger() {
 
 // 控制台日志宏 - 带颜色输出到终端，用于程序结果展示(同时也输出到日志 )
 // 青色(调试)
+#ifdef ENABLE_CONSOLE_LOG
 #define CLOG_DEBUG(...)                                                \
     do {                                                               \
         get_console_logger()->info("\033[36m[{}] \033[0m{}", __func__, \
@@ -116,17 +118,14 @@ inline std::shared_ptr<spdlog::logger> get_console_logger() {
         LOG_ERROR(__VA_ARGS__);                                        \
     } while (0)
 
-// 紫色(结果)
-#define CLOG_RESULT(...)                                               \
-    do {                                                               \
-        get_console_logger()->info("\033[35m[{}] \033[0m{}", __func__, \
-                                   fmt::format(__VA_ARGS__));          \
-        LOG_INFO(__VA_ARGS__);                                         \
-    } while (0)
+#else
 
-// 重置终端颜色
-#define CLOG_RESET() get_console_logger()->info("\033[0m")
+#define CLOG_DEBUG(...) LOG_DEBUG(__VA_ARGS__);
+#define CLOG_INFO(...) LOG_INFO(__VA_ARGS__);
+#define CLOG_WARN(...) LOG_WARN(__VA_ARGS__);
+#define CLOG_ERROR(...) LOG_ERROR(__VA_ARGS__);
 
+#endif
 #define ASSERT(cond, format, ...)                                          \
     if (!(cond)) {                                                         \
         LOG_ERROR("Assertion failed: {}, " format, #cond, ##__VA_ARGS__);  \
