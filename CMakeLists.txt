@@ -19,7 +19,7 @@ message(STATUS "Found spdlog ${spdlog_VERSION}")
 message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
 
 # 编译选项
-add_compile_options(-Wall -Wextra -g)
+add_compile_options(-Wall -Wextra -O2)
 
 # 添加全局头文件路径
 include_directories(${LLVM_INCLUDE_DIRS})

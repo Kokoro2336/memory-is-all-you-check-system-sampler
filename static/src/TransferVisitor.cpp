@@ -9,7 +9,6 @@
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-#include "def.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"

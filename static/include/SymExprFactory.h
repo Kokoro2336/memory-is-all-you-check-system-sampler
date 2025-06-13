@@ -3,7 +3,6 @@
 #include <memory>
 #include <unordered_map>
 #include "SymExpr.h"
-#include "def.h"
 
 // 抽象工厂类
 class SymExprFactory {

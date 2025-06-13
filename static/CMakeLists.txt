@@ -11,6 +11,7 @@ set_target_properties(MyStaticLib PROPERTIES
 target_include_directories(MyStaticLib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
 
 # 链接LLVM和z3库
 target_link_libraries(MyStaticLib PUBLIC

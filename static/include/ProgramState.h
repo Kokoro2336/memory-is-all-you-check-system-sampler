@@ -13,7 +13,6 @@
 #include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
-#include "def.h"
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
