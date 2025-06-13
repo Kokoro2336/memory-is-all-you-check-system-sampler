@@ -1,6 +1,7 @@
 #pragma once
 
 #include <llvm/IR/Instruction.h>
+#include <optional>
 #include <unordered_map>
 #include "InstructionState.h"
 #include "Log.h"
@@ -44,6 +45,15 @@ class InstructionStateManager {
     void resetStates() {
         // std::lock_guard<std::mutex> lock(mutex_);
         instructionStates_.clear();
+    }
+
+    std::optional<InstructionState*> getInstructionState(
+        const llvm::Instruction* inst) {
+        auto it = instructionStates_.find(inst);
+        if (it == instructionStates_.end()) {
+            return std::nullopt;
+        }
+        return &it->second;
     }
 
    private:
