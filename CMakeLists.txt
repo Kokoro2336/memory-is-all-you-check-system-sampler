@@ -22,7 +22,6 @@ message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
 add_compile_options(-Wall -Wextra -g)
 
 # 添加全局头文件路径
-include_directories(${CMAKE_SOURCE_DIR}/utils)
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
