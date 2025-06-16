@@ -1,0 +1,73 @@
+classDiagram
+    direction LR
+
+    class SymExpr {
+        <<Referenced>>
+        # External class, shown for context
+    }
+
+    class MemoryRegion {
+        <<Abstract>>
+        +IdType id
+        +SymExprPtr size
+        +getId() IdType
+        +getKind() Kind #abstract
+        +MemoryRegion(SymExprPtr size)
+        +getKindString() string
+        +addSubRegion(ElementRegionPtr subRegion)
+        +getSubRegions() vector~ElementRegionPtr~
+        +findSubRegions(Func func) ElementRegionPtr
+        #vector~ElementRegionPtr~ subRegions_
+    }
+
+    class SymbolicRegion {
+        +const LLVM_Instruction* allocInst
+        -bool isFreed_
+        +SymbolicRegion(const LLVM_Instruction* inst, SymExprPtr size, bool isFreed)
+        +getKind() Kind
+        +setFreed() void
+        +isFreed() bool
+    }
+
+    class VarRegion {
+        +const LLVM_Value* var
+        +VarRegion(const LLVM_Value* v, SymExprPtr size)
+        +getKind() Kind
+    }
+
+    class GlobalRegion {
+        +const LLVM_GlobalVariable* var
+        +GlobalRegion(const LLVM_GlobalVariable* v, SymExprPtr size)
+        +getKind() Kind
+    }
+
+    class ElementRegion {
+        +MemoryRegionPtr base
+        +SymExprPtr offset
+        +ElementRegion(MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size)
+        +getKind() Kind
+        +getOffset() SymExprPtr
+    }
+
+    MemoryRegion <|-- SymbolicRegion
+    MemoryRegion <|-- VarRegion
+    MemoryRegion <|-- GlobalRegion
+    MemoryRegion <|-- ElementRegion
+
+    MemoryRegion o-- SymExpr : size
+    MemoryRegion "1" *-- "0..*" ElementRegion : subRegions_
+
+    SymbolicRegion --|> MemoryRegion
+    SymbolicRegion o-- LLVM_Instruction : allocInst
+
+    VarRegion --|> MemoryRegion
+    VarRegion o-- LLVM_Value : var
+
+    GlobalRegion --|> MemoryRegion
+    GlobalRegion o-- LLVM_GlobalVariable : var
+
+    ElementRegion --|> MemoryRegion
+    ElementRegion o-- MemoryRegion : base
+    ElementRegion o-- SymExpr : offset
+
+    note for MemoryRegion "MemoryRegion::Kind enum: Symbolic, Var, Element, Global"

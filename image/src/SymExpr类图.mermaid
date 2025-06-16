@@ -1,0 +1,102 @@
+classDiagram
+    direction LR
+
+    class SymExpr {
+        <<Abstract>>
+        +Kind kind
+        +IdType id
+        +bool unknown
+        +isConst() bool
+        +isVar() bool
+        +isBinary() bool
+        +isCompare() bool
+        +isLoc() bool
+        +isRange() bool
+        +getKind() Kind #abstract
+        +toString() string #abstract
+        +getId() IdType
+        +isUnknown() bool
+    }
+
+    class ConstSymExpr {
+        -ConstType value_
+        +ConstSymExpr(ConstType value)
+        +getValue() ConstType
+        +getKind() Kind
+        +toString() string
+    }
+
+    class VarSymExpr {
+        -string name_
+        +VarSymExpr(string name)
+        +getName() string
+        +getKind() Kind
+        +toString() string
+    }
+
+    class BinarySymExpr {
+        -BinarySymExpr.Op op_
+        -SymExprPtr lhs_
+        -SymExprPtr rhs_
+        +BinarySymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
+        +getOp() BinarySymExpr.Op
+        +getLhs() SymExprPtr
+        +getRhs() SymExprPtr
+        +getKind() Kind
+        +toString() string
+    }
+
+    class CompareSymExpr {
+        -CompareSymExpr.Op op_
+        -SymExprPtr lhs_
+        -SymExprPtr rhs_
+        +CompareSymExpr(Op op, SymExprPtr lhs, SymExprPtr rhs)
+        +getOp() CompareSymExpr.Op
+        +getLhs() SymExprPtr
+        +getRhs() SymExprPtr
+        +getKind() Kind
+        +toString() string
+    }
+
+    class RangeSymExpr {
+        -SymExprPtr low_
+        -SymExprPtr high_
+        +RangeSymExpr(string name, SymExprPtr low, SymExprPtr high)
+        +getLow() SymExprPtr
+        +getHigh() SymExprPtr
+        +getKind() Kind
+        +toString() string
+    }
+
+    class LocSymExpr {
+        -MemoryRegionPtr region_
+        +LocSymExpr(string name, MemoryRegionPtr region)
+        +getRegion() MemoryRegionPtr
+        +getKind() Kind
+        +toString() string
+    }
+
+    class MemoryRegion {
+        <<Referenced>>
+        # External class, shown for context
+    }
+
+    SymExpr <|-- ConstSymExpr
+    SymExpr <|-- VarSymExpr
+    SymExpr <|-- BinarySymExpr
+    SymExpr <|-- CompareSymExpr
+
+    VarSymExpr <|-- RangeSymExpr
+    VarSymExpr <|-- LocSymExpr
+
+    BinarySymExpr o-- SymExpr : lhs_
+    BinarySymExpr o-- SymExpr : rhs_
+    CompareSymExpr o-- SymExpr : lhs_
+    CompareSymExpr o-- SymExpr : rhs_
+    RangeSymExpr o-- SymExpr : low_
+    RangeSymExpr o-- SymExpr : high_
+    LocSymExpr o-- MemoryRegion : region_
+
+    note for SymExpr "SymExpr::Kind enum: Const, Var, Binary, Compare, Loc, Range"
+    note for BinarySymExpr "BinarySymExpr::Op enum: Add, Sub, Mul, Div"
+    note for CompareSymExpr "CompareSymExpr::Op enum: Eq, Ne, Gt, Ge, Lt, Le"
