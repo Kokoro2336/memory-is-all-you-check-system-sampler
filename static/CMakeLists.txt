@@ -10,8 +10,10 @@ set_target_properties(MyStaticLib PROPERTIES
 # 添加头文件路径
 target_include_directories(MyStaticLib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/utils
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/tomlplusplus
 )
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/utils)
+
 
 # 链接LLVM和z3库
 target_link_libraries(MyStaticLib PUBLIC
