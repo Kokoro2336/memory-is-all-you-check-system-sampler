@@ -4,6 +4,9 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <memory>
+#include "Analyzer.h"
+#include "InstructionStateManager.h"
+#include "LibFunc.h"
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
@@ -12,13 +15,14 @@
 /**
  * @brief WorkList的主循环，暂时先从main函数开始进行bfs
  */
-void WorkList::run() {
+std::unique_ptr<llvm::Module> WorkList::run() {
     // TODO(qiuy) : 这里应该构建CFG，然后根据拓扑图一个个处理函数并生成函数摘要
     // 暂时先处理main函数
+
     auto* main_func = M_->getFunction("main");
     if (!main_func) {
         CLOG_ERROR("No main function found");
-        return;
+        return std::move(M_);
     }
 
     auto* entry_block = &main_func->getEntryBlock();
@@ -26,6 +30,7 @@ void WorkList::run() {
     auto entry_state = globalInitState_;
     workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block,
                       main_func);
+    // 初始化函数调用(使用形式参数)
     CLOG_INFO("Work On Function : {}", main_func->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
@@ -37,6 +42,7 @@ void WorkList::run() {
             processWorkItem(item);
         workList_.pop();
     }
+    return std::move(M_);
 }
 
 void WorkList::processWorkItem(WorkItem& item) {
@@ -67,11 +73,19 @@ void WorkList::processWorkItem(WorkItem& item) {
 
 void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
     // 处理条件分支
+    llvm::Loop* current_loop =
+        getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
+
     if (br->isConditional()) {
         auto* true_block = br->getSuccessor(0);
         auto* false_block = br->getSuccessor(1);
         auto cond = item.state->value2SymExpr(br->getCondition());
-        auto test = std::dynamic_pointer_cast<CompareSymExpr>(cond);
+        // 检查分支是否离开循环
+        bool true_exits_loop =
+            (current_loop != nullptr) && !current_loop->contains(true_block);
+        bool false_exits_loop =
+            (current_loop != nullptr) && !current_loop->contains(false_block);
+
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
             auto true_sym = item.state->createCompare(compare_expr, true);
@@ -81,20 +95,30 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             true_state->addPathConstraint(true_sym);
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
+                int visit_count =
+                    true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
                 workList_.emplace(true_state, item.callStack, true_block,
-                                  item.getCurrFunc(),
-                                  item.getLoopHeaderVisitCount());
+                                  item.getCurrFunc(), visit_count);
             }
             if (false_state->isFeasible()) {
+                // 如果分支离开循环，重置计数器
+                int visit_count =
+                    false_exits_loop ? 0 : item.getLoopHeaderVisitCount();
                 workList_.emplace(false_state, item.callStack, false_block,
-                                  item.getCurrFunc(),
-                                  item.getLoopHeaderVisitCount());
+                                  item.getCurrFunc(), visit_count);
             }
         }
     } else {
+        // 无条件分支
         auto* target_block = br->getSuccessor(0);
+        // 检查无条件分支是否离开循环
+        bool exits_loop =
+            (current_loop != nullptr) && !current_loop->contains(target_block);
+        // 如果离开循环，重置计数器
+        int visit_count = exits_loop ? 0 : item.getLoopHeaderVisitCount();
+
         workList_.emplace(item.state, item.callStack, target_block,
-                          item.getCurrFunc(), item.getLoopHeaderVisitCount());
+                          item.getCurrFunc(), visit_count);
     }
 }
 
@@ -128,11 +152,24 @@ bool WorkList::handleCall(llvm::CallInst* call, WorkItem& item) {
     // TODO(qiuy) : 使用函数摘要机制而不是单纯内联
     auto* callee = call->getCalledFunction();
 
-    if (!callee || callee->isDeclaration()) {
-        // TODO(qiuy) : 处理外部函数调用或间接调用
-        item.state->transfer(*call);
-        // 不会转移到其他地方，返回false
-        return false;
+    if (!callee) {
+        // 处理间接调用
+        LOG_INFO("Indirect call to {}",
+                 call->getCalledOperand()->getName().str());
+        return false;  // 直接返回，暂时不处理间接调用
+    }
+    if (callee->isDeclaration()) {
+        // 处理声明/库函数调用
+        LOG_INFO("Call to library function : {}", callee->getName().str());
+        // 记录一次执行(这个指令可能出现内存问题)
+        RecordEXE(call);
+        // 使用函数模型处理库函数调用
+        auto& model_manager = FunctionModelManager::getInstance();
+        if (!model_manager.handleCall(call, item.state)) {
+            LOG_WARN("Handle unknown library function call : {}",
+                     callee->getName().str());
+        }
+        return false;  // 继续处理当前基本块
     }
     CLOG_INFO("Process inline call : {}", callee->getName().str());
     // 处理用户函数调用

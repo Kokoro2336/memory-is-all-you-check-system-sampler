@@ -1,8 +1,10 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
-#include <algorithm>
+#include <memory>
+#include "CheckResult.h"
 #include "Checker.h"
+#include "InstructionStateManager.h"
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
@@ -136,6 +138,8 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
 }  // namespace
 
 void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
+    // 记录Store指令的执行
+    RecordEXE(storeInst);
     // *ptr = value;
     Value* ptr = storeInst->getPointerOperand();
     Value* value = storeInst->getValueOperand();
@@ -147,7 +151,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     auto value_expr = ps_.value2SymExprOrNew(value);
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!ps_.checkStore(storeInst, ptr_expr, access_size_expr))
+    if (!PtrChecker::checkStorePtr(ps_, ptr_expr, storeInst, access_size_expr))
         return;
     // Store the value in the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
@@ -155,6 +159,8 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
 }
 
 void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
+    // 记录Load指令的执行
+    RecordEXE(loadInst);
     // value = *ptr;
     Value* ptr = loadInst->getPointerOperand();
     Value* value = loadInst;
@@ -166,16 +172,17 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = ps_.createConst(access_size);
 
-    if (!ps_.checkLoad(loadInst, ptr_expr, access_size_expr))
+    if (!PtrChecker::checkLoadPtr(ps_, ptr_expr, loadInst, access_size_expr))
         return;
     // Load the value from the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
     auto loc_expr = ps_.storeLookup(loc);
     if (!loc_expr) {
         CheckerResult result =
-            CheckerResult::Error("Load from uninitialized memory", loadInst);
-        result.report();
-        ps_.addCheckerResult(std::move(result));
+            CheckerResult::GenWarning(Error::LoadFromUninitializedMemory);
+        RecordResult(loadInst, result);
+        LOG_INFO("[handleLoad] Load from uninitialized memory at {}",
+                 getInstructionWithDebugInfo(loadInst));
         // 给value绑定一个不确定的值
         loc_expr = ps_.value2SymExprOrNew(ptr);
         ps_.storeBind(loc, loc_expr);
@@ -184,48 +191,6 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     }
     // Bind the loaded value to the value variable
     ps_.envBind(value, loc_expr);
-}
-
-void TransferVisitor::handleCall(llvm::CallInst* callInst) {
-    // Handle function calls
-    Function* callee = callInst->getCalledFunction();
-    if (!callee) {
-        LOG_WARN("Indirect function call {}",
-                 getInstructionWithDebugInfo(callInst));
-        return;
-    }
-    if (callee->getName() == "malloc") {
-        HandleMalloc(callInst);
-    } else if (callee->getName() == "free") {
-        HandleFree(callInst);
-    }
-}
-
-void TransferVisitor::HandleMalloc(llvm::CallInst* callInst) {
-    // Handle malloc
-    Value* size = callInst->getArgOperand(0);
-    auto size_expr = ps_.value2SymExpr(size);
-    // Create a new symbolic region for the malloc
-    auto region = ps_.createSymbolicRegion(callInst, size_expr);
-    // Create a new LocSymExpr for the ptr returned by malloc
-    auto ptr_expr = ps_.createLoc(region);  // create a new LocSymExpr
-    // Bind the ptr to the environment
-    ps_.envBind(callInst, ptr_expr);
-    // Add the region to the mallocated regions
-    ps_.mallocatedRegions.insert(region);
-}
-
-void TransferVisitor::HandleFree(llvm::CallInst* callInst) {
-    // Handle free
-    Value* ptr = callInst->getArgOperand(0);
-    auto ptr_expr = ps_.envLookup(ptr);
-
-    // Unbind the region from the store
-    if (!ps_.checkFree(callInst, ptr_expr, nullptr))
-        return;
-    auto loc = getLocFromPtr(ptr_expr);
-    auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    symbolic_region->setFreed();
 }
 
 void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
@@ -263,6 +228,8 @@ void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
 
 void TransferVisitor::handleGetElementPtrInst(
     llvm::GetElementPtrInst* GepInst) {
+    // 记录GetElementPtrInst指令的执行
+    RecordEXE(GepInst);
     // Get Offset
     auto offset_expr = GetGEPOffsetExpr(GepInst, ps_);
     if (!offset_expr) {
@@ -274,31 +241,42 @@ void TransferVisitor::handleGetElementPtrInst(
     // Get the base pointer
     auto* ptr = GepInst->getPointerOperand();
     auto ptr_expr = ps_.envLookup(ptr);
-    if (!ps_.checkPtr(GepInst, ptr_expr, BaseFlag))
+    if (!PtrChecker::checkPointer(ps_, ptr_expr, BaseFlag, GepInst))
         return;
 
-    bool use_base_pointer = false;
+    // Get the base location
+    auto base_loc = getLocFromPtr(ptr_expr);
+    auto base_size = base_loc->size;
+
+    auto gep_base_size = ps_.DL.getTypeStoreSize(
+        GepInst->getSourceElementType());  // 获取GEP基类型的大小
+    uint64_t element_size = ps_.DL.getTypeStoreSize(
+        GepInst->getResultElementType());  // 获取GEP返回类型的大小
 
     // 检查是否为零偏移
     if (auto const_expr =
             std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
         if (const_expr->getValue() == 0) {
-            // TODO(qiuy) 这里需要完善use_base_pointer的检测逻辑，这里暂时选择只要是offset = 0就使用基指针
-            use_base_pointer = true;
+            // 如果base_loc的大小为常数且等于GEP基类型的大小，选择使用基指针
+            if (base_size->isConst() &&
+                std::dynamic_pointer_cast<ConstSymExpr>(base_size)
+                        ->getValue() == static_cast<ConstType>(gep_base_size)) {
+                // 使用基指针
+                LOG_DEBUG(
+                    "[handleGetElementPtrInst] Using base pointer for zero "
+                    "offset");
+                ps_.envBind(GepInst, ptr_expr);
+                return;
+            }
+            // 使用第零个元素，且size为GEP基类型的大小
+            LOG_DEBUG(
+                "[handleGetElementPtrInst] Zero offset, using the first "
+                "element with size: {}",
+                gep_base_size);
+            element_size = gep_base_size;
         }
     }
 
-    if (use_base_pointer) {
-        // GEP可能出现索引出base_ptr的情况
-        LOG_DEBUG(
-            "[handleGetElementPtrInst] Using base pointer for zero offset");
-        ps_.envBind(GepInst, ptr_expr);
-        return;
-    }
-
-    auto base_loc = getLocFromPtr(ptr_expr);
-    uint64_t element_size =
-        ps_.DL.getTypeStoreSize(GepInst->getResultElementType());
     auto size_expr = ps_.createConst(element_size);
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, size_expr);

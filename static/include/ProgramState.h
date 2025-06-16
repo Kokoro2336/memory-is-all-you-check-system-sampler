@@ -4,7 +4,6 @@
 #include <llvm/IR/Value.h>
 #include <memory>
 #include <unordered_set>
-#include <vector>
 #include "BindMap.h"
 #include "Checker.h"
 #include "Log.h"
@@ -14,34 +13,36 @@
 #include "SymExprFactory.h"
 #include "SymbolManager.h"
 #include "TransferVisitor.h"
-#include "def.h"
 #include "llvm/IR/BasicBlock.h"
 
 class WorkList;
 using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
 
 class ProgramState {
+   private:
+    Solver solver_;
+    TransferVisitor tv_;
+    BindMap<llvm::Value*, SymExprPtr> env_;
+    BindMap<IdType, SymExprPtr> store_;
+    SymExprFactoryPtr exprFactory_ = std::make_shared<SimplifySymExprFactory>();
+    MemoryRegionFactoryPtr regionFactory_ =
+        std::make_shared<DefaultMemoryRegionFactory>();
+
    public:
-    using ProgramStatePtr = std::shared_ptr<ProgramState>;
-
-    MemoryRegionSet mallocatedRegions;
     const llvm::DataLayout& DL;
-
-    explicit ProgramState(const llvm::DataLayout& DL)
-        : DL(DL), ptrChecker_(*this), tv_(*this) {}
+    MemoryRegionSet mallocatedRegions;
+    using ProgramStatePtr = std::shared_ptr<ProgramState>;
+    explicit ProgramState(const llvm::DataLayout& DL) : tv_(*this), DL(DL) {}
 
     // 复制构造函数
     ProgramState(const ProgramState& other)
-        : DL(other.DL),
-          solver_(other.solver_),
-          ptrChecker_(*this),
+        : solver_(other.solver_),
           tv_(*this),
           env_(other.env_),
           store_(other.store_),
           exprFactory_(other.exprFactory_),
           regionFactory_(other.regionFactory_),
-          checkerResults_(other.checkerResults_) {}
-
+          DL(other.DL) {}
     // env
     auto& getEnv() { return env_; }
     void envBind(llvm::Value* v, const SymExprPtr& expr) { env_.bind(v, expr); }
@@ -138,6 +139,9 @@ class ProgramState {
 
     // Solver的应用
     bool isSame(const SymExprPtr& lhs, const SymExprPtr& rhs) {
+        if (lhs->isUnknown() != rhs->isUnknown()) {
+            return false;  // 两个表达式的未知性必须相同
+        }
         const auto& same_expr = createCompare(lhs, rhs, CompareSymExpr::Op::Eq);
         return isFeasible(same_expr);
     }
@@ -169,38 +173,6 @@ class ProgramState {
             });
         return sub;
     }
-    // checker
 
-    void addCheckerResult(const CheckerResult& result) {
-        checkerResults_.emplace_back(result);
-    }
-    bool checkLoad(const llvm::Instruction* inst, const SymExprPtr& ptr,
-                   const SymExprPtr& accessSize = nullptr) {
-        return ptrChecker_.checkLoadPtr(ptr, inst, accessSize);
-    }
-    bool checkStore(const llvm::Instruction* inst, const SymExprPtr& ptr,
-                    const SymExprPtr& accessSize = nullptr) {
-        return ptrChecker_.checkStorePtr(ptr, inst, accessSize);
-    }
-    bool checkFree(const llvm::Instruction* inst, const SymExprPtr& ptr,
-                   const SymExprPtr& accessSize = nullptr) {
-        return ptrChecker_.checkFreePtr(ptr, inst, accessSize);
-    }
-    bool checkPtr(const llvm::Instruction* inst, const SymExprPtr& ptr,
-                  CheckFlag flags, const SymExprPtr& accessSize = nullptr) {
-        return ptrChecker_.checkPointer(ptr, flags, inst, accessSize);
-    }
-
-    void transfer(llvm::Instruction& I);
-
-   private:
-    Solver solver_;
-    PtrChecker ptrChecker_;
-    TransferVisitor tv_;
-    BindMap<llvm::Value*, SymExprPtr> env_;
-    BindMap<IdType, SymExprPtr> store_;
-    SymExprFactoryPtr exprFactory_ = std::make_shared<SimplifySymExprFactory>();
-    MemoryRegionFactoryPtr regionFactory_ =
-        std::make_shared<DefaultMemoryRegionFactory>();
-    std::vector<CheckerResult> checkerResults_;
+    void transfer(llvm::Instruction& I) { tv_.visit(I); }
 };

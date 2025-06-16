@@ -1,0 +1,9 @@
+[submodule "static/test/juliet-test/juliet-test-suite-c"]
+	path = static/test/juliet-test/juliet-test-suite-c
+	url = https://github.com/arichardson/juliet-test-suite-c.git
+[submodule "external/cxxopts"]
+	path = external/cxxopts
+	url = https://github.com/jarro2783/cxxopts.git
+[submodule "external/tomlplusplus"]
+	path = external/tomlplusplus
+	url = https://github.com/marzer/tomlplusplus.git

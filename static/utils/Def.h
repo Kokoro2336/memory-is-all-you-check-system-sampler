@@ -6,6 +6,6 @@
 
 #include <cstdint>
 
-using IdType = uint32_t;       // IdType是一个整数类型，用于表示唯一标识符
-using ConstType = int64_t;     // ConstType是一个整数类型，用于表示常量值
+using IdType = uint32_t;  // IdType是一个整数类型，用于表示唯一标识符
+using ConstType = int64_t;  // ConstType是一个整数类型，用于表示常量值
 using SizeType = std::size_t;  // SizeType是一个无符号整数类型，用于表示大小

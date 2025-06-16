@@ -10,7 +10,6 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
 
     void visitStoreInst(llvm::StoreInst& i) { handleStore(&i); }
     void visitLoadInst(llvm::LoadInst& i) { handleLoad(&i); }
-    void visitCallInst(llvm::CallInst& i) { handleCall(&i); }
     void visitBinaryOperator(llvm::BinaryOperator& i) {
         handleBinaryOperator(&i);
     }
@@ -26,11 +25,8 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     }
 
    private:
-    void HandleMalloc(llvm::CallInst*);
-    void HandleFree(llvm::CallInst*);
     void handleStore(llvm::StoreInst*);
     void handleLoad(llvm::LoadInst*);
-    void handleCall(llvm::CallInst*);
     void handleBinaryOperator(llvm::BinaryOperator*);
     void handleICmpInst(llvm::ICmpInst*);
     void handleAllocaInst(llvm::AllocaInst*);

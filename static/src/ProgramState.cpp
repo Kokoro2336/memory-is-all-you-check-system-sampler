@@ -4,10 +4,6 @@
 #include <llvm/Support/Casting.h>
 #include "SymExpr.h"
 
-void ProgramState::transfer(llvm::Instruction& I) {
-    tv_.visit(I);
-}
-
 SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     // 首先尝试从环境中查找
     auto ptr = env_.lookup(V);
@@ -48,6 +44,8 @@ void ProgramState::initializeGlobals(llvm::Module* M) {
             auto region = createGlobalRegion(&gv, size_expr);
             // 为变量设置初始值
             auto* initializer = gv.getInitializer();
+            LOG_INFO("Initialize global variable: {} ,size = {}",
+                     gv.getName().str(), size);
             if (initializer->isZeroValue()) {
                 // 零初始化
                 storeBind(region, createConst(0));

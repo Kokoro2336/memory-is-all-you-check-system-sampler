@@ -3,7 +3,6 @@
 #include <llvm/ADT/DenseMap.h>
 #include <map>
 #include "SymExpr.h"
-#include "def.h"
 #include "z3++.h"
 
 // 全局共用一个z3::context
