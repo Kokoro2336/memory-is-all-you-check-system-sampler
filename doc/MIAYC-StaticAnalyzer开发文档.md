@@ -61,10 +61,25 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 `MemoryRegion`类用于表示程序中的内存区域，它可以是一个变量的内存位置、数组或结构体等。它的设计理念是提供一种灵活的方式来表示和管理程序中的内存区域。
 我们提供了以下几种类型
-- `MemoryRegion`：表示一个内存区域的抽象基类，所有内存区域类型都继承自这个类。提供了基本的多态类型接口，和一些通用的虚函数如`KindToString`，`toString`等。以及通过函数查找子区域的功能。
+- `MemoryRegion`：表示一个内存区域的抽象基类，所有内存区域类型都继承自这个类。提供了基本的多态类型接口，和一些通用的虚函数如`KindToString`，`toString`等。以及通过函数查找子区域的辅助函数`findSubRegions`。
 - `SymbolicRegion`：继承自`MemoryRegion`，用来表示动态分配的内存区域(堆区域)。包含了分配其的指令的指针，和一个标志是否释放的Flag。
+- `VarRegion`：继承自`MemoryRegion`，用来表示普通的栈区域。
+- `GlobalRegion`：继承自`MemoryRegion`，用来表示全局变量的内存区域。
+- `ElementRegion`：继承自`MemoryRegion`，用来表示数组或结构体的子区域，其包含了一个`base`指针指向其父区域，以及一个`offset`表示相对于父区域的偏移量。
 
-### MemoryRegion
+详细代码请见[MemoryRegion.h](../static/include/MemoryRegion.h)。
+
+初次之外，我们还提供了`MemoryRegionFactory`类来管理和创建`MemoryRegion`对象。它提供了一个工厂方法来根据不同的类型创建相应的`MemoryRegion`对象。
+
+详细代码请见[MemoryRegionFactory.h](../static/include/MemoryRegionFactory.h)
+
+### ProgramState
+
+![ProgramState](../image/ProgramState类图.png)
+
+`ProgramState`类是符号分析的核心，示程序的状态，它包含了当前程序执行的符号值和内存区域。它的设计理念是提供一种灵活的方式来表示和管理程序的状态。
+
+
 
 ## Symbolic Execution Layer
 
