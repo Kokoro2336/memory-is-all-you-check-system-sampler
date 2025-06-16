@@ -59,7 +59,7 @@ class Analyzer {
 
     // Iterates through all functions and instructions in a module,
     // reporting on instructions that are deemed "memory instructions".
-    inline void generateMemoryInstructionsReport(const llvm::Module& M) {
+    void generateMemoryInstructionsReport(const llvm::Module& M) {
         for (const auto& f : M) {
             if (f.isDeclaration()) {
                 continue;  // 跳过声明函数
@@ -68,7 +68,7 @@ class Analyzer {
         }
     }
 
-    static inline void addMetadata(llvm::Module& M) {
+    static void addMetadata(llvm::Module& M) {
         auto& ctx = M.getContext();
         for (auto& f : M) {
             if (f.isDeclaration()) {
@@ -84,7 +84,7 @@ class Analyzer {
 
    private:
     std::string output_filepath_;  // 存储输出文件路径
-    std::ofstream owned_fout_;  // 如果使用文件输出，则由此对象管理文件流
+    std::ofstream owned_fout_;     // 如果使用文件输出，则由此对象管理文件流
     std::ostream* out_ptr_;  // 指向实际的输出流 (owned_fout_ 或 std::cout)
 
     static void addMetadataToInstruction(llvm::Instruction*,

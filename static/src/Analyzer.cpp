@@ -3,14 +3,85 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Type.h>
+#include <algorithm>
 #include <unordered_set>
 #include "CheckResult.h"
 #include "InstructionStateManager.h"
+#include "config.h"
 
+namespace {
 // 关注的错误
-static std::unordered_set<Error> cares_errors = {
+std::unordered_set<Error> cares_errors = {
     Error::DoubleFree, Error::HeapOverflow, Error::UseAfterFree,
     Error::InvalidFree};
+// 元数据类型
+struct Metadata {
+    MetadataType type = MetadataType::Safe;  // 元数据类型
+    int N = 0;                               // 检测次数或概率
+};
+// 根据配置和状态生成metadata逻辑
+Metadata generateMetadata(const InstructionState& state,
+                          const MetadataRuleConfig& config) {
+    const auto& errors = state.errorCounts;
+    const auto& warnings = state.warningCounts;
+    // 只关心 cares_errors 中的错
+    // 一般一条指令只会有一种错误/警告
+    int total_errors = 0;
+    for (const auto& [error, count] : errors) {
+        if (cares_errors.count(error)) {
+            total_errors += count;
+        }
+    }
+    int total_warnings = 0;
+    for (const auto& [warning, count] : warnings) {
+        if (cares_errors.count(warning)) {
+            total_warnings += count;
+        }
+    }
+    int execution_times = state.executionCount;
+
+    // --- 逻辑判断 ---
+    Metadata m{MetadataType::Safe, 0};
+
+    // 0. 无错误无警告 -> Safe
+    if (total_errors == 0 && total_warnings == 0) {
+        m.type = MetadataType::Safe;
+    }
+    // 1. 错误占比高 -> Dangerous
+    else if (total_errors > 0 &&
+             (static_cast<double>(total_errors) / execution_times) >
+                 config.error_dangerous_threshold_ratio) {
+        m.type = MetadataType::Dangerous;
+    }
+    // 2. 存在错误但占比不高 -> DubiousForFirstNTime
+    else if (total_errors > 0) {
+        m.type = MetadataType::DubiousForFirstNTime;
+        m.N = config.error_dubious_first_n_times;
+    }
+    // 3. 无错误，但有警告
+    else {
+        double warning_ratio =
+            static_cast<double>(total_warnings) / execution_times;
+        // 3.1 警告占比非常高 -> Dangerous
+        if (warning_ratio > config.warning_dangerous_threshold_ratio) {
+            m.type = MetadataType::Dangerous;
+        }
+        // 3.2 警告占比非常小 -> DubiousForFirstNTime
+        else if (warning_ratio < config.warning_dubious_first_n_min_ratio) {
+            m.type = MetadataType::DubiousForFirstNTime;
+            m.N = config.warning_dubious_first_n_times;
+        }
+        // 3.3 警告占比适中 -> DubiousForProbN
+        else {
+            m.type = MetadataType::DubiousForProbN;
+            // 检测概率为 warning_ratio 的倒数，故N为 (int)(1/warning_ratio)且至少为2
+            m.N = static_cast<int>(1.0 / warning_ratio);
+            m.N = std::max(m.N, 2);
+        }
+    }
+    return m;
+}
+}  // namespace
 
 std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
     // Check if the instruction is a memory instruction
@@ -79,81 +150,14 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
     }
 
     const auto* state = state_opt.value();
-    const auto& errors = state->errorCounts;
-    const auto& warnings = state->warningCounts;
-    // 只关心 cares_errors 中的错
-    // 一般一条指令只会有一种错误/警告
-    int total_errors = 0;
-    for (const auto& [error, count] : errors) {
-        if (cares_errors.count(error)) {
-            total_errors += count;
-        }
-    }
-    int total_warnings = 0;
-    for (const auto& [warning, count] : warnings) {
-        if (cares_errors.count(warning)) {
-            total_warnings += count;
-        }
-    }
-    int execution_times = state->executionCount;
-
-    // --- 配置参数 (临时硬编码，后续可以作为 Analyzer 成员或配置传入) ---
-    const double error_dangerous_threshold_ratio =
-        0.2;  // 错误超过X则标记为Dangerous
-    const int error_dubious_first_n_times =
-        3;  // 如果错误存在但是不多吗，则启动前N次检测
-    const double warning_dangerous_threshold_ratio =
-        0.7;  // 警告占比非常高则标记为dangerous的阈值
-    const double warning_dubious_first_n_min_ratio =
-        0.2;  // 警告占比非常小则标记为前N次检测的阈值
-    const int warning_dubious_first_n_times =
-        2;  // 警告导致的前N次检测的N值 (例如1-2，这里取2)
-
-    // --- 逻辑判断 ---
-    MetadataType type = MetadataType::Safe;  // 默认安全
-    int check_times = 0;
-    int probal = 0;  // 1/N
-
-    // 0. 无错误无警告 -> Safe
-    if (total_errors == 0 && total_warnings == 0) {
-        type = MetadataType::Safe;
-    }
-    // 1. 错误占比高 -> Dangerous
-    else if (total_errors > 0 &&
-             (static_cast<double>(total_errors) / execution_times) >
-                 error_dangerous_threshold_ratio) {
-        type = MetadataType::Dangerous;
-    }
-    // 2. 存在错误但占比不高 -> DubiousForFirstNTime
-    else if (total_errors > 0) {
-        type = MetadataType::DubiousForFirstNTime;
-        check_times = error_dubious_first_n_times;
-    }
-    // 3. 无错误，但有警告
-    else {
-        double warning_ratio =
-            static_cast<double>(total_warnings) / execution_times;
-        // 3.1 警告占比非常高 -> Dangerous
-        if (warning_ratio > warning_dangerous_threshold_ratio) {
-            type = MetadataType::Dangerous;
-        }
-        // 3.2 警告占比非常小 -> DubiousForFirstNTime
-        else if (warning_ratio < warning_dubious_first_n_min_ratio) {
-            type = MetadataType::DubiousForFirstNTime;
-            check_times = warning_dubious_first_n_times;
-        }
-        // 3.3 警告占比适中 -> DubiousForProbN
-        else {
-            type = MetadataType::DubiousForProbN;
-            // 检测概率为 warning_ratio 的倒数，故N为 (int)(1/warning_ratio)且至少为2
-            probal = static_cast<int>(1.0 / warning_ratio);
-            if (probal < 2) {
-                probal = 2;  // 至少为2
-            }
-        }
-    }
+    auto meta_data =
+        generateMetadata(*state, Config::getInstance().metadata_rule_config);
 
     // --- 添加元数据 ---
+
+    auto type = meta_data.type;
+    int check_times = meta_data.N;
+    int probal = meta_data.N;
 
     if (type == MetadataType::Safe) {
         // 如果是安全的，就不添加元数据
