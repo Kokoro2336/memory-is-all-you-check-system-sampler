@@ -23,6 +23,8 @@ add_compile_options(-Wall -Wextra -g)
 
 # 添加全局头文件路径
 include_directories(${LLVM_INCLUDE_DIRS})
+include_directories(    external/tomlplusplus
+external/cxxopts/include)
 add_definitions(${LLVM_DEFINITIONS})
 
 # 全局链接器选项

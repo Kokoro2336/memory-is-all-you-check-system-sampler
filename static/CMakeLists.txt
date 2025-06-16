@@ -11,7 +11,6 @@ set_target_properties(MyStaticLib PROPERTIES
 target_include_directories(MyStaticLib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/utils
-    ${CMAKE_CURRENT_SOURCE_DIR}/external/tomlplusplus
 )
 
 
@@ -23,8 +22,8 @@ target_link_libraries(MyStaticLib PUBLIC
 )
 
 # main程序
-file(GLOB_RECURSE MAIN_FILES ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
-add_executable(OSProject248 ${MAIN_FILES})
+file(GLOB_RECURSE MAIN_FILES main.cpp)
+add_executable(OSProject248 ${MAIN_FILES}) 
 target_link_libraries(OSProject248 PRIVATE MyStaticLib)
 set_target_properties(OSProject248 PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
