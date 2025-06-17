@@ -1,15 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+int compare(int a, int b) {
+    return a == b;
+}
+
 int main() {
-    int buffer[10] = {0};
-    int data;
-    scanf("%d", &data);
-    if (data >= 0) {
-        buffer[data] = 1;
-        for (int i = 0; i < 10; i++) {
-            int c = buffer[i];
-        }
+    int a = 0;
+    int b = 5;
+    while (compare(a, b) != 0) {
+        a++;
     }
     return 0;
 }

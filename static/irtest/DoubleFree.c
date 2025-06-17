@@ -100,8 +100,8 @@ void test6() {
     x = z;
     z = w;
     w = *y;
-    // error
     free(*y);
+    // error
     free(w);
     free(z);
 }

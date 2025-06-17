@@ -23,8 +23,7 @@ constexpr CheckFlag LoadFlag =
     NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
 constexpr CheckFlag StoreFlag =
     NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
-constexpr CheckFlag FreeFlag =
-    NullFlag | IsPtrFlag | DoubleFreeFlag | UseAfterFreeFlag;
+constexpr CheckFlag FreeFlag = NullFlag | IsPtrFlag | DoubleFreeFlag;
 constexpr CheckFlag BaseFlag =
     IsPtrFlag;  // Minimal check: is the pointer expression itself valid?
 
