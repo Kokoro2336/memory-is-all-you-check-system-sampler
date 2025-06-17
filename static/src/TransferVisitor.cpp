@@ -60,21 +60,21 @@ SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, ProgramState& ps_) {
     if (size_opt.has_value()) {
         LOG_DEBUG("Got alloca size from getAllocationSizeInBits: {} bits",
                   size_opt.value());
-        return ps_.createConst(size_opt.value() / 8);
+        return ProgramState::createConst(size_opt.value() / 8);
     }
 
     // 尝试二：手动计算分配大小
     llvm::Type* alloc_type = allocInst->getAllocatedType();
     uint64_t type_size = ps_.DL.getTypeAllocSize(alloc_type);
-    SymExprPtr type_size_expr = ps_.createConst(type_size);
+    SymExprPtr type_size_expr = ProgramState::createConst(type_size);
 
     // 获取数组元素数量（可能是动态的）
     llvm::Value* num_elements = allocInst->getArraySize();
     SymExprPtr num_elements_expr = ps_.value2SymExprOrNew(num_elements);
 
     // 计算总大小 = 类型大小 * 元素数量
-    SymExprPtr total_size = ps_.createBinary(num_elements_expr, type_size_expr,
-                                             BinarySymExpr::Op::Mul);
+    SymExprPtr total_size = ProgramState::createBinary(
+        num_elements_expr, type_size_expr, BinarySymExpr::Op::Mul);
 
     LOG_DEBUG("AllocaInst size calculated: type={}, numElements={}", type_size,
               num_elements->getName().str());
@@ -86,7 +86,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
                             ProgramState& ps_) {
     llvm::Type* base_type = GepInst->getSourceElementType();
     llvm::Type* current_type = base_type;
-    SymExprPtr s = ps_.createConst(0);
+    SymExprPtr s = ProgramState::createConst(0);
 
     if (GepInst->getNumIndices() == 1) {
         // 单个索引情况（通常是数组）
@@ -94,9 +94,9 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
         auto index_expr = ps_.value2SymExprOrNew(index);
 
         uint64_t type_size = ps_.DL.getTypeAllocSize(base_type);
-        auto type_expr = ps_.createConst(type_size);
-        auto offset_expr =
-            ps_.createBinary(index_expr, type_expr, BinarySymExpr::Op::Mul);
+        auto type_expr = ProgramState::createConst(type_size);
+        auto offset_expr = ProgramState::createBinary(index_expr, type_expr,
+                                                      BinarySymExpr::Op::Mul);
         s = offset_expr;
     } else {
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
@@ -114,18 +114,20 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
                 uint64_t field_offset =
                     ps_.DL.getStructLayout(st)->getElementOffset(field);
                 // 直接添加偏移量，不乘以索引
-                s = ps_.createBinary(s, ps_.createConst(field_offset),
-                                     BinarySymExpr::Op::Add);
+                s = ProgramState::createBinary(
+                    s, ProgramState::createConst(field_offset),
+                    BinarySymExpr::Op::Add);
             } else {
                 // 数组或指针类型：计算 索引 * 元素大小
                 llvm::Type* elem_type = llvm::GetElementPtrInst::getTypeAtIndex(
                     current_type, index);
                 uint64_t elem_size = ps_.DL.getTypeAllocSize(elem_type);
 
-                auto offset =
-                    ps_.createBinary(index_expr, ps_.createConst(elem_size),
-                                     BinarySymExpr::Op::Mul);
-                s = ps_.createBinary(s, offset, BinarySymExpr::Op::Add);
+                auto offset = ProgramState::createBinary(
+                    index_expr, ProgramState::createConst(elem_size),
+                    BinarySymExpr::Op::Mul);
+                s = ProgramState::createBinary(s, offset,
+                                               BinarySymExpr::Op::Add);
             }
             // 更新当前类型
             current_type =
@@ -145,7 +147,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     // access size
     llvm::Type* value_type = value->getType();
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
-    auto access_size_expr = ps_.createConst(access_size);
+    auto access_size_expr = ProgramState::createConst(access_size);
 
     auto value_expr = ps_.value2SymExprOrNew(value);
     // check safety
@@ -169,7 +171,7 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     // access size
     llvm::Type* value_type = value->getType();
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
-    auto access_size_expr = ps_.createConst(access_size);
+    auto access_size_expr = ProgramState::createConst(access_size);
 
     if (!PtrChecker::checkLoadPtr(ps_, ptr_expr, loadInst, access_size_expr))
         return;
@@ -200,7 +202,7 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
     BinarySymExpr::Op op = ConvertBinaryOp(binOp->getOpcode());
-    auto result_expr = ps_.createBinary(lhs_expr, rhs_expr, op);
+    auto result_expr = ProgramState::createBinary(lhs_expr, rhs_expr, op);
     ps_.envBind(binOp, result_expr);
 }
 
@@ -212,7 +214,7 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
     CompareSymExpr::Op op = ConvertICmpPredicate(icmpInst->getPredicate());
-    auto result_expr = ps_.createCompare(lhs_expr, rhs_expr, op);
+    auto result_expr = ProgramState::createCompare(lhs_expr, rhs_expr, op);
     ps_.envBind(icmpInst, result_expr);
 }
 
@@ -220,7 +222,7 @@ void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
     auto size_expr = GetAllocaInstSize(allocInst, ps_);
     LOG_DEBUG("[handleAllocaInst] alloc size is : {}", size_expr->toString());
     auto region = ps_.createVarRegion(allocInst, size_expr);
-    auto loc_expr = ps_.createLoc(region);
+    auto loc_expr = ProgramState::createLoc(region);
     // Bind the loc to the environment
     ps_.envBind(allocInst, loc_expr);
 }
@@ -276,28 +278,28 @@ void TransferVisitor::handleGetElementPtrInst(
         }
     }
 
-    auto size_expr = ps_.createConst(element_size);
+    auto size_expr = ProgramState::createConst(element_size);
     auto element_region =
         ps_.createElementRegion(base_loc, offset_expr, size_expr);
 
     // 创建新的位置表达式并绑定
-    auto loc_expr = ps_.createLoc(element_region);
+    auto loc_expr = ProgramState::createLoc(element_region);
     ps_.envBind(GepInst, loc_expr);
 }
 void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
     // Handle sign extension
     Value* operand = sextInst->getOperand(0);
     auto operand_expr = ps_.value2SymExprOrNew(operand);
-    auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
-                                        BinarySymExpr::Op::Add);
+    auto result_expr = ProgramState::createBinary(
+        operand_expr, ProgramState::createConst(0), BinarySymExpr::Op::Add);
     ps_.envBind(sextInst, result_expr);
 }
 void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
     // Handle zero extension
     Value* operand = ZExtInst->getOperand(0);
     auto operand_expr = ps_.value2SymExprOrNew(operand);
-    auto result_expr = ps_.createBinary(operand_expr, ps_.createConst(0),
-                                        BinarySymExpr::Op::Add);
+    auto result_expr = ProgramState::createBinary(
+        operand_expr, ProgramState::createConst(0), BinarySymExpr::Op::Add);
     ps_.envBind(ZExtInst, result_expr);
 }
 void TransferVisitor::handleOtherInstructions(llvm::Instruction* I) {

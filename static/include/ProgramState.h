@@ -24,7 +24,6 @@ class ProgramState {
     TransferVisitor tv_;
     BindMap<llvm::Value*, SymExprPtr> env_;
     BindMap<IdType, SymExprPtr> store_;
-    SymExprFactoryPtr exprFactory_ = std::make_shared<SimplifySymExprFactory>();
     MemoryRegionFactoryPtr regionFactory_ =
         std::make_shared<DefaultMemoryRegionFactory>();
 
@@ -40,7 +39,6 @@ class ProgramState {
           tv_(*this),
           env_(other.env_),
           store_(other.store_),
-          exprFactory_(other.exprFactory_),
           regionFactory_(other.regionFactory_),
           DL(other.DL) {}
     // env
@@ -64,34 +62,37 @@ class ProgramState {
 
     // Symexpr
 
-    SymExprPtr createConst(ConstType value) {
-        return exprFactory_->createConst(value);
+    static SymExprPtr createConst(ConstType value) {
+        return SYM_EXPR_FACTORY.createConst(value);
     }
 
-    SymExprPtr createVar(const std::string& name) {
-        return exprFactory_->createVar(name);
+    static SymExprPtr createVar(const std::string& name) {
+        return SYM_EXPR_FACTORY.createVar(name);
     }
 
-    SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                            BinarySymExpr::Op op) {
-        return exprFactory_->createBinary(lhs, rhs, op);
+    static SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
+                                   BinarySymExpr::Op op) {
+        return SYM_EXPR_FACTORY.createBinary(lhs, rhs, op);
     }
 
-    SymExprPtr createCompare(const CompareSymExprPtr& cond, bool isTrue) {
-        return exprFactory_->createCompare(cond, isTrue);
+    static SymExprPtr createCompare(const CompareSymExprPtr& cond,
+                                    bool isTrue) {
+        return SYM_EXPR_FACTORY.createCompare(cond, isTrue);
     }
 
-    SymExprPtr createCompare(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                             CompareSymExpr::Op op) {
-        return exprFactory_->createCompare(lhs, rhs, op);
+    static SymExprPtr createCompare(const SymExprPtr& lhs,
+                                    const SymExprPtr& rhs,
+                                    CompareSymExpr::Op op) {
+        return SYM_EXPR_FACTORY.createCompare(lhs, rhs, op);
     }
 
-    SymExprPtr createRange(const SymExprPtr& lhs, const SymExprPtr& rhs) {
-        return exprFactory_->createRange(lhs, rhs);
+    static SymExprPtr createRange(const SymExprPtr& lhs,
+                                  const SymExprPtr& rhs) {
+        return SYM_EXPR_FACTORY.createRange(lhs, rhs);
     }
 
-    SymExprPtr createLoc(const MemoryRegionPtr& region) {
-        return exprFactory_->createLoc(region);
+    static SymExprPtr createLoc(const MemoryRegionPtr& region) {
+        return SYM_EXPR_FACTORY.createLoc(region);
     }
     // 查找，或返回常量，如果没找到返回nullptr
     SymExprPtr value2SymExpr(llvm::Value* V);

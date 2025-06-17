@@ -121,11 +121,11 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
     // 初始化累积偏移量
     if (!cumulativeOffset) {
-        cumulativeOffset = state.createConst(0);
+        cumulativeOffset = ProgramState::createConst(0);
     }
 
-    auto off_add_access = state.createBinary(cumulativeOffset, accessSize,
-                                             BinarySymExpr::Op::Add);
+    auto off_add_access = ProgramState::createBinary(
+        cumulativeOffset, accessSize, BinarySymExpr::Op::Add);
     auto size = region->size;
 
     // 是否可能溢出
@@ -140,8 +140,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 是否可能小于0
-    auto down_check = state.createCompare(off_add_access, state.createConst(0),
-                                          CompareSymExpr::Op::Lt);
+    auto down_check = ProgramState::createCompare(
+        off_add_access, ProgramState::createConst(0), CompareSymExpr::Op::Lt);
     if (state.isFeasible(down_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {
@@ -155,7 +155,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     if (region->getKind() == MemoryRegion::Kind::Element) {
         auto element_region = std::static_pointer_cast<ElementRegion>(region);
         auto offset = element_region->offset;
-        auto new_cumulative_offset = state.createBinary(
+        auto new_cumulative_offset = ProgramState::createBinary(
             cumulativeOffset, offset, BinarySymExpr::Op::Add);
         auto base = element_region->base;
         return recursiveCheckHeapOverflow(state, base, accessSize,

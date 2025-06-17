@@ -2,103 +2,58 @@
 
 #include <memory>
 #include <unordered_map>
+#include "Def.h"
 #include "SymExpr.h"
 
-// 抽象工厂类
+// 全局单例的工厂类，拥有缓存与化简功能
 class SymExprFactory {
    public:
+    static SymExprFactory& getInstance() {
+        static SymExprFactory instance;
+        return instance;
+    }
+    SymExprFactory(const SymExprFactory&) = delete;
+    SymExprFactory& operator=(const SymExprFactory&) = delete;
+    SymExprFactory(SymExprFactory&&) = delete;
+    SymExprFactory& operator=(SymExprFactory&&) = delete;
+
     // 创建符号表达式 - 使用常量引用参数
-    virtual SymExprPtr createConst(ConstType value) = 0;
-    virtual SymExprPtr createVar(const std::string& name) = 0;
-    virtual SymExprPtr createBinary(const SymExprPtr& lhs,
-                                    const SymExprPtr& rhs,
-                                    BinarySymExpr::Op op) = 0;
-    virtual SymExprPtr createCompare(const CompareSymExprPtr& cond,
-                                     bool isTrue) = 0;
-    virtual SymExprPtr createCompare(const SymExprPtr& lhs,
-                                     const SymExprPtr& rhs,
-                                     CompareSymExpr::Op op) = 0;
-    virtual SymExprPtr createRange(const SymExprPtr& lhs,
-                                   const SymExprPtr& rhs) = 0;
-    virtual SymExprPtr createLoc(const MemoryRegionPtr& region) = 0;
-};
-
-using SymExprFactoryPtr = std::shared_ptr<SymExprFactory>;
-
-// 默认工厂类
-class DefaultSymExprFactory : public SymExprFactory {
-   public:
-    SymExprPtr createConst(ConstType value) override {
-        return std::make_shared<ConstSymExpr>(value);
-    }
-
-    SymExprPtr createVar(const std::string& name) override {
-        return std::make_shared<VarSymExpr>(name);
-    }
-
-    SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                            BinarySymExpr::Op op) override {
-        return std::make_shared<BinarySymExpr>(op, lhs, rhs);
-    }
-
-    SymExprPtr createCompare(const CompareSymExprPtr& cond,
-                             bool isTrue) override {
-        return createCompare(cond, createConst(static_cast<ConstType>(isTrue)),
-                             CompareSymExpr::Op::Eq);
-    }
-
-    SymExprPtr createCompare(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                             CompareSymExpr::Op op) override {
-        return std::make_shared<CompareSymExpr>(op, lhs, rhs);
-    }
-
-    SymExprPtr createRange(const SymExprPtr& lhs,
-                           const SymExprPtr& rhs) override {
-        return std::make_shared<RangeSymExpr>(lhs, rhs);
-    }
-
-    SymExprPtr createLoc(const MemoryRegionPtr& region) override {
-        return std::make_shared<LocSymExpr>(region);
-    }
-};
-
-// 拥有化简机制的工厂类
-class SimplifySymExprFactory : public SymExprFactory {
-   public:
-    SymExprPtr createConst(ConstType value) override {
-        if (constCache_.find(value) == constCache_.end()) {
-            constCache_[value] = std::make_shared<ConstSymExpr>(value);
+    SymExprPtr createConst(ConstType key) {
+        auto it = constCache_.find(key);
+        if (it != constCache_.end()) {
+            return it->second;  // 如果缓存中存在，直接返回
         }
-        return constCache_[value];
+        SymExprPtr expr = std::make_shared<ConstSymExpr>(key);
+        constCache_[key] = expr;  // 缓存新创建的表达式
+        return expr;
     }
-
-    SymExprPtr createVar(const std::string& name) override {
-        return std::make_shared<VarSymExpr>(name);
+    static SymExprPtr createVar(const std::string& name) {
+        SymExprPtr expr = std::make_shared<VarSymExpr>(name);
+        return expr;  // 变量表达式不需要缓存
     }
-
-    SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                            BinarySymExpr::Op op) override;
-
-    SymExprPtr createCompare(const CompareSymExprPtr& cond,
-                             bool isTrue) override {
-        return createCompare(cond, createConst(static_cast<ConstType>(isTrue)),
-                             CompareSymExpr::Op::Eq);
+    static SymExprPtr createBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
+                                   BinarySymExpr::Op op);
+    static SymExprPtr createCompare(const CompareSymExprPtr& cond,
+                                    bool isTrue) {
+        return std::make_shared<CompareSymExpr>(
+            CompareSymExpr::Op::Eq, cond,
+            SymExprFactory::getInstance().createConst(isTrue ? 1 : 0));
     }
-
-    SymExprPtr createCompare(const SymExprPtr& lhs, const SymExprPtr& rhs,
-                             CompareSymExpr::Op op) override {
+    static SymExprPtr createCompare(const SymExprPtr& lhs,
+                                    const SymExprPtr& rhs,
+                                    CompareSymExpr::Op op) {
         return std::make_shared<CompareSymExpr>(op, lhs, rhs);
     }
-
-    SymExprPtr createRange(const SymExprPtr& lhs,
-                           const SymExprPtr& rhs) override {
+    static SymExprPtr createRange(const SymExprPtr& lhs,
+                                  const SymExprPtr& rhs) {
         return std::make_shared<RangeSymExpr>(lhs, rhs);
     }
-
-    SymExprPtr createLoc(const MemoryRegionPtr& region) override {
+    static SymExprPtr createLoc(const MemoryRegionPtr& region) {
         return std::make_shared<LocSymExpr>(region);
     }
 
    private:
-    std::unordered_map<ConstType, ConstSymExprPtr> constCache_;
+    SymExprFactory() = default;
+    std::unordered_map<ConstType, SymExprPtr> constCache_;
 };
+#define SYM_EXPR_FACTORY SymExprFactory::getInstance()
