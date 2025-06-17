@@ -10,7 +10,10 @@
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "config.h"
 #include "utils.h"
+
+namespace {}
 
 /**
  * @brief WorkList的主循环，暂时先从main函数开始进行bfs
@@ -122,8 +125,9 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
     }
 }
 
-bool WorkList::exceedsLoopLimit(WorkItem& item) {
-    if (++item.getLoopHeaderVisitCount() > 10) {
+inline bool WorkList::exceedsLoopLimit(WorkItem& item) {
+    if (++item.getLoopHeaderVisitCount() >
+        CONFIG.program_config.max_loop_times) {
         item.getLoopHeaderVisitCount() = 0;
         return true;
     }

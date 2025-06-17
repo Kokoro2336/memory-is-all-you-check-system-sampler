@@ -1,7 +1,6 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
-#include <memory>
 #include "CheckResult.h"
 #include "Checker.h"
 #include "InstructionStateManager.h"

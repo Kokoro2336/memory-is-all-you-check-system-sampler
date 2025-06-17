@@ -9,4 +9,5 @@ static/bin
 OSProject248
 logs
 *.log
+*.toml
 psw

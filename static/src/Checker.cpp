@@ -5,6 +5,7 @@
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "config.h"
 #include "utils.h"
 
 namespace {}
@@ -12,7 +13,8 @@ namespace {}
 bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
                               CheckFlag flags, const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
-    // 必须检查致命错误（会导致程序崩溃）
+    // 必须检查致命错误（会导致程序崩溃
+
     auto result = checkNull(ptr);
     if (result.status != CheckerStatus::Success) {
         RecordResult(inst, result);
@@ -130,7 +132,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto size_check =
         state.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
     if (state.isFeasible(size_check)) {
-        if (size_check->isUnknown()) {
+        if (!CONFIG.program_config.treat_warnings_as_errors &&
+            size_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告
             return CheckerResult::GenWarning(Error::HeapOverflow);
         }
@@ -140,7 +143,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto down_check = state.createCompare(off_add_access, state.createConst(0),
                                           CompareSymExpr::Op::Lt);
     if (state.isFeasible(down_check)) {
-        if (size_check->isUnknown()) {
+        if (!CONFIG.program_config.treat_warnings_as_errors &&
+            down_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告
             return CheckerResult::GenWarning(Error::HeapOverflow);
         }
