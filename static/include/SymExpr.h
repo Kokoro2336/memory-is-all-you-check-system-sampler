@@ -7,46 +7,84 @@
 
 class MemoryRegion;
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
+
+// 前向声明
+class SymExpr;
+using SymExprPtr = std::shared_ptr<SymExpr>;
+
 // 符号表达式的基类
 class SymExpr {
    public:
     enum class Kind { Const, Var, Binary, Compare, Loc, Range };
-    explicit SymExpr(bool unknown = false);
 
-    Kind kind;
-    bool isConst() const { return kind == Kind::Const; }
-    bool isVar() const { return kind == Kind::Var; }
-    bool isBinary() const { return kind == Kind::Binary; }
-    bool isCompare() const { return kind == Kind::Compare; }
-    bool isLoc() const { return kind == Kind::Loc; }
-    bool isRange() const { return kind == Kind::Range; }
+    // 构造函数接收 Kind，由子类传入
+    explicit SymExpr(Kind k, bool unknown = false);
+    virtual ~SymExpr();
+
+    // getKind() 仍然是虚函数，但将在 CRTP 基类中实现
+    virtual Kind getKind() const = 0;
+
+    // KindToString() 现在有了默认实现，子类不再需要重写
     virtual std::string KindToString() const = 0;
     virtual std::string toString() const = 0;
 
-    virtual ~SymExpr();
-    virtual Kind getKind() const = 0;
+    // is<T> 模板函数可以简化类型检查
+    template <typename T>
+    bool is() const {
+        return getKind() == T::KindT;
+    }
 
-    IdType id;  // 符号表达式的唯一标识符
+    IdType id;
     IdType getId() const { return id; }
 
-    bool unknown;  // 是否是未知的表达式
+    Kind kind;
+    bool unknown;
     bool isUnknown() const { return unknown; }
 };
 
-using SymExprPtr = std::shared_ptr<SymExpr>;
+inline std::string KindToString(SymExpr::Kind kind) {
+    switch (kind) {
+        case SymExpr::Kind::Const:
+            return "Const";
+        case SymExpr::Kind::Var:
+            return "Var";
+        case SymExpr::Kind::Binary:
+            return "Binary";
+        case SymExpr::Kind::Compare:
+            return "Compare";
+        case SymExpr::Kind::Loc:
+            return "Loc";
+        case SymExpr::Kind::Range:
+            return "Range";
+        default:
+            return "Unknown";
+    }
+}
+
+template <typename Derived, SymExpr::Kind K>
+class SymExprBase : public SymExpr {
+   public:
+    static constexpr Kind KindT = K;
+    // 自动为所有子类实现 getKind()，不再需要在子类中重复编写
+    Kind getKind() const override { return KindT; }
+    // KindToString() 的默认实现
+    std::string KindToString() const override { return ::KindToString(KindT); }
+    friend Derived;
+    // 构造函数将 Kind 传递给 SymExpr 基类
+
+   private:
+    explicit SymExprBase(bool unknown = false) : SymExpr(KindT, unknown) {}
+};
+
 // 编译期常量表达式
-class ConstSymExpr : public SymExpr {
+class ConstSymExpr : public SymExprBase<ConstSymExpr, SymExpr::Kind::Const> {
    public:
     static constexpr Kind KindT = Kind::Const;
 
-    explicit ConstSymExpr(ConstType value) : SymExpr(false), value_(value) {
-        kind = KindT;
-    }
+    explicit ConstSymExpr(ConstType value) : value_(value) {}
 
     ~ConstSymExpr() override = default;
-    Kind getKind() const override { return KindT; }
     ConstType getValue() const { return value_; }
-    std::string KindToString() const override { return "Const"; }
     std::string toString() const override {
         return "([Const] val:" + std::to_string(value_) + ")";
     }
@@ -58,15 +96,12 @@ using ConstSymExprPtr = std::shared_ptr<ConstSymExpr>;
 
 // 变量表达式
 // 用来表示编译期间不明确的变量
-class VarSymExpr : public SymExpr {
+class VarSymExpr : public SymExprBase<VarSymExpr, SymExpr::Kind::Var> {
    public:
-    static constexpr Kind KindT = Kind::Var;
-    VarSymExpr() : SymExpr(true) { kind = KindT; }
+    VarSymExpr() : SymExprBase(true) {}
     explicit VarSymExpr(std::string name)
-        : SymExpr(true), name_(std::move(name)) {}
+        : SymExprBase(true), name_(std::move(name)) {}
 
-    Kind getKind() const override { return KindT; }
-    std::string KindToString() const override { return "Var"; }
     std::string toString() const override {
         return "([Var] name : " + name_ + ")";
     }
@@ -81,12 +116,8 @@ class VarSymExpr : public SymExpr {
 using VarSymExprPtr = std::shared_ptr<VarSymExpr>;
 
 // 二元运算符表达式
-class BinarySymExpr : public SymExpr {
+class BinarySymExpr : public SymExprBase<BinarySymExpr, SymExpr::Kind::Binary> {
    public:
-    static constexpr Kind KindT = Kind::Binary;
-
-    Kind getKind() const override { return KindT; }
-    std::string KindToString() const override { return "Binary"; }
     std::string toString() const override {
         return "([Binary] " + lhs_->toString() + " " + OptoString() + " " +
                rhs_->toString() + ")";
@@ -109,9 +140,10 @@ class BinarySymExpr : public SymExpr {
     }
 
     BinarySymExpr(Op op, const SymExprPtr& lhs, const SymExprPtr& rhs)
-        : SymExpr(lhs->unknown || rhs->unknown), op_(op), lhs_(lhs), rhs_(rhs) {
-        kind = KindT;
-    }
+        : SymExprBase(lhs->unknown || rhs->unknown),
+          op_(op),
+          lhs_(lhs),
+          rhs_(rhs) {}
     ~BinarySymExpr() override = default;
     Op getOp() const { return op_; }
     SymExprPtr getLhs() const { return lhs_; }
@@ -125,13 +157,11 @@ class BinarySymExpr : public SymExpr {
 using BinarySymExprPtr = std::shared_ptr<BinarySymExpr>;
 
 // 比较表达式
-class CompareSymExpr : public SymExpr {
+class CompareSymExpr
+    : public SymExprBase<CompareSymExpr, SymExpr::Kind::Compare> {
    public:
-    static constexpr Kind KindT = Kind::Compare;
     using CompareSymExprPtr = std::shared_ptr<CompareSymExpr>;
 
-    Kind getKind() const override { return KindT; }
-    std::string KindToString() const override { return "Compare"; }
     std::string toString() const override {
         return "([Compare] " + lhs_->toString() + " " + OptoString() + " " +
                rhs_->toString() + ")";
@@ -157,9 +187,10 @@ class CompareSymExpr : public SymExpr {
         }
     }
     CompareSymExpr(Op op, const SymExprPtr& lhs, const SymExprPtr& rhs)
-        : SymExpr(lhs->unknown || rhs->unknown), op_(op), lhs_(lhs), rhs_(rhs) {
-        kind = KindT;
-    }
+        : SymExprBase(lhs->unknown || rhs->unknown),
+          op_(op),
+          lhs_(lhs),
+          rhs_(rhs) {}
     ~CompareSymExpr() override = default;
     Op getOp() const { return op_; }
     SymExprPtr getLhs() const { return lhs_; }
@@ -178,7 +209,6 @@ class RangeSymExpr : public VarSymExpr {
     static constexpr Kind KindT = Kind::Range;
 
     Kind getKind() const override { return KindT; }
-    std::string KindToString() const override { return "Range"; }
     std::string toString() const override {
         return "([Range]" + low_->toString() + " to " + high_->toString() + ")";
     }
@@ -209,7 +239,6 @@ class LocSymExpr : public VarSymExpr {
     static constexpr Kind KindT = Kind::Loc;
 
     Kind getKind() const override { return KindT; }
-    std::string KindToString() const override { return "Loc"; }
     std::string toString() const override { return "[Loc]"; }
 
     ~LocSymExpr() override = default;

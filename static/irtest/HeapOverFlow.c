@@ -96,7 +96,7 @@ void test8() {
         return;
     }
     a[x] = 1;
-    int y;
+    int y = 10;
     if (y != 1) {
         return;
     }

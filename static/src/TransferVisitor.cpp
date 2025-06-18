@@ -259,7 +259,7 @@ void TransferVisitor::handleGetElementPtrInst(
             std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
         if (const_expr->getValue() == 0) {
             // 如果base_loc的大小为常数且等于GEP基类型的大小，选择使用基指针
-            if (base_size->isConst() &&
+            if (base_size->is<ConstSymExpr>() &&
                 std::dynamic_pointer_cast<ConstSymExpr>(base_size)
                         ->getValue() == static_cast<ConstType>(gep_base_size)) {
                 // 使用基指针

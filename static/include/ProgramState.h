@@ -19,6 +19,9 @@ class WorkList;
 using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
 
 class ProgramState {
+   public:
+    using ProgramStatePtr = std::shared_ptr<ProgramState>;
+
    private:
     Solver solver_;
     TransferVisitor tv_;
@@ -26,11 +29,12 @@ class ProgramState {
     BindMap<IdType, SymExprPtr> store_;
     MemoryRegionFactoryPtr regionFactory_ =
         std::make_shared<DefaultMemoryRegionFactory>();
+    // 调用者状态
+    ProgramStatePtr parent_ = nullptr;
 
    public:
     const llvm::DataLayout& DL;
     MemoryRegionSet mallocatedRegions;
-    using ProgramStatePtr = std::shared_ptr<ProgramState>;
     explicit ProgramState(const llvm::DataLayout& DL) : tv_(*this), DL(DL) {}
 
     // 复制构造函数
@@ -40,6 +44,7 @@ class ProgramState {
           env_(other.env_),
           store_(other.store_),
           regionFactory_(other.regionFactory_),
+          parent_(other.parent_),
           DL(other.DL) {}
     // env
     auto& getEnv() { return env_; }

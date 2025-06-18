@@ -5,7 +5,8 @@ namespace {
 IdType unique_var_id = 0;
 }
 
-SymExpr::SymExpr(bool unknown) : id(unique_var_id++), unknown(unknown) {}
+SymExpr::SymExpr(Kind k, bool unknown)
+    : id(unique_var_id++), kind(k), unknown(unknown) {}
 
 SymExpr::~SymExpr() {
     SYMCACHE().removeExpr(id);

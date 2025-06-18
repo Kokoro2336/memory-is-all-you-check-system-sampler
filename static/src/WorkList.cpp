@@ -91,8 +91,8 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
 
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
-            auto true_sym = item.state->createCompare(compare_expr, true);
-            auto false_sym = item.state->createCompare(compare_expr, false);
+            auto true_sym = ProgramState::createCompare(compare_expr, true);
+            auto false_sym = ProgramState::createCompare(compare_expr, false);
             auto true_state = std::make_shared<ProgramState>(*item.state);
             auto false_state = std::make_shared<ProgramState>(*item.state);
             true_state->addPathConstraint(true_sym);
