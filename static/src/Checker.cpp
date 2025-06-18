@@ -27,6 +27,12 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
         return false;
     }
 
+    result = checkNullPtr(ptr);
+    if (result.status != CheckerStatus::Success) {
+        RecordResult(inst, result);
+        return false;  // 立即返回
+    }
+
     // 获取内存区域，如果前面检查没有通过，不会执行到这里
     auto region = getLocFromPtr(ptr);
     if (!region) {
@@ -108,6 +114,19 @@ CheckerResult PtrChecker::checkFree(const MemoryRegionPtr& region) {
     return CheckerResult::GenSuccess();
 }
 
+CheckerResult PtrChecker::checkNullPtr(const SymExprPtr& locExpr) {
+    // 检查是否是指针类型
+    if (locExpr->getKind() != SymExpr::Kind::Loc) {
+        return CheckerResult::GenError(Error::NotAPointerType);
+    }
+    // 检查是否是空指针
+    auto loc = std::static_pointer_cast<LocSymExpr>(locExpr);
+    if (loc->isNull()) {
+        return CheckerResult::GenError(Error::NullPtrDereference);
+    }
+    return CheckerResult::GenSuccess();
+}
+
 // 检查堆溢出
 /*
     region有两种情况
@@ -129,8 +148,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto size = region->size;
 
     // 是否可能溢出
-    auto size_check =
-        state.createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
+    auto size_check = ProgramState::createCompare(off_add_access, size,
+                                                  CompareSymExpr::Op::Gt);
     if (state.isFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {

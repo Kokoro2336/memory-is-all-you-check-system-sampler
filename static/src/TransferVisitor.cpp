@@ -1,6 +1,8 @@
 #include "TransferVisitor.h"
+#include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/Casting.h>
+#include <memory>
 #include "CheckResult.h"
 #include "Checker.h"
 #include "InstructionStateManager.h"
@@ -149,12 +151,23 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = ProgramState::createConst(access_size);
 
-    auto value_expr = ps_.value2SymExprOrNew(value);
+    SymExprPtr value_expr = nullptr;
     // check safety
     auto ptr_expr = ps_.envLookup(ptr);
     if (!PtrChecker::checkStorePtr(ps_, ptr_expr, storeInst, access_size_expr))
         return;
-    // Store the value in the location pointed to by ptr
+    // 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
+    if (llvm::isa<llvm::ConstantPointerNull>(value)) {
+        value_expr = ProgramState::createLoc(nullptr);
+    } else {
+        // 否则正常绑定
+        value_expr = ps_.value2SymExprOrNew(value);
+        if (!value_expr) {
+            LOG_ERROR("Failed to convert value to SymExpr: {}",
+                      getInstructionWithDebugInfo(storeInst));
+            return;
+        }
+    }
     auto loc = getLocFromPtr(ptr_expr);
     ps_.storeBind(loc, value_expr);
 }
@@ -210,10 +223,31 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     // Handle integer comparisons
     Value* lhs = icmpInst->getOperand(0);
     Value* rhs = icmpInst->getOperand(1);
+    CompareSymExpr::Op op = ConvertICmpPredicate(icmpInst->getPredicate());
+
     auto lhs_expr = ps_.value2SymExprOrNew(lhs);
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
-    CompareSymExpr::Op op = ConvertICmpPredicate(icmpInst->getPredicate());
+    // 空指针比较的特殊处理
+    if (lhs_expr->is<LocSymExpr>() &&
+        llvm::isa<llvm::ConstantPointerNull>(rhs)) {
+        auto loc_expr = std::static_pointer_cast<LocSymExpr>(lhs_expr);
+        bool ret = (op == CompareSymExpr::Op::Eq ? loc_expr->isNull()
+                                                 : !loc_expr->isNull());
+        ps_.envBind(icmpInst,
+                    ProgramState::createConst(static_cast<ConstType>(ret)));
+        return;
+    }
+    if (rhs_expr->is<LocSymExpr>() &&
+        llvm::isa<llvm::ConstantPointerNull>(lhs)) {
+        auto loc_expr = std::static_pointer_cast<LocSymExpr>(rhs_expr);
+        bool ret = (op == CompareSymExpr::Op::Eq ? loc_expr->isNull()
+                                                 : !loc_expr->isNull());
+        ps_.envBind(icmpInst,
+                    ProgramState::createConst(static_cast<ConstType>(ret)));
+        return;
+    }
+
     auto result_expr = ProgramState::createCompare(lhs_expr, rhs_expr, op);
     ps_.envBind(icmpInst, result_expr);
 }

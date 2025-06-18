@@ -17,13 +17,15 @@ constexpr CheckFlag IsPtrFlag = 1 << 1;
 constexpr CheckFlag UseAfterFreeFlag = 1 << 2;
 constexpr CheckFlag DoubleFreeFlag = 1 << 3;
 constexpr CheckFlag HeapOverflowFlag = 1 << 4;
+constexpr CheckFlag NullPtrFlag = 1 << 5;
 
 // Common flag combinations
 constexpr CheckFlag LoadFlag =
-    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
+    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag | NullPtrFlag;
 constexpr CheckFlag StoreFlag =
-    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag;
-constexpr CheckFlag FreeFlag = NullFlag | IsPtrFlag | DoubleFreeFlag;
+    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag | NullPtrFlag;
+constexpr CheckFlag FreeFlag =
+    NullFlag | IsPtrFlag | DoubleFreeFlag | NullPtrFlag;
 constexpr CheckFlag BaseFlag =
     IsPtrFlag;  // Minimal check: is the pointer expression itself valid?
 
@@ -71,6 +73,8 @@ class PtrChecker {
     static CheckerResult checkUseAfterFree(const MemoryRegionPtr& region);
 
     static CheckerResult checkFree(const MemoryRegionPtr& region);
+
+    static CheckerResult checkNullPtr(const SymExprPtr& locExpr);
 
     static CheckerResult recursiveCheckHeapOverflow(
         ProgramState& state, const MemoryRegionPtr& region,

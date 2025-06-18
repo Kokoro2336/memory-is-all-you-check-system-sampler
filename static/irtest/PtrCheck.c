@@ -2,23 +2,41 @@
 #include <stdlib.h>
 #include <string.h>
 
-void test() {
-    int* ptr = (int*)malloc(sizeof(int) * 10);
-    int* ptr2 = (int*)malloc(sizeof(int) * 5);
-    ptr[5] = 1;
-
-    memcpy(ptr + 5, ptr2, sizeof(int) * 5);
-}
-
-int main() {
-    int* a = (int*)malloc(sizeof(int) * 2);
-    if (a) {
-        free(a);
+void test0() {
+    int* ptr = (int*)malloc(sizeof(int) * 2);
+    if (ptr) {
+        free(ptr);
     } else {
         printf("Memory allocation failed\n");
     }
-    int* b = NULL;
-    int* c;
-    *b = 1;
-    *c = 2;
+}
+
+void test1() {
+    int* ptr = (int*)malloc(sizeof(int) * 2);
+    if (!ptr) {
+        free(ptr);
+    }
+}
+
+void test2() {
+    int a = scanf("%d", NULL);
+    switch (a) {
+        case 0:
+            printf("scanf failed\n");
+            break;
+        case 1:
+            printf("scanf succeeded\n");
+            break;
+        case 2:
+            printf("scanf read two values\n");
+        default:
+            printf("Unexpected scanf return value: %d\n", a);
+    }
+}
+
+int main() {
+    test0();
+    test1();
+    test2();
+    return 0;
 }

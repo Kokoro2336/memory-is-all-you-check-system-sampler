@@ -1,5 +1,6 @@
 #pragma once
 
+#include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -251,8 +252,11 @@ class LocSymExpr : public VarSymExpr {
         kind = KindT;
     }
     MemoryRegionPtr getRegion() const { return region_; }
+    bool isNull() const { return region_ == nullptr; }
+
+    bool compareNull(llvm::Value* value) const;
 
    private:
-    MemoryRegionPtr region_;
+    MemoryRegionPtr region_ = nullptr;
 };
 using LocSymExprPtr = std::shared_ptr<LocSymExpr>;
