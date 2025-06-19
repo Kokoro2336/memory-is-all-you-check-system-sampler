@@ -61,6 +61,11 @@ class PtrChecker {
         return checkPointer(state, ptr, FreeFlag, inst, accessSize);
     }
 
+    static bool checkMemcpy(ProgramState& state, const SymExprPtr& dest,
+                            const SymExprPtr& src,
+                            const llvm::Instruction* inst,
+                            const SymExprPtr& accessSize = nullptr);
+
     // private: // Helper methods are also static. Can be in an anonymous namespace in .cpp if preferred.
     // 各类具体检查方法
     // Checks if the ptr is null
@@ -79,4 +84,7 @@ class PtrChecker {
     static CheckerResult recursiveCheckHeapOverflow(
         ProgramState& state, const MemoryRegionPtr& region,
         const SymExprPtr& accessSize, SymExprPtr cumulativeOffset = nullptr);
+    static CheckerResult checkBaseRegionHeapOverflow(
+        ProgramState& state, const MemoryRegionPtr& region,
+        const SymExprPtr& accessSize);
 };

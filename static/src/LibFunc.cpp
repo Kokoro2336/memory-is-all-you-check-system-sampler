@@ -1,5 +1,6 @@
 // FunctionModels.cpp
 #include "LibFunc.h"
+#include <llvm/IR/Instructions.h>
 
 #include <memory>
 #include <utility>
@@ -18,7 +19,7 @@ void handleMalloc(llvm::CallInst* callInst,
     // Create a new symbolic region for the malloc
     auto region = ps_->createSymbolicRegion(callInst, size_expr);
     // Create a new LocSymExpr for the ptr returned by malloc
-    auto ptr_expr = ps_->createLoc(region);  // create a new LocSymExpr
+    auto ptr_expr = ProgramState::createLoc(region);  // create a new LocSymExpr
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
@@ -44,11 +45,11 @@ void handleCalloc(llvm::CallInst* callInst,
     auto num_expr = ps_->value2SymExpr(num);
     auto size_expr = ps_->value2SymExpr(size);
     auto total_size_expr =
-        ps_->createBinary(num_expr, size_expr, BinarySymExpr::Op::Mul);
+        ProgramState::createBinary(num_expr, size_expr, BinarySymExpr::Op::Mul);
     // Create a new symbolic region for the calloc
     auto region = ps_->createSymbolicRegion(callInst, total_size_expr);
     // Create a new LocSymExpr for the ptr returned by calloc
-    auto ptr_expr = ps_->createLoc(region);  // create a new LocSymExpr
+    auto ptr_expr = ProgramState::createLoc(region);  // create a new LocSymExpr
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
@@ -72,7 +73,8 @@ void handleRealloc(llvm::CallInst* callInst,
     // Create a new symbolic region for the realloc
     auto new_region = ps_->createSymbolicRegion(callInst, size_expr);
     // Create a new LocSymExpr for the ptr returned by realloc
-    auto new_ptr_expr = ps_->createLoc(new_region);  // create a new LocSymExpr
+    auto new_ptr_expr =
+        ProgramState::createLoc(new_region);  // create a new LocSymExpr
     // Bind the new ptr to the environment
     ps_->envBind(callInst, new_ptr_expr);
     // Add the region to the mallocated regions
@@ -89,13 +91,30 @@ void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
             auto loc = getLocFromPtr(ptr_expr);
             if (loc) {
                 // 为指针指向的内存区域绑定一个任意值
-                auto uninit_value = ps_->createVar("scanf");
+                auto uninit_value = ProgramState::createVar("scanf");
                 ps_->storeBind(loc, uninit_value);
             } else {
                 LOG_WARN("Cannot bind uninitialized value to non-pointer: {}",
                          getInstructionWithDebugInfo(callInst));
             }
         }
+    }
+}
+
+inline void Memncpy(ProgramState::ProgramStatePtr& ps_, const SymExprPtr& src,
+                    const SymExprPtr& dst, const SymExprPtr& size,
+                    llvm::CallInst* callInst) {
+    if (!PtrChecker::checkMemcpy(*ps_, dst, src, callInst, size)) {
+        return;
+    }
+    // 将源区域的值复制到目标区域
+    auto dest_loc = getLocFromPtr(dst);
+    auto src_loc = getLocFromPtr(src);
+    if (dest_loc && src_loc) {
+        ps_->storeBind(dest_loc, ps_->storeLookup(src_loc));
+    } else {
+        LOG_ERROR("Invalid memcpy operation: {}",
+                  getInstructionWithDebugInfo(callInst));
     }
 }
 
@@ -110,20 +129,7 @@ void handleMemcpy(llvm::CallInst* callInst,
     auto src_expr = ps_->envLookup(src);
     auto size_expr = ps_->value2SymExpr(size);
 
-    if (!PtrChecker::checkLoadPtr(*ps_, src_expr, callInst, size_expr) ||
-        !PtrChecker::checkStorePtr(*ps_, dest_expr, callInst, size_expr)) {
-        return;
-    }
-
-    // 将源区域的值复制到目标区域
-    auto dest_loc = getLocFromPtr(dest_expr);
-    auto src_loc = getLocFromPtr(src_expr);
-    if (dest_loc && src_loc) {
-        ps_->storeBind(dest_loc, ps_->storeLookup(src_loc));
-    } else {
-        LOG_WARN("Invalid memcpy operation: {}",
-                 getInstructionWithDebugInfo(callInst));
-    }
+    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
 }
 
 void handleStrncpy(llvm::CallInst* callInst,
@@ -145,20 +151,7 @@ void handleStrcpy(llvm::CallInst* callInst,
     }
     auto size_expr = src_loc->size;
 
-    if (!PtrChecker::checkLoadPtr(*ps_, src_expr, callInst, size_expr) ||
-        !PtrChecker::checkStorePtr(*ps_, dest_expr, callInst, size_expr)) {
-        return;
-    }
-
-    // 将源区域的值复制到目标区域
-    // BUG(qiuy) 这里只复制了base ptr，应该把所有范围内的子区域也复制一遍
-    auto dest_loc = getLocFromPtr(dest_expr);
-    if (dest_loc && src_loc) {
-        ps_->storeBind(dest_loc, ps_->storeLookup(src_loc));
-    } else {
-        LOG_WARN("Invalid memcpy operation: {}",
-                 getInstructionWithDebugInfo(callInst));
-    }
+    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
 }
 
 }  // namespace

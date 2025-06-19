@@ -2,6 +2,7 @@
 #include <memory>
 #include "CheckResult.h"
 #include "InstructionStateManager.h"
+#include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
@@ -33,13 +34,7 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
         return false;  // 立即返回
     }
 
-    // 获取内存区域，如果前面检查没有通过，不会执行到这里
-    auto region = getLocFromPtr(ptr);
-    if (!region) {
-        auto result = CheckerResult::GenError(Error::PtrUnbindMemory);
-        RecordResult(inst, result);
-        return false;  // 立即返回
-    }
+    auto region = std::static_pointer_cast<LocSymExpr>(ptr)->getRegion();
 
     if (flags & UseAfterFreeFlag) {
         auto result = checkUseAfterFree(region);
@@ -179,6 +174,70 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         auto base = element_region->base;
         return recursiveCheckHeapOverflow(state, base, accessSize,
                                           new_cumulative_offset);
+    }
+    return CheckerResult::GenSuccess();
+}
+
+bool PtrChecker::checkMemcpy(ProgramState& state, const SymExprPtr& dest,
+                             const SymExprPtr& src,
+                             const llvm::Instruction* inst,
+                             const SymExprPtr& accessSize) {
+    if (!checkPointer(state, dest, UseAfterFreeFlag, inst)) {
+        return false;  // 如果目标指针检查失败，直接返回
+    }
+    if (!checkPointer(state, src, UseAfterFreeFlag, inst)) {
+        return false;  // 如果源指针检查失败，直接返回
+    }
+    // memcpy检测溢出应该只需要检查相对最原始指针的偏移
+    auto result = checkBaseRegionHeapOverflow(
+        state, std::static_pointer_cast<LocSymExpr>(dest)->getRegion(),
+        accessSize);
+    if (result.status != CheckerStatus::Success) {
+        RecordResult(inst, result);
+    }
+    if (result.status == CheckerStatus::Error) {
+        return false;
+    }
+
+    result = checkBaseRegionHeapOverflow(
+        state, std::static_pointer_cast<LocSymExpr>(src)->getRegion(),
+        accessSize);
+    if (result.status != CheckerStatus::Success) {
+        RecordResult(inst, result);
+    }
+    if (result.status == CheckerStatus::Error) {
+        return false;
+    }
+
+    return true;
+}
+
+// 只检查子区域到最原始的父区域的溢出(用于memcpy等操作)
+CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
+    ProgramState& state, const MemoryRegionPtr& region,
+    const SymExprPtr& accessSize) {
+    auto base_loc = region;
+    auto cumulative_offset = ProgramState::createConst(0);
+    while (base_loc->getKind() == MemoryRegion::Kind::Element) {
+        cumulative_offset = ProgramState::createBinary(
+            cumulative_offset,
+            std::static_pointer_cast<ElementRegion>(base_loc)->offset,
+            BinarySymExpr::Op::Add);
+        auto element_region = std::static_pointer_cast<ElementRegion>(base_loc);
+        base_loc = element_region->base;
+    }
+    auto off_add_access = ProgramState::createBinary(
+        cumulative_offset, accessSize, BinarySymExpr::Op::Add);
+    auto size_check = ProgramState::createCompare(
+        off_add_access, base_loc->size, CompareSymExpr::Op::Gt);
+    LOG_INFO("Check base region heap overflow:{}", size_check->toString());
+    if (state.isFeasible(size_check)) {
+        if (!CONFIG.program_config.treat_warnings_as_errors &&
+            size_check->isUnknown()) {
+            // 如果size是未知的(也即是可能会发生溢出)，则返回警告
+            return CheckerResult::GenWarning(Error::HeapOverflow);
+        }
+        return CheckerResult::GenError(Error::HeapOverflow);
     }
     return CheckerResult::GenSuccess();
 }

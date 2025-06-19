@@ -80,6 +80,17 @@ void testMemcpy() {
     memcpy(y, x, 4 * sizeof(int));
 }
 
+void testMemcpy2() {
+    int* x = (int*)malloc(10 * sizeof(int));
+    int* y = (int*)malloc(10 * sizeof(int));
+    // error
+    memcpy(x, y, 11 * sizeof(int));
+    // error
+    memcpy(x + 7, y + 1, 4 * sizeof(int));
+    // safe
+    memcpy(x + 6, y + 6, 3 * sizeof(int));
+}
+
 int main() {
     testMalloc1();
     testMalloc2(5);
@@ -87,4 +98,5 @@ int main() {
     testCalloc();
     testRealloc();
     testMemcpy();
+    testMemcpy2();
 }
