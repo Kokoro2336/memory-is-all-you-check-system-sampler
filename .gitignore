@@ -12,3 +12,7 @@ logs
 *.log
 *.toml
 psw
+*.xml
+*.csv
+*.html
+OSproject

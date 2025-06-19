@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.6)
 
+set(CMAKE_C_COMPILE_OBJECT "$(CC) <DEFINES> <INCLUDES> <FLAGS> -o <OBJECT> -c <SOURCE>")
+set(CMAKE_CXX_COMPILE_OBJECT "$(CXX) <DEFINES> <INCLUDES> <FLAGS> -o <OBJECT> -c <SOURCE>")
+
 include(CMakeParseArguments)
 
 # --- 定义一个选项来控制构建模式，默认为OFF ---
 option(GENERATE_IR_ONLY "Only generate LLVM IR, skip executables" OFF)
-
 # --- 根据模式决定是否需要LLVM工具 ---
 if(GENERATE_IR_ONLY)
     find_program(LLVM_LINK_EXECUTABLE llvm-link REQUIRED)
@@ -15,6 +17,8 @@ get_filename_component(CWE_FOLDER "${CMAKE_SOURCE_DIR}" NAME)
 string(REGEX MATCH "^CWE[0-9]+" CWE_NAME "${CWE_FOLDER}")
 
 project("juliet-c-${CWE_NAME}")
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(CMAKE_C_FLAGS_RELWITHDEBINFO "-g")
 set(CMAKE_C_FLAGS_RELEASE "-g")
@@ -42,6 +46,7 @@ function(add_juliet_test target_name)
             list(APPEND include_flags "-I${dir}")
         endforeach()
         set(compile_flags ${CMAKE_C_FLAGS} ${include_flags} -D${ARGS_DEFINITION})
+        list(APPEND compile_flags "-DINCLUDEMAIN")
 
         set(commands "")
         set(bc_files "")
@@ -61,6 +66,7 @@ function(add_juliet_test target_name)
         add_executable(${target_name} ${ARGS_SOURCES})
         target_link_libraries(${target_name} PRIVATE support)
         set_target_properties(${target_name} PROPERTIES COMPILE_DEFINITIONS ${ARGS_DEFINITION})
+        target_compile_definitions(${target_name} PRIVATE INCLUDEMAIN)
     endif()
 endfunction()
 # --- 函数定义结束 ---
