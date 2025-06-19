@@ -100,9 +100,11 @@ class WorkList {
     void processWorkItem(WorkItem& item);
     void processLoopHeader(WorkItem& item, llvm::Loop* l);
 
+    // 一些会影响工作队列的指令
     bool handleCall(llvm::CallInst* call, WorkItem& item);
     void handleReturn(llvm::ReturnInst* ret, WorkItem& item);
     void handleBranch(llvm::BranchInst* br, WorkItem& item);
+    void handleSwitch(llvm::SwitchInst* sw, WorkItem& item);
 
     llvm::LoopInfo& getLoopInfo(llvm::Function* F) {
         auto it = loopInfoCache_.find(F);
@@ -122,5 +124,14 @@ class WorkList {
         auto& dt = dominatorTreeCache_[F];
         dt.recalculate(*F);
         return dt;
+    }
+    int getVisitCountWhenLeavingBasicBlock(WorkItem& item,
+                                           llvm::BasicBlock* exit_bb) {
+        llvm::Loop* current_loop =
+            getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
+        bool true_exits_loop =
+            (current_loop != nullptr) && !current_loop->contains(exit_bb);
+        int visit_count = true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
+        return visit_count;
     }
 };

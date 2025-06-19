@@ -48,6 +48,8 @@ void test2() {
         default:
             printf("Unexpected scanf return value: %d\n", a);
     }
+
+    int b;
 }
 
 int main() {

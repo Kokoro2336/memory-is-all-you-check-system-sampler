@@ -1,5 +1,6 @@
 #include "WorkList.h"
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
@@ -13,7 +14,7 @@
 #include "config.h"
 #include "utils.h"
 
-namespace {}
+namespace {}  // namespace
 
 /**
  * @brief WorkList的主循环，暂时先从main函数开始进行bfs
@@ -69,25 +70,21 @@ void WorkList::processWorkItem(WorkItem& item) {
                 return;
             continue;
         }
+        if (auto* sw = llvm::dyn_cast<llvm::SwitchInst>(&i)) {
+            handleSwitch(sw, item);
+            return;
+        }
 
         item.state->transfer(i);
     }
 }
 
 void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
-    // 处理条件分支
-    llvm::Loop* current_loop =
-        getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
 
     if (br->isConditional()) {
         auto* true_block = br->getSuccessor(0);
         auto* false_block = br->getSuccessor(1);
         auto cond = item.state->value2SymExpr(br->getCondition());
-        // 检查分支是否离开循环
-        bool true_exits_loop =
-            (current_loop != nullptr) && !current_loop->contains(true_block);
-        bool false_exits_loop =
-            (current_loop != nullptr) && !current_loop->contains(false_block);
 
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
@@ -98,30 +95,25 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             true_state->addPathConstraint(true_sym);
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
-                int visit_count =
-                    true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
-                workList_.emplace(true_state, item.callStack, true_block,
-                                  item.getCurrFunc(), visit_count);
+                workList_.emplace(
+                    true_state, item.callStack, true_block, item.getCurrFunc(),
+                    getVisitCountWhenLeavingBasicBlock(item, true_block));
             }
             if (false_state->isFeasible()) {
                 // 如果分支离开循环，重置计数器
-                int visit_count =
-                    false_exits_loop ? 0 : item.getLoopHeaderVisitCount();
-                workList_.emplace(false_state, item.callStack, false_block,
-                                  item.getCurrFunc(), visit_count);
+                workList_.emplace(
+                    false_state, item.callStack, false_block,
+                    item.getCurrFunc(),
+                    getVisitCountWhenLeavingBasicBlock(item, false_block));
             }
         }
     } else {
         // 无条件分支
         auto* target_block = br->getSuccessor(0);
         // 检查无条件分支是否离开循环
-        bool exits_loop =
-            (current_loop != nullptr) && !current_loop->contains(target_block);
-        // 如果离开循环，重置计数器
-        int visit_count = exits_loop ? 0 : item.getLoopHeaderVisitCount();
-
-        workList_.emplace(item.state, item.callStack, target_block,
-                          item.getCurrFunc(), visit_count);
+        workList_.emplace(
+            item.state, item.callStack, target_block, item.getCurrFunc(),
+            getVisitCountWhenLeavingBasicBlock(item, target_block));
     }
 }
 
@@ -216,4 +208,48 @@ void WorkList::handleReturn(llvm::ReturnInst* ret, WorkItem& item) {
     }
     // 4) 恢复状态
     workList_.emplace(item.state, item.callStack, frame.callState);
+}
+
+void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
+    auto* condition = sw->getCondition();
+    auto cond_expr = item.state->value2SymExpr(condition);
+    // 为 default 分支创建一个状态，并预先添加所有 case 的不等约束
+    auto default_state = std::make_shared<ProgramState>(*item.state);
+
+    // 遍历所有 case
+    for (const auto& case_handle : sw->cases()) {
+        auto* case_val_const = case_handle.getCaseValue();
+        auto case_val_expr =
+            ProgramState::createConst(case_val_const->getZExtValue());
+
+        // 1. 处理 case 分支 (cond == case_val)
+        auto case_state = std::make_shared<ProgramState>(*item.state);
+        auto case_cond = ProgramState::createCompare(cond_expr, case_val_expr,
+                                                     CompareSymExpr::Op::Eq);
+        case_state->addPathConstraint(case_cond);
+
+        if (case_state->isFeasible()) {
+            auto* case_bb = case_handle.getCaseSuccessor();
+            workList_.emplace(
+                case_state, item.callStack, case_bb, item.getCurrFunc(),
+                getVisitCountWhenLeavingBasicBlock(item, case_bb));
+            if (!case_cond->isUnknown()) {
+                // 如果 case 在编译期确定，不需要再添加其他分支
+                return;
+            }
+        }
+
+        // 2. 为 default 分支添加不等约束 (cond != case_val)
+        auto default_path_cond = ProgramState::createCompare(
+            cond_expr, case_val_expr, CompareSymExpr::Op::Ne);
+        default_state->addPathConstraint(default_path_cond);
+    }
+
+    // 3. 处理 default 分支
+    if (default_state->isFeasible()) {
+        auto* default_bb = sw->getDefaultDest();
+        workList_.emplace(default_state, item.callStack, default_bb,
+                          item.getCurrFunc(),
+                          getVisitCountWhenLeavingBasicBlock(item, default_bb));
+    }
 }
