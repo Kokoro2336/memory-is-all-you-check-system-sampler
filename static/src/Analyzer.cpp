@@ -4,6 +4,7 @@
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Type.h>
 #include <algorithm>
+#include <string>
 #include <unordered_set>
 #include "CheckResult.h"
 #include "InstructionStateManager.h"
@@ -132,6 +133,8 @@ void Analyzer::generateFunctionReport(const llvm::Function* F) {
     if (!reports.empty()) {
         // 输出函数名
         *out_ptr_ << "Function: " << F->getName().str() << "\n";
+        *out_ptr_ << "Total Errors : " << std::to_string(reports.size())
+                  << "\n";
         *out_ptr_ << "----------------------------------------\n";
         // 输出所有指令的报告
         for (const auto& report : reports) {

@@ -154,6 +154,17 @@ void handleStrcpy(llvm::CallInst* callInst,
     return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
 }
 
+void handlePrintLine(llvm::CallInst* callInst,
+                     ProgramState::ProgramStatePtr& ps_) {
+    // 参数为一个指针，需要检查这个指针的使用
+    auto* arg = callInst->getArgOperand(0);
+    if (arg->getType()->isPointerTy()) {
+        auto ptr_expr = ps_->envLookup(arg);
+        if (!PtrChecker::checkPointer(*ps_, ptr_expr, UseAfterFreeFlag,
+                                      callInst))
+            return;
+    }
+}
 }  // namespace
 
 FunctionModelManager::FunctionModelManager() {
@@ -168,11 +179,16 @@ void FunctionModelManager::registerModel(const std::string& funcName,
 void FunctionModelManager::initializeStandardModels() {
     // 使用初始化列表
     const std::pair<std::string, FunctionModelHandler> handlers[] = {
-        {"malloc", handleMalloc},   {"free", handleFree},
-        {"realloc", handleRealloc}, {"scanf", handleScanf},
-        {"memcpy", handleMemcpy},   {"strcpy", handleStrcpy},
-        {"strncpy", handleStrncpy}, {"calloc", handleCalloc},
-        {"memmove", handleMemcpy},  // memmove可以用memcpy处理
+        {"malloc", handleMalloc},
+        {"free", handleFree},
+        {"realloc", handleRealloc},
+        {"scanf", handleScanf},
+        {"memcpy", handleMemcpy},
+        {"strcpy", handleStrcpy},
+        {"strncpy", handleStrncpy},
+        {"calloc", handleCalloc},
+        {"memmove", handleMemcpy},
+        {"printLine", handlePrintLine}
         // 根据需要添加更多函数
     };
 

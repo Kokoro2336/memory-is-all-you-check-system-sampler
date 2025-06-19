@@ -46,7 +46,9 @@ class ProgramState {
           store_(other.store_),
           regionFactory_(other.regionFactory_),
           parent_(other.parent_),
-          DL(other.DL) {}
+          freedRegions_(other.freedRegions_),
+          DL(other.DL),
+          mallocatedRegions(other.mallocatedRegions) {}
     // env
     auto& getEnv() { return env_; }
     void envBind(llvm::Value* v, const SymExprPtr& expr) { env_.bind(v, expr); }

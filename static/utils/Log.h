@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <iostream>
 
-#define ENABLE_CONSOLE_LOG
 // 初始化日志系统 - 默认输出到文件
 inline void init_logger(const std::string& log_file = "") {
     try {
