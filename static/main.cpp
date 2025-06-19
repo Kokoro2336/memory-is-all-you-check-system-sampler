@@ -20,7 +20,7 @@ int run_analysis(
         report_output_target,  // "CONSOLE", "NO_REPORT", or filename
     const std::string&
         metadata_output_file,  // filename or empty if not requested
-    bool generate_metadata) {
+    bool generate_metadata, const std::string& start_function) {
     std::cout << "\n--- Running Analysis ---" << std::endl;
     std::cout << "IR File: " << ir_file << std::endl;
 
@@ -28,6 +28,7 @@ int run_analysis(
     CONFIG.parse(toml_config_file);
     init_logger(CONFIG.program_config.log_path);
     std::cout << "Log path: " << CONFIG.program_config.log_path << std::endl;
+    std::cout << "Start function: " << start_function << std::endl;
 
     llvm::LLVMContext context;
     llvm::SMDiagnostic err;
@@ -37,7 +38,7 @@ int run_analysis(
         return 1;
     }
     WorkList work_list(module);
-    module = work_list.run();
+    module = work_list.run(start_function);
 
     if (report_output_target != "NO_REPORT") {
         auto report_file =
@@ -85,7 +86,9 @@ int main(int argc, char* argv[]) {
         "m,metadata", "Generate metadata and output to the specified file.",
         cxxopts::value<std::string>())("ir-file",
                                        "Input LLVM IR file path (required).",
-                                       cxxopts::value<std::string>());
+                                       cxxopts::value<std::string>())(
+        "s,start", "Start function name (optional)",
+        cxxopts::value<std::string>()->default_value("main"));
 
     options.parse_positional({"ir-file"});
     options.positional_help("<input_ir_file>");
@@ -146,6 +149,14 @@ int main(int argc, char* argv[]) {
         generate_metadata = true;
     }
 
+    // 5. 启动函数名 (-s, --start, 可选)
+    std::string start_function = result["start"].as<std::string>();
+    if (start_function.empty()) {
+        std::cout
+            << "Warning: Start function name is empty, defaulting to 'main'."
+            << std::endl;
+    }
+
     // --- 打印解析的参数 (用于调试) ---
     std::cout << "--- Parsed Arguments ---" << std::endl;
     std::cout << "Input IR File: " << ir_file << std::endl;
@@ -164,5 +175,6 @@ int main(int argc, char* argv[]) {
     }
 
     return run_analysis(ir_file, toml_config_file, report_output_target,
-                        metadata_output_file, generate_metadata);
+                        metadata_output_file, generate_metadata,
+                        start_function);
 }

@@ -23,8 +23,8 @@ target_link_libraries(MyStaticLib PUBLIC
 
 # main程序
 file(GLOB_RECURSE MAIN_FILES main.cpp)
-add_executable(OSProject248 ${MAIN_FILES}) 
-target_link_libraries(OSProject248 PRIVATE MyStaticLib)
-set_target_properties(OSProject248 PROPERTIES
+add_executable(miayc ${MAIN_FILES}) 
+target_link_libraries(miayc PRIVATE MyStaticLib)
+set_target_properties(miayc PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )

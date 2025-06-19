@@ -74,7 +74,7 @@ class WorkList {
         initializeGlobals();
     };
 
-    std::unique_ptr<llvm::Module> run();
+    std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
 
    private:
     std::queue<WorkItem> workList_;

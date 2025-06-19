@@ -19,11 +19,11 @@ namespace {}  // namespace
 /**
  * @brief WorkList的主循环，暂时先从main函数开始进行bfs
  */
-std::unique_ptr<llvm::Module> WorkList::run() {
+std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
     // TODO(qiuy) : 这里应该构建CFG，然后根据拓扑图一个个处理函数并生成函数摘要
     // 暂时先处理main函数
 
-    auto* main_func = M_->getFunction("main");
+    auto* main_func = M_->getFunction(start_name);
     if (!main_func) {
         CLOG_ERROR("No main function found");
         return std::move(M_);
