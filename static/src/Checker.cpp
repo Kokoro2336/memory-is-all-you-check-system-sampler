@@ -7,7 +7,6 @@
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "config.h"
-#include "utils.h"
 
 namespace {}
 
@@ -37,7 +36,7 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
     auto region = std::static_pointer_cast<LocSymExpr>(ptr)->getRegion();
 
     if (flags & UseAfterFreeFlag) {
-        auto result = checkUseAfterFree(region);
+        auto result = checkUseAfterFree(state, region);
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -47,7 +46,7 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
     }
 
     if (flags & DoubleFreeFlag) {
-        auto result = checkFree(region);
+        auto result = checkFree(state, region);
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -85,25 +84,27 @@ CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr) {
     return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkUseAfterFree(const MemoryRegionPtr& region) {
+CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
+                                            const MemoryRegionPtr& region) {
     // 检查是否是堆内存
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
     if (!symbolic_region) {
         return CheckerResult::GenSuccess();
     }
-    if (symbolic_region->isFreed()) {
+    if (state.checkFreed(symbolic_region)) {
         return CheckerResult::GenError(Error::UseAfterFree);
     }
     return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkFree(const MemoryRegionPtr& region) {
+CheckerResult PtrChecker::checkFree(ProgramState& state,
+                                    const MemoryRegionPtr& region) {
     // 检查是否是堆内存
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
     if (!symbolic_region) {
         return CheckerResult::GenError(Error::InvalidFree);
     }
-    if (symbolic_region->isFreed()) {
+    if (state.checkFreed(symbolic_region)) {
         return CheckerResult::GenError(Error::DoubleFree);
     }
     return CheckerResult::GenSuccess();

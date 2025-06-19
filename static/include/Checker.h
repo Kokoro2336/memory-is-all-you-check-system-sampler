@@ -75,9 +75,11 @@ class PtrChecker {
 
     // static CheckerResult checkIsPtr(const SymExprPtr& ptr , const llvm::Instruction* inst);
 
-    static CheckerResult checkUseAfterFree(const MemoryRegionPtr& region);
+    static CheckerResult checkUseAfterFree(ProgramState& state,
+                                           const MemoryRegionPtr& region);
 
-    static CheckerResult checkFree(const MemoryRegionPtr& region);
+    static CheckerResult checkFree(ProgramState& state,
+                                   const MemoryRegionPtr& region);
 
     static CheckerResult checkNullPtr(const SymExprPtr& locExpr);
 

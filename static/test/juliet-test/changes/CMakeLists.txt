@@ -96,6 +96,17 @@ file(GLOB_RECURSE WINDOWS_FILES CWE*w32*.c* CWE*wchar_t*.c* CWE*w32*.h CWE*wchar
 file(GLOB_RECURSE SOURCE_FILES CWE*.c CWE*.cpp)
 list(REMOVE_ITEM SOURCE_FILES ${WINDOWS_FILES} "")
 
+option(ONLY_C_FILES "Compile only C source files" OFF)
+
+file(GLOB_RECURSE WINDOWS_FILES CWE*w32*.c* CWE*wchar_t*.c* CWE*w32*.h CWE*wchar_t*.h)
+if(ONLY_C_FILES)
+    message(STATUS "Compiling only C files.")
+    file(GLOB_RECURSE SOURCE_FILES CWE*.c)
+else()
+    file(GLOB_RECURSE SOURCE_FILES CWE*.c CWE*.cpp)
+endif()
+list(REMOVE_ITEM SOURCE_FILES ${WINDOWS_FILES} "")
+
 foreach(SOURCE_FILE ${SOURCE_FILES})
   get_filename_component(SOURCE_NAME "${SOURCE_FILE}" NAME)
   get_filename_component(SOURCE_DIRECTORY "${SOURCE_FILE}" DIRECTORY)

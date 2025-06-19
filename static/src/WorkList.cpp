@@ -25,7 +25,7 @@ std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
 
     auto* main_func = M_->getFunction(start_name);
     if (!main_func) {
-        CLOG_ERROR("No main function found");
+        CLOG_ERROR("function {} not found", start_name);
         return std::move(M_);
     }
 

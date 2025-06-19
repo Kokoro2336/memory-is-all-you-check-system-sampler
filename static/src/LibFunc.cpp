@@ -35,7 +35,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    symbolic_region->setFreed();
+    ps_->setFreed(symbolic_region);
 }
 void handleCalloc(llvm::CallInst* callInst,
                   ProgramState::ProgramStatePtr& ps_) {
@@ -68,7 +68,7 @@ void handleRealloc(llvm::CallInst* callInst,
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    symbolic_region->setFreed();
+    ps_->setFreed(symbolic_region);
 
     // Create a new symbolic region for the realloc
     auto new_region = ps_->createSymbolicRegion(callInst, size_expr);
@@ -172,6 +172,7 @@ void FunctionModelManager::initializeStandardModels() {
         {"realloc", handleRealloc}, {"scanf", handleScanf},
         {"memcpy", handleMemcpy},   {"strcpy", handleStrcpy},
         {"strncpy", handleStrncpy}, {"calloc", handleCalloc},
+        {"memmove", handleMemcpy},  // memmove可以用memcpy处理
         // 根据需要添加更多函数
     };
 

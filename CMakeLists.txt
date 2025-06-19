@@ -9,12 +9,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # 查找LLVM
-find_package(LLVM REQUIRED CONFIG)
-
-message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
+find_package(LLVM 21 REQUIRED CONFIG)
+message(STATUS "Found LLVM ${LLVM_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
 
-find_package(spdlog REQUIRED)
+find_package(spdlog 1.10 REQUIRED)
 message(STATUS "Found spdlog ${spdlog_VERSION}")
 message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
 

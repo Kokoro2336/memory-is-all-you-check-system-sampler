@@ -31,6 +31,7 @@ class ProgramState {
         std::make_shared<DefaultMemoryRegionFactory>();
     // 调用者状态
     ProgramStatePtr parent_ = nullptr;
+    MemoryRegionSet freedRegions_;
 
    public:
     const llvm::DataLayout& DL;
@@ -63,6 +64,17 @@ class ProgramState {
     void storeClear() { store_.clear(); }
     SymExprPtr storeLookup(const MemoryRegionPtr& region) {
         return store_.lookup(region->getId());
+    }
+
+    void setFreed(const MemoryRegionPtr& region) {
+        freedRegions_.insert(region);
+    }
+    bool checkFreed(const MemoryRegionPtr& region) {
+        return freedRegions_.find(region) != freedRegions_.end();
+    }
+    void clearFreedRegions() { freedRegions_.clear(); }
+    void eraseFreedRegion(const MemoryRegionPtr& region) {
+        freedRegions_.erase(region);
     }
 
     // Symexpr

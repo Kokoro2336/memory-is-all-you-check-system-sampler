@@ -36,7 +36,7 @@ def clean(path, cwe, output_dir_name):
         shutil.rmtree(cwe_output_dir)
 
 
-def generate(path, output_dir, keep_going, ir_only):
+def generate(path, output_dir, keep_going, ir_only,only_c_files):
     source_cmake_file = os.path.join(root_dir, "CMakeLists.txt")
     link_cmake_file = os.path.join(path, "CMakeLists.txt")
     if os.path.lexists(link_cmake_file):
@@ -56,6 +56,8 @@ def generate(path, output_dir, keep_going, ir_only):
     ]
     if ir_only:
         cmake_command.append("-DGENERATE_IR_ONLY=ON")
+    if only_c_files:
+        cmake_command.append("-DONLY_C_FILES=ON")
 
     retcode = subprocess.Popen(cmake_command, cwd=build_dir).wait()
     if retcode != 0 and not keep_going:
@@ -163,6 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("--run-cppcheck", action="store_true", help="Run Cppcheck on source files (independent of build).")
     parser.add_argument("--memory-only", action="store_true", help="Focus static analysis on memory-related errors.")
     parser.add_argument("--csa-all-checkers", action="store_true", help="Enable all available CSA checkers (including experimental).")
+    parser.add_argument("--only-c-files", action="store_true", help="Compile only C source files, ignoring .cpp files.")
     args = parser.parse_args()
 
     output_dir = os.path.abspath(os.path.join(root_dir, args.output_dir))
@@ -192,7 +195,7 @@ if __name__ == "__main__":
 
         if args.generate:
             juliet_print(f"generating {path}")
-            generate(path, args.output_dir, args.keep_going, args.ir_only)
+            generate(path, args.output_dir, args.keep_going, args.ir_only,args.only_c_files)
 
         if args.run_csa:
             if args.ir_only:

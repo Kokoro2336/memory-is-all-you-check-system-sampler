@@ -3,67 +3,70 @@
 #include <string.h>
 
 void test0() {
-    int* ptr = (int*)malloc(sizeof(int) * 2);
-    if (ptr) {
-        free(ptr);
+    int i;
+    int data = 2;
+    int* buffer = (int*)malloc(10 * sizeof(int));
+    if (buffer == NULL) {
+        exit(-1);
+    }
+    /* initialize buffer */
+    for (i = 0; i < 10; i++) {
+        buffer[i] = 0;
+    }
+    /* FIX: Properly validate the array index and prevent a buffer overflow */
+    if (data >= 0 && data < (10)) {
+        buffer[data] = 1;
+        /* Print the array values */
+        for (i = 0; i < 10; i++) {
+            printf("1");
+        }
     } else {
-        printf("Memory allocation failed\n");
+        printf("ERROR: Array index is out-of-bounds\n");
     }
-    // error
-    free(ptr);
+    free(buffer);
 }
 
-void test1() {
-    int* ptr = (int*)malloc(sizeof(int) * 2);
-    if (!ptr) {
-        free(ptr);
+// 产生八条符号执行路径
+void make_path() {
+    int n;
+    scanf("%d", &n);
+    if (n > 0) {
+        printf("Path exists\n");
     }
-    free(ptr);
-}
-
-void test1_5(int* ptr) {
-    if (!ptr) {
-        // error
-        free(ptr);
+    if (n > 1) {
+        printf("Path exists\n");
     }
-}
-
-void test1_6(int* ptr) {
-    if (ptr) {
-        free(ptr);
+    if (n > 2) {
+        printf("Path exists\n");
     }
 }
 
-void test2() {
-    int a = scanf("%d", NULL);
-    switch (a) {
-        case 0:
-            printf("scanf failed\n");
-            break;
-        case 1:
-            printf("scanf succeeded\n");
-            break;
-        case 2:
-            printf("scanf read two values\n");
-        default:
-            printf("Unexpected scanf return value: %d\n", a);
+void test0_5() {
+    int i;
+    int data = 2;
+    int* buffer = (int*)malloc(10 * sizeof(int));
+    if (buffer == NULL) {
+        exit(-1);
     }
-
-    int b;
+    make_path();
+    /* initialize buffer */
+    for (i = 0; i < 10; i++) {
+        buffer[i] = 0;
+    }
+    /* FIX: Properly validate the array index and prevent a buffer overflow */
+    if (data >= 0 && data < (10)) {
+        buffer[data] = 1;
+        /* Print the array values */
+        for (i = 0; i < 10; i++) {
+            printf("1");
+        }
+    } else {
+        printf("ERROR: Array index is out-of-bounds\n");
+    }
+    free(buffer);
 }
 
 int main() {
-    // test0();
-    // test1();
-    int* a = (int*)malloc(sizeof(int) * 2);
-    test1_5(a);
-    a = NULL;
-    test1_5(a);
-    int* b = (int*)malloc(sizeof(int) * 2);
-    b = 0;
-    test1_6(b);
-    // error
-    free(b);
-    test2();
-    return 0;
+    test0_5();
+    test0();
 }

@@ -5,9 +5,6 @@
 class MemoryRegionFactory {
    public:
     virtual SymbolicRegionPtr createSymbolicRegion(
-        const llvm::Instruction* inst, SymExprPtr size, bool isFreed) = 0;
-
-    virtual SymbolicRegionPtr createSymbolicRegion(
         const llvm::Instruction* inst, SymExprPtr size) = 0;
 
     virtual VarRegionPtr createVarRegion(const llvm::Value* v,
@@ -25,11 +22,6 @@ using MemoryRegionFactoryPtr = std::shared_ptr<MemoryRegionFactory>;
 
 class DefaultMemoryRegionFactory : public MemoryRegionFactory {
    public:
-    SymbolicRegionPtr createSymbolicRegion(const llvm::Instruction* inst,
-                                           SymExprPtr size,
-                                           bool isFreed) override {
-        return std::make_shared<SymbolicRegion>(inst, size, isFreed);
-    }
     SymbolicRegionPtr createSymbolicRegion(const llvm::Instruction* inst,
                                            SymExprPtr size) override {
         return std::make_shared<SymbolicRegion>(inst, size);

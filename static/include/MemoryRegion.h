@@ -70,14 +70,8 @@ class SymbolicRegion : public MemoryRegion {
 
     Kind getKind() const override { return KindT; }
 
-    SymbolicRegion(const llvm::Instruction* inst, const SymExprPtr& size,
-                   bool isFreed = false)
-        : MemoryRegion(size), allocInst(inst), isFreed_(isFreed) {}
-    void setFreed() { isFreed_ = true; }
-    bool isFreed() const { return isFreed_; }
-
-   private:
-    bool isFreed_ = false;
+    SymbolicRegion(const llvm::Instruction* inst, const SymExprPtr& size)
+        : MemoryRegion(size), allocInst(inst) {}
 };
 using SymbolicRegionPtr = std::shared_ptr<SymbolicRegion>;
 
