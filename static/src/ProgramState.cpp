@@ -14,22 +14,19 @@ SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     if (auto* ci = llvm::dyn_cast<llvm::ConstantInt>(V)) {
         ptr = createConst(ci->getValue().getZExtValue());
     }
+    if (llvm::dyn_cast<llvm::ConstantPointerNull>(V)) {
+        ptr = createConst(0);
+    }
     return ptr;
 }
 
 SymExprPtr ProgramState::value2SymExprOrNew(llvm::Value* V) {
     // 首先尝试从环境中查找
-    if (auto expr = env_.lookup(V)) {
-        return expr;
+    auto ptr = value2SymExpr(V);
+    if (ptr) {
+        return ptr;
     }
-    SymExprPtr ptr = nullptr;
-    // Constant
-    if (auto* ci = llvm::dyn_cast<llvm::ConstantInt>(V)) {
-        ptr = createConst(ci->getValue().getZExtValue());
-    } else {
-        ptr = createVar(V->getName().str());
-    }
-    return ptr;
+    return createVar(V->getName().str());
 }
 
 void ProgramState::initializeGlobals(llvm::Module* M) {

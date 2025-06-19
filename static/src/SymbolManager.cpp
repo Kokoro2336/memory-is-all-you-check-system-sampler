@@ -2,6 +2,7 @@
 #include <memory>
 
 #include "Log.h"
+#include "MemoryRegion.h"
 #include "SymExpr.h"
 
 namespace {
@@ -32,7 +33,10 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
     if (it == exprCache_.end()) {
         z3::expr z3_expr(ctx_);
         switch (expr->getKind()) {
-            case SymExpr::Kind::Loc:
+            case SymExpr::Kind::Loc: {
+                z3_expr = getZ3(std::dynamic_pointer_cast<LocSymExpr>(expr));
+                break;
+            }
             case SymExpr::Kind::Range:
             case SymExpr::Kind::Var: {
                 z3_expr = getZ3(std::dynamic_pointer_cast<VarSymExpr>(expr));
@@ -103,4 +107,11 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
             LOG_ERROR("Unsupported CompareSymExpr kind");
             return z3::expr(ctx_);
     }
+}
+
+z3::expr SymbolCache::getZ3(const LocSymExprPtr& expr) {
+    if (expr->isNull()) {
+        return getStaticNum(0);  // 如果是null，返回0
+    }
+    return getStaticNum(expr->getRegion()->id);
 }

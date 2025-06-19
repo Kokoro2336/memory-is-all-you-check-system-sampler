@@ -158,6 +158,8 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
         return;
     // 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
     if (llvm::isa<llvm::ConstantPointerNull>(value)) {
+        LOG_WARN("[handleStore] Store null pointer to {}",
+                 getInstructionWithDebugInfo(storeInst));
         value_expr = ProgramState::createLoc(nullptr);
     } else {
         // 否则正常绑定
@@ -228,27 +230,8 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     auto lhs_expr = ps_.value2SymExprOrNew(lhs);
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
-    // 空指针比较的特殊处理
-    if (lhs_expr->is<LocSymExpr>() &&
-        llvm::isa<llvm::ConstantPointerNull>(rhs)) {
-        auto loc_expr = std::static_pointer_cast<LocSymExpr>(lhs_expr);
-        bool ret = (op == CompareSymExpr::Op::Eq ? loc_expr->isNull()
-                                                 : !loc_expr->isNull());
-        ps_.envBind(icmpInst,
-                    ProgramState::createConst(static_cast<ConstType>(ret)));
-        return;
-    }
-    if (rhs_expr->is<LocSymExpr>() &&
-        llvm::isa<llvm::ConstantPointerNull>(lhs)) {
-        auto loc_expr = std::static_pointer_cast<LocSymExpr>(rhs_expr);
-        bool ret = (op == CompareSymExpr::Op::Eq ? loc_expr->isNull()
-                                                 : !loc_expr->isNull());
-        ps_.envBind(icmpInst,
-                    ProgramState::createConst(static_cast<ConstType>(ret)));
-        return;
-    }
-
     auto result_expr = ProgramState::createCompare(lhs_expr, rhs_expr, op);
+    LOG_INFO("[handleICmpInst] ICmp result: {}", result_expr->toString());
     ps_.envBind(icmpInst, result_expr);
 }
 

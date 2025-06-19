@@ -1,6 +1,8 @@
 #include "SymExpr.h"
 #include <llvm/IR/Constants.h>
 #include <llvm/Support/Casting.h>
+#include <string>
+#include "MemoryRegion.h"
 #include "SymbolManager.h"
 
 namespace {
@@ -14,14 +16,10 @@ SymExpr::~SymExpr() {
     SYMCACHE().removeExpr(id);
 }
 
-bool LocSymExpr::compareNull(llvm::Value* value) const {
-    if (llvm::isa<llvm::ConstantPointerNull>(value)) {
-        return isNull();
+std::string LocSymExpr::toString() const {
+    if (!region_) {
+        return "LocSymExpr: NullPtr";
     }
-    if (llvm::isa<llvm::ConstantInt>(value)) {
-        // 如果是常量整数，检查是否为0
-        auto* const_int = llvm::cast<llvm::ConstantInt>(value);
-        return const_int->isZero() && isNull();
-    }
-    return false;
+    return "([Loc] region: " + std::to_string(region_->id) +
+           ", size: " + (region_->size)->toString() + ")";
 }

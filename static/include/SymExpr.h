@@ -1,6 +1,5 @@
 #pragma once
 
-#include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -240,7 +239,7 @@ class LocSymExpr : public VarSymExpr {
     static constexpr Kind KindT = Kind::Loc;
 
     Kind getKind() const override { return KindT; }
-    std::string toString() const override { return "[Loc]"; }
+    std::string toString() const override;
 
     ~LocSymExpr() override = default;
     LocSymExpr(std::string name, const MemoryRegionPtr& region)
@@ -253,8 +252,6 @@ class LocSymExpr : public VarSymExpr {
     }
     MemoryRegionPtr getRegion() const { return region_; }
     bool isNull() const { return region_ == nullptr; }
-
-    bool compareNull(llvm::Value* value) const;
 
    private:
     MemoryRegionPtr region_ = nullptr;
