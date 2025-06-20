@@ -82,6 +82,8 @@ class Analyzer {
         }
     }
 
+    static void setCaredErrors(const std::vector<std::string>& error_names);
+
    private:
     std::string output_filepath_;  // 存储输出文件路径
     std::ofstream owned_fout_;     // 如果使用文件输出，则由此对象管理文件流

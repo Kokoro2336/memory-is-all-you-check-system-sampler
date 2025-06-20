@@ -4,6 +4,7 @@
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Type.h>
 #include <algorithm>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include "CheckResult.h"
@@ -15,6 +16,10 @@ namespace {
 std::unordered_set<Error> cares_errors = {
     Error::DoubleFree, Error::HeapOverflow, Error::UseAfterFree,
     Error::InvalidFree};
+std::map<std::string, Error> error_map = {{"DoubleFree", Error::DoubleFree},
+                                          {"HeapOverflow", Error::HeapOverflow},
+                                          {"UseAfterFree", Error::UseAfterFree},
+                                          {"InvalidFree", Error::InvalidFree}};
 // 元数据类型
 struct Metadata {
     MetadataType type = MetadataType::Safe;  // 元数据类型
@@ -84,12 +89,46 @@ Metadata generateMetadata(const InstructionState& state,
 }
 }  // namespace
 
+void Analyzer::setCaredErrors(const std::vector<std::string>& error_names) {
+
+    if (!error_names.empty()) {
+        cares_errors.clear();
+        for (const auto& name : error_names) {
+            auto it = error_map.find(name);
+            if (it != error_map.end()) {
+                cares_errors.insert(it->second);
+            } else {
+                llvm::errs()
+                    << "Warning: Unknown error type specified: " << name
+                    << "\n";
+            }
+        }
+    }
+    // 如果 error_names 为空，则使用默认列表
+}
+
 std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
     // Check if the instruction is a memory instruction
     auto state_opt = StateManager.getInstructionState(I);
+
     if (state_opt.has_value()) {
         auto* state = state_opt.value();
-        if (state->errorCounts.empty() && state->warningCounts.empty()) {
+        // 选取出在意的错误和警告
+
+        decltype(state->errorCounts) cared_errors;
+        for (const auto& [error, count] : state->errorCounts) {
+            if (cares_errors.count(error)) {
+                cared_errors[error] = count;
+            }
+        }
+        decltype(state->warningCounts) cared_warnings;
+        for (const auto& [warning, count] : state->warningCounts) {
+            if (cares_errors.count(warning)) {
+                cared_warnings[warning] = count;
+            }
+        }
+
+        if (cared_errors.empty() && cared_warnings.empty()) {
             // 如果这个指令是安全的，就不输出
             return "";
         }
@@ -98,16 +137,16 @@ std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
         oss << "Instruction: " << getInstructionWithDebugInfo(I) << "\n";
         oss << "{" << "\n";
         oss << "\tExecution Count: " << state->executionCount << "\n";
-        if (!state->errorCounts.empty()) {
+        if (!cared_errors.empty()) {
             oss << "\tErrors:\n";
-            for (const auto& [error, count] : state->errorCounts) {
+            for (const auto& [error, count] : cared_errors) {
                 oss << "\t\t" << Error2String(error) << ": " << count
                     << " times\n";
             }
         }
-        if (!state->warningCounts.empty()) {
+        if (!cared_warnings.empty()) {
             oss << "\tWarnings:\n";
-            for (const auto& [warning, count] : state->warningCounts) {
+            for (const auto& [warning, count] : cared_warnings) {
                 oss << "\t\t" << Error2String(warning) << ": " << count
                     << " times\n";
             }
@@ -115,7 +154,6 @@ std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
         oss << "}\n";
         return oss.str();
     }
-    // 如果没有状态信息，说明这个指令不是内存相关的指令
     return "";
 }
 

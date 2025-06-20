@@ -7,6 +7,7 @@
 
 #include "Analyzer.h"
 #include "Log.h"
+#include "SymExpr.h"
 #include "WorkList.h"
 #include "config.h"
 #include "cxxopts.hpp"  // 确保 cxxopts.hpp 在您的包含路径中
@@ -20,7 +21,8 @@ int run_analysis(
         report_output_target,  // "CONSOLE", "NO_REPORT", or filename
     const std::string&
         metadata_output_file,  // filename or empty if not requested
-    bool generate_metadata, const std::string& start_function) {
+    bool generate_metadata, const std::string& start_function,
+    const std::vector<std::string>& specified_errors) {
     std::cout << "\n--- Running Analysis ---" << std::endl;
     std::cout << "IR File: " << ir_file << std::endl;
 
@@ -39,6 +41,15 @@ int run_analysis(
     }
     WorkList work_list(module);
     module = work_list.run(start_function);
+
+    if (!specified_errors.empty()) {
+        Analyzer::setCaredErrors(specified_errors);
+        std::cout << "Caring about errors: ";
+        for (const auto& error : specified_errors) {
+            std::cout << error << " ";
+        }
+        std::cout << "\n";
+    }
 
     if (report_output_target != "NO_REPORT") {
         auto report_file =
@@ -88,7 +99,11 @@ int main(int argc, char* argv[]) {
                                        "Input LLVM IR file path (required).",
                                        cxxopts::value<std::string>())(
         "s,start", "Start function name (optional)",
-        cxxopts::value<std::string>()->default_value("main"));
+        cxxopts::value<std::string>()->default_value("main"))(
+        "e,errors",
+        "Specify which errors to care about.(Options : DoubleFree, "
+        "HeapOverflow, UseAfterFree, InvalidFree) ",
+        cxxopts::value<std::vector<std::string>>());
 
     options.parse_positional({"ir-file"});
     options.positional_help("<input_ir_file>");
@@ -110,7 +125,7 @@ int main(int argc, char* argv[]) {
     // --- 验证和提取参数 ---
 
     // 1. IR 文件 (位置参数, 必需)
-    if (result.count("ir-file") == 0U) {
+    if (!static_cast<bool>(result.count("ir-file"))) {
         std::cerr << "Error: Input IR file is required." << std::endl;
         std::cout << options.help() << std::endl;
         return 1;
@@ -119,13 +134,13 @@ int main(int argc, char* argv[]) {
 
     // 2. TOML 配置文件 (-t, --toml, 可选)
     std::string toml_config_file;  // 默认为空字符串
-    if (result.count("toml") != 0U) {
+    if (static_cast<bool>(result.count("toml"))) {
         toml_config_file = result["toml"].as<std::string>();
     }
 
     // 3. 报告输出 (-r, --report, 可选)
     std::string report_output_target = "NO_REPORT";  // 如果未指定 -r
-    if (result.count("report") != 0U) {
+    if (static_cast<bool>(result.count("report"))) {
         std::string report_val = result["report"].as<std::string>();
         if (report_val == console_sentinel) {
             report_output_target = "CONSOLE";
@@ -137,7 +152,7 @@ int main(int argc, char* argv[]) {
     // 4. 元数据输出 (-m, --metadata, 可选)
     std::string metadata_output_file;
     bool generate_metadata = false;
-    if (result.count("metadata") != 0U) {
+    if (static_cast<bool>(result.count("metadata"))) {
         metadata_output_file = result["metadata"].as<std::string>();
         if (metadata_output_file.empty()) {
             std::cerr << "Error: Metadata output file (-m, --metadata) "
@@ -156,25 +171,18 @@ int main(int argc, char* argv[]) {
             << "Warning: Start function name is empty, defaulting to 'main'."
             << std::endl;
     }
-
-    // --- 打印解析的参数 (用于调试) ---
-    std::cout << "--- Parsed Arguments ---" << std::endl;
-    std::cout << "Input IR File: " << ir_file << std::endl;
-    if (!toml_config_file.empty()) {
-        std::cout << "TOML Config File: " << toml_config_file << std::endl;
-    } else {
-        std::cout << "TOML Config File: Not provided (using defaults)"
-                  << std::endl;
+    // 6. 关注的错误 (-e, --error, 可选)
+    std::vector<std::string> specified_errors;
+    if (static_cast<bool>(result.count("errors"))) {
+        specified_errors = result["errors"].as<std::vector<std::string>>();
     }
-    std::cout << "Report Target: " << report_output_target << std::endl;
-    if (generate_metadata) {
-        std::cout << "Metadata Output File: " << metadata_output_file
-                  << std::endl;
-    } else {
-        std::cout << "Metadata: Not requested" << std::endl;
+
+    if (specified_errors.empty()) {
+        std::cout << "No specific errors specified to care about. "
+                  << "Defaulting to all errors." << std::endl;
     }
 
     return run_analysis(ir_file, toml_config_file, report_output_target,
-                        metadata_output_file, generate_metadata,
-                        start_function);
+                        metadata_output_file, generate_metadata, start_function,
+                        specified_errors);
 }

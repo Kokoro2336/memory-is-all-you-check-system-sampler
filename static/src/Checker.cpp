@@ -87,13 +87,28 @@ CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr) {
 CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
                                             const MemoryRegionPtr& region) {
     // 检查是否是堆内存
-    auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
-    if (!symbolic_region) {
-        return CheckerResult::GenSuccess();
+    // auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
+    // if (!symbolic_region) {
+    //     return CheckerResult::GenSuccess();
+    // }
+    auto base_region = region;
+    while (base_region) {
+        if (state.checkFreed(base_region)) {
+            return CheckerResult::GenError(Error::UseAfterFree);
+        }
+        // 如果是ElementRegion,继续检查父区域
+        if (base_region->getKind() == MemoryRegion::Kind::Element) {
+            auto element_region =
+                std::static_pointer_cast<ElementRegion>(base_region);
+            base_region = element_region->base;
+        } else {
+            // 如果不是ElementRegion,则直接返回
+            break;
+        }
     }
-    if (state.checkFreed(symbolic_region)) {
-        return CheckerResult::GenError(Error::UseAfterFree);
-    }
+    // if (state.checkFreed(symbolic_region)) {
+    //     return CheckerResult::GenError(Error::UseAfterFree);
+    // }
     return CheckerResult::GenSuccess();
 }
 

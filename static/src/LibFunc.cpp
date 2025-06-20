@@ -157,6 +157,11 @@ void handleStrcpy(llvm::CallInst* callInst,
 void handlePrintLine(llvm::CallInst* callInst,
                      ProgramState::ProgramStatePtr& ps_) {
     // 参数为一个指针，需要检查这个指针的使用
+    if (callInst->arg_size() != 1) {
+        LOG_ERROR("print function should have exactly one argument: {}",
+                  getInstructionWithDebugInfo(callInst));
+        return;
+    }
     auto* arg = callInst->getArgOperand(0);
     if (arg->getType()->isPointerTy()) {
         auto ptr_expr = ps_->envLookup(arg);
@@ -188,7 +193,7 @@ void FunctionModelManager::initializeStandardModels() {
         {"strncpy", handleStrncpy},
         {"calloc", handleCalloc},
         {"memmove", handleMemcpy},
-        {"printLine", handlePrintLine}
+        {"print", handlePrintLine}
         // 根据需要添加更多函数
     };
 
