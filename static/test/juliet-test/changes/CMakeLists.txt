@@ -35,6 +35,7 @@ function(add_juliet_test target_name)
 
     if(GENERATE_IR_ONLY)
         # --- IR-Only 模式的逻辑 ---
+        list(APPEND ARGS_SOURCES "${SUPPORT_DIR}/io.c")
         set(ir_output_dir "${CMAKE_BINARY_DIR}/${CWE_NAME}/ir")
         set(final_ll_file "${ir_output_dir}/${target_name}.ll")
         set(linked_bc_file "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_temp.bc")

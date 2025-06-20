@@ -16,7 +16,7 @@ def juliet_print(string):
     print("========== " + string + " ==========")
 
 
-def clean(path, cwe, output_dir_name):
+def clean(path, cwe, output_dir_name,all):
     # 1. 清理测试用例目录下的 build 目录
     build_dir = os.path.join(path, "build")
     if os.path.exists(build_dir):
@@ -30,10 +30,11 @@ def clean(path, cwe, output_dir_name):
         os.remove(link_cmake_file)
 
     # 3. (新增) 清理 bin 目录中对应的输出文件
-    cwe_output_dir = os.path.join(root_dir, output_dir_name, cwe)
-    if os.path.exists(cwe_output_dir):
-        juliet_print(f"Cleaning output artifacts in {cwe_output_dir}")
-        shutil.rmtree(cwe_output_dir)
+    if all:
+        cwe_output_dir = os.path.join(root_dir, output_dir_name, cwe)
+        if os.path.exists(cwe_output_dir):
+            juliet_print(f"Cleaning output artifacts in {cwe_output_dir}")
+            shutil.rmtree(cwe_output_dir)
 
 
 def generate(path, output_dir, keep_going, ir_only,only_c_files):
@@ -94,7 +95,7 @@ def run_csa(path, cwe_name, jobs, memory_only, all_checkers):
     
     if all_checkers:
         juliet_print("CSA: Enabling ALL available checkers (including alpha)")
-        csa_command.extend(["--enable-checker", "alpha"])
+        csa_command.extend(["-enable-checker", "alpha"])
     elif memory_only:
         juliet_print("CSA: Focusing on specific memory safety checkers")
         csa_command.extend([
@@ -152,7 +153,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build, run, and analyze Juliet test cases.")
     parser.add_argument("CWEs", metavar="CWE", type=int, nargs="*", help="Specific CWE numbers to target.")
     parser.add_argument("-a", "--all", action="store_true", help="Target all available CWEs.")
-    parser.add_argument("-c", "--clean", action="store_true", help="Clean all build files and output artifacts.")
+    parser.add_argument("-c", "--clean", action="store_true", help="Clean all build files")
+    parser.add_argument("-C","--clean_all", action="store_true", help="Clean all build files and output artifacts.")
     parser.add_argument("-g", "--generate", action="store_true", help="Generate Makefiles using CMake.")
     parser.add_argument("-m", "--make", action="store_true", help="Build executables or generate IR. This is ignored if --run-csa is used.")
     parser.add_argument("-r", "--run", action="store_true", help="Run the compiled test cases.")
@@ -190,8 +192,11 @@ if __name__ == "__main__":
         path = os.path.join(testcases_dir, testcase)
         
         if args.clean:
-            # 修改后的调用，传递了更多信息
-            clean(path, f"{testcase.split('_')[0]}", args.output_dir)
+            # 只清除构建目录和符号链接，不清除输出目录
+            clean(path, f"{testcase.split('_')[0]}", args.output_dir,False)
+        if args.clean_all:
+            # 清除构建目录、符号链接和输出目录
+            clean(path, f"{testcase.split('_')[0]}", args.output_dir,True)
 
         if args.generate:
             juliet_print(f"generating {path}")
