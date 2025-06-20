@@ -133,7 +133,8 @@ class ProgramState {
     }
     ElementRegionPtr createElementRegion(const MemoryRegionPtr& base,
                                          const SymExprPtr& offset,
-                                         const SymExprPtr& size) {
+                                         const SymExprPtr& size,
+                                         ElementRegion::ElementKind kind) {
 
         LOG_DEBUG("createElementRegion : offset : {} , size : {} ",
                   offset->toString(), size->toString());
@@ -142,7 +143,7 @@ class ProgramState {
             LOG_DEBUG("findSubRegion!");
             return std::dynamic_pointer_cast<ElementRegion>(ptr);
         }
-        return regionFactory_->createElementRegion(base, offset, size);
+        return regionFactory_->createElementRegion(base, offset, size, kind);
     }
 
     // 初始化模块中的所有全局变量

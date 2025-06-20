@@ -9,9 +9,9 @@ class MemoryRegionFactory {
 
     virtual VarRegionPtr createVarRegion(const llvm::Value* v,
                                          SymExprPtr size) = 0;
-    virtual ElementRegionPtr createElementRegion(MemoryRegionPtr base,
-                                                 SymExprPtr offset,
-                                                 SymExprPtr size) = 0;
+    virtual ElementRegionPtr createElementRegion(
+        MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size,
+        ElementRegion::ElementKind kind) = 0;
     virtual GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
                                                SymExprPtr size) = 0;
 };
@@ -30,11 +30,11 @@ class DefaultMemoryRegionFactory : public MemoryRegionFactory {
                                  SymExprPtr size) override {
         return std::make_shared<VarRegion>(v, size);
     }
-    ElementRegionPtr createElementRegion(MemoryRegionPtr base,
-                                         SymExprPtr offset,
-                                         SymExprPtr size) override {
+    ElementRegionPtr createElementRegion(
+        MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size,
+        ElementRegion::ElementKind kind) override {
 
-        auto ptr = std::make_shared<ElementRegion>(base, offset, size);
+        auto ptr = std::make_shared<ElementRegion>(base, offset, size, kind);
         base->addSubRegion(ptr);
         return ptr;
     }

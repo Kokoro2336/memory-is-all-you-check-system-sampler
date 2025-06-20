@@ -15,13 +15,21 @@ class MemoryRegion {
     IdType getId() const { return id; }
 
     enum class Kind { Symbolic, Var, Element, Global };
+    enum class ElementKind {
+        BaseElement,    // 基本元素
+        ArrayElement,   // 数组的元素
+        StructElement,  // 结构体的元素
+    };
+    ElementKind elementKind;
+    ElementKind getElementKind() const { return elementKind; }
 
     SymExprPtr size = nullptr;
 
     virtual ~MemoryRegion() = default;
     virtual Kind getKind() const = 0;
 
-    explicit MemoryRegion(const SymExprPtr& size);
+    explicit MemoryRegion(const SymExprPtr& size,
+                          ElementKind kind = ElementKind::BaseElement);
 
     std::string getKindString() const {
         switch (getKind()) {
@@ -104,8 +112,9 @@ class ElementRegion : public MemoryRegion {
     MemoryRegionPtr base;
     SymExprPtr offset;
     ElementRegion(const MemoryRegionPtr& base, const SymExprPtr& offset,
-                  const SymExprPtr& size)
-        : MemoryRegion(size), base(base), offset(offset) {}
+                  const SymExprPtr& size, ElementKind kind)
+        : MemoryRegion(size, kind), base(base), offset(offset) {}
+
     Kind getKind() const override { return KindT; }
     SymExprPtr getOffset() const { return offset; }
 };
