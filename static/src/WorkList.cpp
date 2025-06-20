@@ -14,7 +14,24 @@
 #include "config.h"
 #include "utils.h"
 
-namespace {}  // namespace
+namespace {
+void handlePHINodes(ProgramState::ProgramStatePtr& state,
+                    llvm::BasicBlock* pred, llvm::BasicBlock* succ) {
+    // 处理PHI节点
+    for (auto& i : *succ) {
+        auto* phi = llvm::dyn_cast<llvm::PHINode>(&i);
+        if (!phi)
+            // PHI一般在基本块的开头
+            break;
+        llvm::Value* incoming_value = phi->getIncomingValueForBlock(pred);
+        auto incoming_value_sym = state->value2SymExpr(incoming_value);
+        LOG_INFO("Handle PHI Node : {} in block {} get value {}",
+                 getInstructionWithDebugInfo(phi), succ->getName().str(),
+                 incoming_value_sym->toString());
+        state->envBind(phi, incoming_value_sym);
+    }
+}
+}  // namespace
 
 /**
  * @brief WorkList的主循环，暂时先从main函数开始进行bfs
@@ -95,12 +112,14 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
             true_state->addPathConstraint(true_sym);
             false_state->addPathConstraint(false_sym);
             if (true_state->isFeasible()) {
+                handlePHINodes(true_state, item.getBB(), true_block);
                 workList_.emplace(
                     true_state, item.callStack, true_block, item.getCurrFunc(),
                     getVisitCountWhenLeavingBasicBlock(item, true_block));
             }
             if (false_state->isFeasible()) {
                 // 如果分支离开循环，重置计数器
+                handlePHINodes(false_state, item.getBB(), false_block);
                 workList_.emplace(
                     false_state, item.callStack, false_block,
                     item.getCurrFunc(),
@@ -110,6 +129,7 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
     } else {
         // 无条件分支
         auto* target_block = br->getSuccessor(0);
+        handlePHINodes(item.state, item.getBB(), target_block);
         // 检查无条件分支是否离开循环
         workList_.emplace(
             item.state, item.callStack, target_block, item.getCurrFunc(),
@@ -230,6 +250,7 @@ void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
 
         if (case_state->isFeasible()) {
             auto* case_bb = case_handle.getCaseSuccessor();
+            handlePHINodes(case_state, item.getBB(), case_bb);
             workList_.emplace(
                 case_state, item.callStack, case_bb, item.getCurrFunc(),
                 getVisitCountWhenLeavingBasicBlock(item, case_bb));
@@ -238,7 +259,6 @@ void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
                 return;
             }
         }
-
         // 2. 为 default 分支添加不等约束 (cond != case_val)
         auto default_path_cond = ProgramState::createCompare(
             cond_expr, case_val_expr, CompareSymExpr::Op::Ne);
@@ -248,6 +268,7 @@ void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
     // 3. 处理 default 分支
     if (default_state->isFeasible()) {
         auto* default_bb = sw->getDefaultDest();
+        handlePHINodes(default_state, item.getBB(), default_bb);
         workList_.emplace(default_state, item.callStack, default_bb,
                           item.getCurrFunc(),
                           getVisitCountWhenLeavingBasicBlock(item, default_bb));

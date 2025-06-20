@@ -4,6 +4,7 @@
 #include <vector>
 #include "Def.h"
 #include "SymExpr.h"
+#include "llvm/IR/Function.h"
 #include "llvm/IR/Instruction.h"
 
 class ElementRegion;
@@ -14,7 +15,7 @@ class MemoryRegion {
     IdType id;
     IdType getId() const { return id; }
 
-    enum class Kind { Symbolic, Var, Element, Global };
+    enum class Kind { Symbolic, Var, Element, Global, Function };
     enum class ElementKind {
         BaseElement,    // 基本元素
         ArrayElement,   // 数组的元素
@@ -41,6 +42,8 @@ class MemoryRegion {
                 return "Element";
             case Kind::Global:
                 return "Global";
+            case Kind::Function:
+                return "Function";
         }
         return "Unknown";
     }
@@ -119,3 +122,19 @@ class ElementRegion : public MemoryRegion {
     SymExprPtr getOffset() const { return offset; }
 };
 using ElementRegionPtr = std::shared_ptr<ElementRegion>;
+
+class FunctionRegion : public MemoryRegion {
+   public:
+    static constexpr Kind KindT = Kind::Function;
+    explicit FunctionRegion(const llvm::Function* f, const SymExprPtr& size)
+        : MemoryRegion(size, ElementKind::BaseElement), func_(f) {}
+    Kind getKind() const override { return KindT; }
+    std::string toString() const {
+        return "FunctionRegion: " + func_->getName().str();
+    }
+    const llvm::Function* getFunction() const { return func_; }
+
+   private:
+    const llvm::Function* func_;
+};
+using FunctionRegionPtr = std::shared_ptr<FunctionRegion>;

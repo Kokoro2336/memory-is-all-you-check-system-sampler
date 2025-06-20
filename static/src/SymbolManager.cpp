@@ -34,21 +34,23 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
         z3::expr z3_expr(ctx_);
         switch (expr->getKind()) {
             case SymExpr::Kind::Loc: {
-                z3_expr = getZ3(std::dynamic_pointer_cast<LocSymExpr>(expr));
+                z3_expr = getZ3(std::static_pointer_cast<LocSymExpr>(expr));
                 break;
             }
-            case SymExpr::Kind::Range:
+            case SymExpr::Kind::Range: {
+                z3_expr = getZ3(std::static_pointer_cast<RangeSymExpr>(expr));
+                break;
+            }
             case SymExpr::Kind::Var: {
-                z3_expr = getZ3(std::dynamic_pointer_cast<VarSymExpr>(expr));
+                z3_expr = getZ3(std::static_pointer_cast<VarSymExpr>(expr));
                 break;
             }
             case SymExpr::Kind::Binary: {
-                z3_expr = getZ3(std::dynamic_pointer_cast<BinarySymExpr>(expr));
+                z3_expr = getZ3(std::static_pointer_cast<BinarySymExpr>(expr));
                 break;
             }
             case SymExpr::Kind::Compare: {
-                z3_expr =
-                    getZ3(std::dynamic_pointer_cast<CompareSymExpr>(expr));
+                z3_expr = getZ3(std::static_pointer_cast<CompareSymExpr>(expr));
                 break;
             }
             default:
@@ -63,6 +65,12 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
 }
 
 z3::expr SymbolCache::getZ3(const VarSymExprPtr&) {
+    std::string name = "var" + std::to_string(unique_var_id++);
+    z3::expr var = ctx_.int_const(name.c_str());
+    return var;
+}
+
+z3::expr SymbolCache::getZ3(const RangeSymExprPtr&) {
     std::string name = "var" + std::to_string(unique_var_id++);
     z3::expr var = ctx_.int_const(name.c_str());
     return var;
