@@ -5,7 +5,7 @@ project(OSProject248)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # 设置 C++ 标准
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # 查找LLVM
@@ -18,7 +18,7 @@ message(STATUS "Found spdlog ${spdlog_VERSION}")
 message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
 
 # 编译选项
-add_compile_options(-Wall -Wextra -g)
+add_compile_options(-Wall -Wextra -O3)
 
 # 添加全局头文件路径
 include_directories(${LLVM_INCLUDE_DIRS})

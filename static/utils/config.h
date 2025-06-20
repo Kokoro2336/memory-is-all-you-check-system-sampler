@@ -12,7 +12,7 @@ struct MetadataRuleConfig {
 
 struct ProgramConfig {
     bool treat_warnings_as_errors = false;
-    int max_loop_times = 10;
+    int max_loop_times = 11;
     int max_function_depth = 5;
     std::string log_path = "logs/app.log";
 };
