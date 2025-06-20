@@ -6,6 +6,7 @@
 #include "MemoryRegion.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "SymExprFactory.h"
 #include "config.h"
 #include "utils.h"
 
@@ -65,7 +66,7 @@ CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
     // }
     auto base_region = region;
     while (base_region) {
-        if (state.checkFreed(base_region)) {
+        if (state.getMemoryManager().checkFreed(base_region)) {
             return CheckerResult::GenError(Error::UseAfterFree);
         }
         // 如果是ElementRegion,继续检查父区域
@@ -91,7 +92,7 @@ CheckerResult PtrChecker::checkFree(ProgramState& state,
     if (!symbolic_region) {
         return CheckerResult::GenError(Error::InvalidFree);
     }
-    if (state.checkFreed(symbolic_region)) {
+    if (state.getMemoryManager().checkFreed(symbolic_region)) {
         return CheckerResult::GenError(Error::DoubleFree);
     }
     return CheckerResult::GenSuccess();
@@ -118,16 +119,16 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
     // 初始化累积偏移量
     if (!cumulativeOffset) {
-        cumulativeOffset = ProgramState::createConst(0);
+        cumulativeOffset = createConst(0);
     }
 
-    auto off_add_access = ProgramState::createBinary(
+    auto off_add_access = SymExprFactory::createBinary(
         cumulativeOffset, accessSize, BinarySymExpr::Op::Add);
     auto size = region->size;
 
     // 是否可能溢出
-    auto size_check = ProgramState::createCompare(off_add_access, size,
-                                                  CompareSymExpr::Op::Gt);
+    auto size_check = SymExprFactory::createCompare(off_add_access, size,
+                                                    CompareSymExpr::Op::Gt);
     if (state.isFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
@@ -137,8 +138,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 是否可能小于0
-    auto down_check = ProgramState::createCompare(
-        off_add_access, ProgramState::createConst(0), CompareSymExpr::Op::Lt);
+    auto down_check = SymExprFactory::createCompare(
+        off_add_access, createConst(0), CompareSymExpr::Op::Lt);
     if (state.isFeasible(down_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {
@@ -152,7 +153,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     if (region->getKind() == MemoryRegion::Kind::Element) {
         auto element_region = std::static_pointer_cast<ElementRegion>(region);
         auto offset = element_region->offset;
-        auto new_cumulative_offset = ProgramState::createBinary(
+        auto new_cumulative_offset = SymExprFactory::createBinary(
             cumulativeOffset, offset, BinarySymExpr::Op::Add);
         auto base = element_region->base;
         return recursiveCheckHeapOverflow(state, base, accessSize,
@@ -189,16 +190,16 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
     ProgramState& state, const MemoryRegionPtr& region,
     const SymExprPtr& accessSize) {
     auto base_loc = region;
-    auto cumulative_offset = ProgramState::createConst(0);
+    auto cumulative_offset = createConst(0);
     while (base_loc->getKind() == MemoryRegion::Kind::Element) {
         auto element_region = std::static_pointer_cast<ElementRegion>(base_loc);
         if (element_region->base->getElementKind() ==
             ElementRegion::ElementKind::StructElement) {
             // 如果是结构体元素，需要检测偏移量相对结构体是否溢出，因为可能会覆盖其他字段，这一般都是错误
             // 反正，如果是数组元素，则只需要检测偏移量相对数组的大小是否溢出，不需要考虑字段的溢出，因为覆盖是允许的
-            auto off_add_access = ProgramState::createBinary(
+            auto off_add_access = SymExprFactory::createBinary(
                 cumulative_offset, accessSize, BinarySymExpr::Op::Add);
-            auto size_check = ProgramState::createCompare(
+            auto size_check = SymExprFactory::createCompare(
                 off_add_access, element_region->size, CompareSymExpr::Op::Gt);
             LOG_INFO("Check struct element heap overflow:{}",
                      size_check->toString());
@@ -212,16 +213,16 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
                 return CheckerResult::GenError(Error::HeapOverflow);
             }
         }
-        cumulative_offset = ProgramState::createBinary(
+        cumulative_offset = SymExprFactory::createBinary(
             cumulative_offset,
             std::static_pointer_cast<ElementRegion>(base_loc)->offset,
             BinarySymExpr::Op::Add);
 
         base_loc = element_region->base;
     }
-    auto off_add_access = ProgramState::createBinary(
+    auto off_add_access = SymExprFactory::createBinary(
         cumulative_offset, accessSize, BinarySymExpr::Op::Add);
-    auto size_check = ProgramState::createCompare(
+    auto size_check = SymExprFactory::createCompare(
         off_add_access, base_loc->size, CompareSymExpr::Op::Gt);
     LOG_INFO("Check base region heap overflow:{}", size_check->toString());
     if (state.isFeasible(size_check)) {

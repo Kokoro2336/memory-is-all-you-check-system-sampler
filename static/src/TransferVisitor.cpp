@@ -9,8 +9,10 @@
 #include "InstructionStateManager.h"
 #include "Log.h"
 #include "MemoryRegion.h"
+#include "MemoryRegionFactory.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "SymExprFactory.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
@@ -67,20 +69,20 @@ SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, ProgramState& ps_) {
     if (size_opt.has_value()) {
         LOG_DEBUG("Got alloca size from getAllocationSizeInBits: {} bits",
                   size_opt.value());
-        return ProgramState::createConst(size_opt.value() / 8);
+        return createConst(size_opt.value() / 8);
     }
 
     // 尝试二：手动计算分配大小
     llvm::Type* alloc_type = allocInst->getAllocatedType();
     uint64_t type_size = ps_.DL.getTypeAllocSize(alloc_type);
-    SymExprPtr type_size_expr = ProgramState::createConst(type_size);
+    SymExprPtr type_size_expr = createConst(type_size);
 
     // 获取数组元素数量（可能是动态的）
     llvm::Value* num_elements = allocInst->getArraySize();
     SymExprPtr num_elements_expr = ps_.value2SymExprOrNew(num_elements);
 
     // 计算总大小 = 类型大小 * 元素数量
-    SymExprPtr total_size = ProgramState::createBinary(
+    SymExprPtr total_size = SymExprFactory::createBinary(
         num_elements_expr, type_size_expr, BinarySymExpr::Op::Mul);
 
     LOG_DEBUG("AllocaInst size calculated: type={}, numElements={}", type_size,
@@ -93,7 +95,7 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
                             ProgramState& ps_) {
     llvm::Type* base_type = GepInst->getSourceElementType();
     llvm::Type* current_type = base_type;
-    SymExprPtr s = ProgramState::createConst(0);
+    SymExprPtr s = createConst(0);
 
     if (GepInst->getNumIndices() == 1) {
         // 单个索引情况（通常是数组）
@@ -101,9 +103,9 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
         auto index_expr = ps_.value2SymExprOrNew(index);
 
         uint64_t type_size = ps_.DL.getTypeAllocSize(base_type);
-        auto type_expr = ProgramState::createConst(type_size);
-        auto offset_expr = ProgramState::createBinary(index_expr, type_expr,
-                                                      BinarySymExpr::Op::Mul);
+        auto type_expr = createConst(type_size);
+        auto offset_expr = SymExprFactory::createBinary(index_expr, type_expr,
+                                                        BinarySymExpr::Op::Mul);
         s = offset_expr;
     } else {
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
@@ -121,20 +123,18 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
                 uint64_t field_offset =
                     ps_.DL.getStructLayout(st)->getElementOffset(field);
                 // 直接添加偏移量，不乘以索引
-                s = ProgramState::createBinary(
-                    s, ProgramState::createConst(field_offset),
-                    BinarySymExpr::Op::Add);
+                s = SymExprFactory::createBinary(s, createConst(field_offset),
+                                                 BinarySymExpr::Op::Add);
             } else {
                 // 数组或指针类型：计算 索引 * 元素大小
                 llvm::Type* elem_type = llvm::GetElementPtrInst::getTypeAtIndex(
                     current_type, index);
                 uint64_t elem_size = ps_.DL.getTypeAllocSize(elem_type);
 
-                auto offset = ProgramState::createBinary(
-                    index_expr, ProgramState::createConst(elem_size),
-                    BinarySymExpr::Op::Mul);
-                s = ProgramState::createBinary(s, offset,
-                                               BinarySymExpr::Op::Add);
+                auto offset = SymExprFactory::createBinary(
+                    index_expr, createConst(elem_size), BinarySymExpr::Op::Mul);
+                s = SymExprFactory::createBinary(s, offset,
+                                                 BinarySymExpr::Op::Add);
             }
             // 更新当前类型
             current_type =
@@ -154,7 +154,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     // access size
     llvm::Type* value_type = value->getType();
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
-    auto access_size_expr = ProgramState::createConst(access_size);
+    auto access_size_expr = createConst(access_size);
 
     SymExprPtr value_expr = nullptr;
     // check safety
@@ -165,7 +165,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
     if (llvm::isa<llvm::ConstantPointerNull>(value)) {
         LOG_WARN("[handleStore] Store null pointer to {}",
                  getInstructionWithDebugInfo(storeInst));
-        value_expr = ProgramState::createLoc(nullptr);
+        value_expr = SymExprFactory::createLoc(nullptr);
     } else {
         // 否则正常绑定
         value_expr = ps_.value2SymExprOrNew(value);
@@ -176,7 +176,7 @@ void TransferVisitor::handleStore(llvm::StoreInst* storeInst) {
         }
     }
     auto loc = getLocFromPtr(ptr_expr);
-    ps_.storeBind(loc, value_expr);
+    ps_.getMemoryManager().storeBind(loc, value_expr);
 }
 
 void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
@@ -191,13 +191,13 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
     // access size
     llvm::Type* value_type = value->getType();
     uint64_t access_size = ps_.DL.getTypeStoreSize(value_type);
-    auto access_size_expr = ProgramState::createConst(access_size);
+    auto access_size_expr = createConst(access_size);
 
     if (!PtrChecker::checkLoadPtr(ps_, ptr_expr, loadInst, access_size_expr))
         return;
     // Load the value from the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
-    auto loc_expr = ps_.storeLookup(loc);
+    auto loc_expr = ps_.getMemoryManager().storeLookup(loc);
     if (!loc_expr) {
         CheckerResult result =
             CheckerResult::GenWarning(Error::LoadFromUninitializedMemory);
@@ -206,7 +206,7 @@ void TransferVisitor::handleLoad(llvm::LoadInst* loadInst) {
                  getInstructionWithDebugInfo(loadInst));
         // 给value绑定一个不确定的值
         loc_expr = ps_.value2SymExprOrNew(ptr);
-        ps_.storeBind(loc, loc_expr);
+        ps_.getMemoryManager().storeBind(loc, loc_expr);
         ps_.envBind(value, loc_expr);
         return;
     }
@@ -222,7 +222,7 @@ void TransferVisitor::handleBinaryOperator(llvm::BinaryOperator* binOp) {
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
     BinarySymExpr::Op op = ConvertBinaryOp(binOp->getOpcode());
-    auto result_expr = ProgramState::createBinary(lhs_expr, rhs_expr, op);
+    auto result_expr = SymExprFactory::createBinary(lhs_expr, rhs_expr, op);
     ps_.envBind(binOp, result_expr);
 }
 
@@ -235,7 +235,7 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
     auto lhs_expr = ps_.value2SymExprOrNew(lhs);
     auto rhs_expr = ps_.value2SymExprOrNew(rhs);
 
-    auto result_expr = ProgramState::createCompare(lhs_expr, rhs_expr, op);
+    auto result_expr = SymExprFactory::createCompare(lhs_expr, rhs_expr, op);
     LOG_INFO("[handleICmpInst] ICmp result: {}", result_expr->toString());
     ps_.envBind(icmpInst, result_expr);
 }
@@ -243,8 +243,8 @@ void TransferVisitor::handleICmpInst(llvm::ICmpInst* icmpInst) {
 void TransferVisitor::handleAllocaInst(llvm::AllocaInst* allocInst) {
     auto size_expr = GetAllocaInstSize(allocInst, ps_);
     LOG_DEBUG("[handleAllocaInst] alloc size is : {}", size_expr->toString());
-    auto region = ps_.createVarRegion(allocInst, size_expr);
-    auto loc_expr = ProgramState::createLoc(region);
+    auto region = MemoryRegionFactory::createVar(allocInst, size_expr);
+    auto loc_expr = SymExprFactory::createLoc(region);
     // Bind the loc to the environment
     ps_.envBind(allocInst, loc_expr);
 }
@@ -294,7 +294,6 @@ void TransferVisitor::handleGetElementPtrInst(
             if (base_size->is<ConstSymExpr>() &&
                 std::dynamic_pointer_cast<ConstSymExpr>(base_size)
                         ->getValue() == static_cast<ConstType>(gep_base_size)) {
-                // 使用基指针
                 LOG_DEBUG(
                     "[handleGetElementPtrInst] Using base pointer for zero "
                     "offset");
@@ -311,27 +310,27 @@ void TransferVisitor::handleGetElementPtrInst(
         }
     }
 
-    auto size_expr = ProgramState::createConst(element_size);
-    auto element_region =
-        ps_.createElementRegion(base_loc, offset_expr, size_expr, element_kind);
+    auto size_expr = createConst(element_size);
+    auto element_region = ps_.findOrCreateElementRegion(
+        base_loc, offset_expr, size_expr, element_kind);
     // 创建新的位置表达式并绑定
-    auto loc_expr = ProgramState::createLoc(element_region);
+    auto loc_expr = SymExprFactory::createLoc(element_region);
     ps_.envBind(GepInst, loc_expr);
 }
 void TransferVisitor::handleSExtInst(llvm::SExtInst* sextInst) {
     // Handle sign extension
     Value* operand = sextInst->getOperand(0);
     auto operand_expr = ps_.value2SymExprOrNew(operand);
-    auto result_expr = ProgramState::createBinary(
-        operand_expr, ProgramState::createConst(0), BinarySymExpr::Op::Add);
+    auto result_expr = SymExprFactory::createBinary(
+        operand_expr, createConst(0), BinarySymExpr::Op::Add);
     ps_.envBind(sextInst, result_expr);
 }
 void TransferVisitor::handleZExtInst(llvm::ZExtInst* ZExtInst) {
     // Handle zero extension
     Value* operand = ZExtInst->getOperand(0);
     auto operand_expr = ps_.value2SymExprOrNew(operand);
-    auto result_expr = ProgramState::createBinary(
-        operand_expr, ProgramState::createConst(0), BinarySymExpr::Op::Add);
+    auto result_expr = SymExprFactory::createBinary(
+        operand_expr, createConst(0), BinarySymExpr::Op::Add);
     ps_.envBind(ZExtInst, result_expr);
 }
 void TransferVisitor::handleOtherInstructions(llvm::Instruction* I) {

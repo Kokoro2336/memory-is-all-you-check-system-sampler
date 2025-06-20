@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
+#include "SymExprFactory.h"
 #include "config.h"
 #include "utils.h"
 
@@ -105,8 +106,8 @@ void WorkList::handleBranch(llvm::BranchInst* br, WorkItem& item) {
 
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
-            auto true_sym = ProgramState::createCompare(compare_expr, true);
-            auto false_sym = ProgramState::createCompare(compare_expr, false);
+            auto true_sym = SymExprFactory::createCompare(compare_expr, true);
+            auto false_sym = SymExprFactory::createCompare(compare_expr, false);
             auto true_state = std::make_shared<ProgramState>(*item.state);
             auto false_state = std::make_shared<ProgramState>(*item.state);
             true_state->addPathConstraint(true_sym);
@@ -239,13 +240,12 @@ void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
     // 遍历所有 case
     for (const auto& case_handle : sw->cases()) {
         auto* case_val_const = case_handle.getCaseValue();
-        auto case_val_expr =
-            ProgramState::createConst(case_val_const->getZExtValue());
+        auto case_val_expr = createConst(case_val_const->getZExtValue());
 
         // 1. 处理 case 分支 (cond == case_val)
         auto case_state = std::make_shared<ProgramState>(*item.state);
-        auto case_cond = ProgramState::createCompare(cond_expr, case_val_expr,
-                                                     CompareSymExpr::Op::Eq);
+        auto case_cond = SymExprFactory::createCompare(cond_expr, case_val_expr,
+                                                       CompareSymExpr::Op::Eq);
         case_state->addPathConstraint(case_cond);
 
         if (case_state->isFeasible()) {
@@ -260,7 +260,7 @@ void WorkList::handleSwitch(llvm::SwitchInst* sw, WorkItem& item) {
             }
         }
         // 2. 为 default 分支添加不等约束 (cond != case_val)
-        auto default_path_cond = ProgramState::createCompare(
+        auto default_path_cond = SymExprFactory::createCompare(
             cond_expr, case_val_expr, CompareSymExpr::Op::Ne);
         default_state->addPathConstraint(default_path_cond);
     }

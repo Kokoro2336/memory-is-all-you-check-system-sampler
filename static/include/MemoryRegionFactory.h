@@ -1,45 +1,30 @@
 #pragma once
 
+#include <llvm/IR/Instruction.h>
 #include "MemoryRegion.h"
 
 class MemoryRegionFactory {
    public:
-    virtual SymbolicRegionPtr createSymbolicRegion(
-        const llvm::Instruction* inst, SymExprPtr size) = 0;
-
-    virtual VarRegionPtr createVarRegion(const llvm::Value* v,
-                                         SymExprPtr size) = 0;
-    virtual ElementRegionPtr createElementRegion(
-        MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size,
-        ElementRegion::ElementKind kind) = 0;
-    virtual GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
-                                               SymExprPtr size) = 0;
-};
-
-using MemoryRegionFactoryPtr = std::shared_ptr<MemoryRegionFactory>;
-
-// Default implementation of MemoryRegionFactory
-
-class DefaultMemoryRegionFactory : public MemoryRegionFactory {
-   public:
-    SymbolicRegionPtr createSymbolicRegion(const llvm::Instruction* inst,
-                                           SymExprPtr size) override {
-        return std::make_shared<SymbolicRegion>(inst, size);
+    static SymbolicRegionPtr createSymbolic(llvm::Instruction* allocInst,
+                                            const SymExprPtr& size) {
+        return std::make_shared<SymbolicRegion>(allocInst, size);
     }
-    VarRegionPtr createVarRegion(const llvm::Value* v,
-                                 SymExprPtr size) override {
-        return std::make_shared<VarRegion>(v, size);
+    static VarRegionPtr createVar(const llvm::Value* var,
+                                  const SymExprPtr& size) {
+        return std::make_shared<VarRegion>(var, size);
     }
-    ElementRegionPtr createElementRegion(
-        MemoryRegionPtr base, SymExprPtr offset, SymExprPtr size,
-        ElementRegion::ElementKind kind) override {
-
-        auto ptr = std::make_shared<ElementRegion>(base, offset, size, kind);
-        base->addSubRegion(ptr);
-        return ptr;
+    static GlobalRegionPtr createGlobal(const llvm::GlobalVariable* var,
+                                        const SymExprPtr& size) {
+        return std::make_shared<GlobalRegion>(var, size);
     }
-    GlobalRegionPtr createGlobalRegion(const llvm::GlobalVariable* v,
-                                       SymExprPtr size) override {
-        return std::make_shared<GlobalRegion>(v, size);
+    static ElementRegionPtr createElement(const MemoryRegionPtr& base,
+                                          const SymExprPtr& offset,
+                                          const SymExprPtr& size,
+                                          MemoryRegion::ElementKind kind) {
+        return std::make_shared<ElementRegion>(base, offset, size, kind);
+    }
+    static FunctionRegionPtr createFunction(const llvm::Function* func,
+                                            const SymExprPtr& size) {
+        return std::make_shared<FunctionRegion>(func, size);
     }
 };

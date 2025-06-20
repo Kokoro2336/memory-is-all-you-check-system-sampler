@@ -57,3 +57,7 @@ class SymExprFactory {
     std::unordered_map<ConstType, SymExprPtr> constCache_;
 };
 #define SYM_EXPR_FACTORY SymExprFactory::getInstance()
+
+inline SymExprPtr createConst(ConstType key) {
+    return SYM_EXPR_FACTORY.createConst(key);
+}
