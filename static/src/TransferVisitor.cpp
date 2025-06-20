@@ -1,6 +1,7 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Type.h>
 #include <llvm/Support/Casting.h>
 #include <memory>
 #include "CheckResult.h"
@@ -43,12 +44,16 @@ CompareSymExpr::Op ConvertICmpPredicate(llvm::ICmpInst::Predicate pred) {
         case llvm::ICmpInst::ICMP_NE:
             return CompareSymExpr::Op::Ne;
         case llvm::ICmpInst::ICMP_SLT:
+        case llvm::ICmpInst::ICMP_ULT:
             return CompareSymExpr::Op::Lt;
         case llvm::ICmpInst::ICMP_SGT:
+        case llvm::ICmpInst::ICMP_UGT:
             return CompareSymExpr::Op::Gt;
         case llvm::ICmpInst::ICMP_SLE:
+        case llvm::ICmpInst::ICMP_ULE:
             return CompareSymExpr::Op::Le;
         case llvm::ICmpInst::ICMP_SGE:
+        case llvm::ICmpInst::ICMP_UGE:
             return CompareSymExpr::Op::Ge;
         default:
             LOG_ERROR("Unsupported ICmp predicate");
@@ -265,12 +270,22 @@ void TransferVisitor::handleGetElementPtrInst(
     // Get the base location
     auto base_loc = getLocFromPtr(ptr_expr);
     auto base_size = base_loc->size;
+    auto* base_type = GepInst->getSourceElementType();
 
-    auto gep_base_size = ps_.DL.getTypeStoreSize(
-        GepInst->getSourceElementType());  // 获取GEP基类型的大小
+    auto gep_base_size =
+        ps_.DL.getTypeStoreSize(base_type);  // 获取GEP基类型的大小
     uint64_t element_size = ps_.DL.getTypeStoreSize(
         GepInst->getResultElementType());  // 获取GEP返回类型的大小
 
+    ElementRegion::ElementKind element_kind =
+        ElementRegion::ElementKind::ArrayElement;
+    if (llvm::dyn_cast<llvm::StructType>(base_type)) {
+        // 结构体的元素
+        element_kind = ElementRegion::ElementKind::StructElement;
+    } else {
+        // 数组的元素
+        element_kind = ElementRegion::ElementKind::ArrayElement;
+    }
     // 检查是否为零偏移
     if (auto const_expr =
             std::dynamic_pointer_cast<ConstSymExpr>(offset_expr)) {
@@ -283,6 +298,7 @@ void TransferVisitor::handleGetElementPtrInst(
                 LOG_DEBUG(
                     "[handleGetElementPtrInst] Using base pointer for zero "
                     "offset");
+                base_loc->elementKind = element_kind;
                 ps_.envBind(GepInst, ptr_expr);
                 return;
             }
@@ -297,8 +313,7 @@ void TransferVisitor::handleGetElementPtrInst(
 
     auto size_expr = ProgramState::createConst(element_size);
     auto element_region =
-        ps_.createElementRegion(base_loc, offset_expr, size_expr);
-
+        ps_.createElementRegion(base_loc, offset_expr, size_expr, element_kind);
     // 创建新的位置表达式并绑定
     auto loc_expr = ProgramState::createLoc(element_region);
     ps_.envBind(GepInst, loc_expr);
@@ -323,4 +338,10 @@ void TransferVisitor::handleOtherInstructions(llvm::Instruction* I) {
     // Handle other instructions
     // For now, we just ignore them
     LOG_WARN("Ignoring instruction: {}" + getInstructionWithDebugInfo(I));
+}
+void TransferVisitor::handleTruncInst(llvm::TruncInst* truncInst) {
+    // Return the same value as the operand
+    Value* operand = truncInst->getOperand(0);
+    auto operand_expr = ps_.value2SymExprOrNew(operand);
+    ps_.envBind(truncInst, operand_expr);
 }

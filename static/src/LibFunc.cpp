@@ -2,6 +2,7 @@
 #include "LibFunc.h"
 #include <llvm/IR/Instructions.h>
 
+#include <cstdio>
 #include <memory>
 #include <utility>
 #include "Checker.h"
@@ -144,31 +145,51 @@ void handleStrcpy(llvm::CallInst* callInst,
 
     auto dest_expr = ps_->envLookup(dest);
     auto src_expr = ps_->envLookup(src);
+    PtrChecker::checkPointer(*ps_, src_expr, BaseFlag, callInst);
     auto src_loc = getLocFromPtr(src_expr);
-    if (!src_loc) {
-        LOG_ERROR("src ptr is not correct !");
-        return;
-    }
     auto size_expr = src_loc->size;
-
     return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
 }
 
-void handlePrintLine(llvm::CallInst* callInst,
-                     ProgramState::ProgramStatePtr& ps_) {
-    // 参数为一个指针，需要检查这个指针的使用
-    if (callInst->arg_size() != 1) {
-        LOG_ERROR("print function should have exactly one argument: {}",
-                  getInstructionWithDebugInfo(callInst));
+void handleStrlen(llvm::CallInst* callInst,
+                  ProgramState::ProgramStatePtr& ps_) {
+    // 处理strlen函数调用
+    auto* str = callInst->getArgOperand(0);
+    auto str_expr = ps_->envLookup(str);
+    if (!PtrChecker::checkPointer(*ps_, str_expr, 0, callInst)) {
         return;
     }
-    auto* arg = callInst->getArgOperand(0);
-    if (arg->getType()->isPointerTy()) {
-        auto ptr_expr = ps_->envLookup(arg);
-        if (!PtrChecker::checkPointer(*ps_, ptr_expr, UseAfterFreeFlag,
-                                      callInst))
-            return;
+    auto loc = getLocFromPtr(str_expr);
+    // 绑定strlen的结果
+    auto size_expr = loc->size;
+    // 保守估计除去字符串最后的'\0'字符
+    size_expr = ProgramState::createBinary(
+        size_expr, ProgramState::createConst(1), BinarySymExpr::Op::Sub);
+    ps_->envBind(callInst, size_expr);
+}
+
+void handleSnprintf(llvm::CallInst* callInst,
+                    ProgramState::ProgramStatePtr& ps_) {
+    // 处理snprintf函数调用
+    auto* buffer = callInst->getArgOperand(0);
+    auto* size = callInst->getArgOperand(1);
+
+    auto buffer_expr = ps_->envLookup(buffer);
+    auto size_expr = ps_->value2SymExpr(size);
+
+    // snprintf可以类似于往buffer中写入accessSize = size_expr的内容
+    // 直接使用Store来检查即可
+    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, buffer_expr, callInst,
+                                           size_expr)) {
+        return;
     }
+    // 绑定snprintf的结果
+    ps_->envBind(callInst, size_expr);
+}
+
+void handleSprintf(llvm::CallInst* callInst,
+                   ProgramState::ProgramStatePtr& ps_) {
+    return handleStrcpy(callInst, ps_);
 }
 }  // namespace
 
@@ -184,16 +205,17 @@ void FunctionModelManager::registerModel(const std::string& funcName,
 void FunctionModelManager::initializeStandardModels() {
     // 使用初始化列表
     const std::pair<std::string, FunctionModelHandler> handlers[] = {
-        {"malloc", handleMalloc},
-        {"free", handleFree},
-        {"realloc", handleRealloc},
-        {"scanf", handleScanf},
-        {"memcpy", handleMemcpy},
-        {"strcpy", handleStrcpy},
-        {"strncpy", handleStrncpy},
-        {"calloc", handleCalloc},
-        {"memmove", handleMemcpy},
-        {"print", handlePrintLine}
+        {"malloc", handleMalloc},     {"free", handleFree},
+        {"realloc", handleRealloc},   {"scanf", handleScanf},
+        {"memcpy", handleMemcpy},     {"strcpy", handleStrcpy},
+        {"strncpy", handleStrncpy},   {"calloc", handleCalloc},
+        {"memmove", handleMemcpy},    {"strlen", handleStrlen},
+        {"strcat", handleStrcpy},     {"strncat", handleMemcpy},
+        {"snprintf", handleSnprintf}, {"sprintf", handleSprintf},
+        {"wscpy", handleStrcpy},      {"wcsncpy", handleStrncpy},
+        {"wcscpy", handleStrcpy},     {"wcsncat", handleMemcpy},
+        {"wmemcpy", handleMemcpy},    {"wmemmove", handleMemcpy},
+        {"wcscat", handleStrcpy},     {"wcslen", handleStrlen},
         // 根据需要添加更多函数
     };
 

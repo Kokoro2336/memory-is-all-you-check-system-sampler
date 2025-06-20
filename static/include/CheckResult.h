@@ -18,29 +18,21 @@ inline std::string CheckerStatus2String(CheckerStatus status) {
 }
 enum class Error {
     None,
-    NullPtr,
-    NotAPointerType,
-    PtrUnbindMemory,
+    NullPtrDereference,
     UseAfterFree,
     DoubleFree,
     InvalidFree,
     HeapOverflow,
     LoadFromUninitializedMemory,
-    NullPtrDereference,
-
     // 哨兵
     MaxErrorType
 };
 inline std::string Error2String(Error error) {
     switch (error) {
         case Error::None:
-            return "None";
-        case Error::NullPtr:
-            return "Null Pointer";
-        case Error::NotAPointerType:
-            return "Not a Pointer Type";
-        case Error::PtrUnbindMemory:
-            return "Pointer Unbound Memory";
+            return "No Error";
+        case Error::NullPtrDereference:
+            return "Null Pointer Dereference";
         case Error::UseAfterFree:
             return "Use After Free";
         case Error::DoubleFree:
@@ -51,8 +43,6 @@ inline std::string Error2String(Error error) {
             return "Heap Overflow";
         case Error::LoadFromUninitializedMemory:
             return "Load From Uninitialized Memory";
-        case Error::NullPtrDereference:
-            return "Null Pointer Dereference";
         default:
             return "Unknown Error";
     }

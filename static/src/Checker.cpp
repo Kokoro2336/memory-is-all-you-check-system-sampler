@@ -7,6 +7,7 @@
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "config.h"
+#include "utils.h"
 
 namespace {}
 
@@ -14,20 +15,7 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
                               CheckFlag flags, const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
     // 必须检查致命错误（会导致程序崩溃
-
-    auto result = checkNull(ptr);
-    if (result.status != CheckerStatus::Success) {
-        RecordResult(inst, result);
-        return false;  // 立即返回
-    }
-
-    result = checkIsPtr(ptr);
-    if (result.status != CheckerStatus::Success) {
-        RecordResult(inst, result);
-        return false;
-    }
-
-    result = checkNullPtr(ptr);
+    auto result = checkNullPtr(ptr);
     if (result.status != CheckerStatus::Success) {
         RecordResult(inst, result);
         return false;  // 立即返回
@@ -66,22 +54,6 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
     }
 
     return true;
-}
-
-// 各类具体检查方法
-CheckerResult PtrChecker::checkNull(const SymExprPtr& ptr) {
-    if (!ptr) {
-        return CheckerResult::GenError(Error::NullPtr);
-    }
-    // TODO(qiuy) Check if the ptr is zero
-    return CheckerResult::GenSuccess();
-}
-
-CheckerResult PtrChecker::checkIsPtr(const SymExprPtr& ptr) {
-    if (ptr->getKind() != SymExpr::Kind::Loc) {
-        return CheckerResult::GenError(Error::NotAPointerType);
-    }
-    return CheckerResult::GenSuccess();
 }
 
 CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
@@ -126,13 +98,8 @@ CheckerResult PtrChecker::checkFree(ProgramState& state,
 }
 
 CheckerResult PtrChecker::checkNullPtr(const SymExprPtr& locExpr) {
-    // 检查是否是指针类型
-    if (locExpr->getKind() != SymExpr::Kind::Loc) {
-        return CheckerResult::GenError(Error::NotAPointerType);
-    }
-    // 检查是否是空指针
-    auto loc = std::static_pointer_cast<LocSymExpr>(locExpr);
-    if (loc->isNull()) {
+    if (!getLocFromPtr(locExpr)) {
+        // 如果无法从一个Expr获得一个有效的内存区域，
         return CheckerResult::GenError(Error::NullPtrDereference);
     }
     return CheckerResult::GenSuccess();
@@ -194,29 +161,18 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     return CheckerResult::GenSuccess();
 }
 
-bool PtrChecker::checkMemcpy(ProgramState& state, const SymExprPtr& dest,
-                             const SymExprPtr& src,
-                             const llvm::Instruction* inst,
-                             const SymExprPtr& accessSize) {
-    if (!checkPointer(state, dest, UseAfterFreeFlag, inst)) {
-        return false;  // 如果目标指针检查失败，直接返回
-    }
-    if (!checkPointer(state, src, UseAfterFreeFlag, inst)) {
+bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state,
+                                       const SymExprPtr& ptr,
+                                       const llvm::Instruction* inst,
+                                       const SymExprPtr& accessSize) {
+    if (!checkPointer(state, ptr, UseAfterFreeFlag, inst)) {
         return false;  // 如果源指针检查失败，直接返回
     }
-    // memcpy检测溢出应该只需要检查相对最原始指针的偏移
-    auto result = checkBaseRegionHeapOverflow(
-        state, std::static_pointer_cast<LocSymExpr>(dest)->getRegion(),
-        accessSize);
-    if (result.status != CheckerStatus::Success) {
-        RecordResult(inst, result);
-    }
-    if (result.status == CheckerStatus::Error) {
-        return false;
-    }
+    // memcpy如果检测数组溢出应该只需要检查相对最原始指针的偏移
+    // 如果检测结构体溢出则需要检测每一级的偏移
 
-    result = checkBaseRegionHeapOverflow(
-        state, std::static_pointer_cast<LocSymExpr>(src)->getRegion(),
+    auto result = checkBaseRegionHeapOverflow(
+        state, std::static_pointer_cast<LocSymExpr>(ptr)->getRegion(),
         accessSize);
     if (result.status != CheckerStatus::Success) {
         RecordResult(inst, result);
@@ -235,11 +191,32 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
     auto base_loc = region;
     auto cumulative_offset = ProgramState::createConst(0);
     while (base_loc->getKind() == MemoryRegion::Kind::Element) {
+        auto element_region = std::static_pointer_cast<ElementRegion>(base_loc);
+        if (element_region->base->getElementKind() ==
+            ElementRegion::ElementKind::StructElement) {
+            // 如果是结构体元素，需要检测偏移量相对结构体是否溢出，因为可能会覆盖其他字段，这一般都是错误
+            // 反正，如果是数组元素，则只需要检测偏移量相对数组的大小是否溢出，不需要考虑字段的溢出，因为覆盖是允许的
+            auto off_add_access = ProgramState::createBinary(
+                cumulative_offset, accessSize, BinarySymExpr::Op::Add);
+            auto size_check = ProgramState::createCompare(
+                off_add_access, element_region->size, CompareSymExpr::Op::Gt);
+            LOG_INFO("Check struct element heap overflow:{}",
+                     size_check->toString());
+            if (state.isFeasible(size_check)) {
+                LOG_ERROR("Detect struct element overflow: {}",
+                          size_check->toString());
+                if (!CONFIG.program_config.treat_warnings_as_errors &&
+                    size_check->isUnknown()) {
+                    return CheckerResult::GenWarning(Error::HeapOverflow);
+                }
+                return CheckerResult::GenError(Error::HeapOverflow);
+            }
+        }
         cumulative_offset = ProgramState::createBinary(
             cumulative_offset,
             std::static_pointer_cast<ElementRegion>(base_loc)->offset,
             BinarySymExpr::Op::Add);
-        auto element_region = std::static_pointer_cast<ElementRegion>(base_loc);
+
         base_loc = element_region->base;
     }
     auto off_add_access = ProgramState::createBinary(
@@ -250,7 +227,6 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
     if (state.isFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
-            // 如果size是未知的(也即是可能会发生溢出)，则返回警告
             return CheckerResult::GenWarning(Error::HeapOverflow);
         }
         return CheckerResult::GenError(Error::HeapOverflow);

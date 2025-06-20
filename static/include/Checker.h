@@ -12,22 +12,15 @@ class MemoryRegion;
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
 
 using CheckFlag = uint32_t;
-constexpr CheckFlag NullFlag = 1 << 0;
-constexpr CheckFlag IsPtrFlag = 1 << 1;
-constexpr CheckFlag UseAfterFreeFlag = 1 << 2;
-constexpr CheckFlag DoubleFreeFlag = 1 << 3;
-constexpr CheckFlag HeapOverflowFlag = 1 << 4;
-constexpr CheckFlag NullPtrFlag = 1 << 5;
+constexpr CheckFlag BaseFlag = 0;
+constexpr CheckFlag UseAfterFreeFlag = 1 << 1;
+constexpr CheckFlag DoubleFreeFlag = 1 << 2;
+constexpr CheckFlag HeapOverflowFlag = 1 << 3;
 
 // Common flag combinations
-constexpr CheckFlag LoadFlag =
-    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag | NullPtrFlag;
-constexpr CheckFlag StoreFlag =
-    NullFlag | IsPtrFlag | UseAfterFreeFlag | HeapOverflowFlag | NullPtrFlag;
-constexpr CheckFlag FreeFlag =
-    NullFlag | IsPtrFlag | DoubleFreeFlag | NullPtrFlag;
-constexpr CheckFlag BaseFlag =
-    IsPtrFlag;  // Minimal check: is the pointer expression itself valid?
+constexpr CheckFlag LoadFlag = UseAfterFreeFlag | HeapOverflowFlag;
+constexpr CheckFlag StoreFlag = UseAfterFreeFlag | HeapOverflowFlag;
+constexpr CheckFlag FreeFlag = DoubleFreeFlag;
 
 class PtrChecker {
    public:
@@ -64,17 +57,17 @@ class PtrChecker {
     static bool checkMemcpy(ProgramState& state, const SymExprPtr& dest,
                             const SymExprPtr& src,
                             const llvm::Instruction* inst,
-                            const SymExprPtr& accessSize = nullptr);
+                            const SymExprPtr& accessSize = nullptr) {
+        return (checkMemcpyWithOnePtr(state, dest, inst, accessSize) &&
+                checkMemcpyWithOnePtr(state, src, inst, accessSize));
+    }
 
-    // private: // Helper methods are also static. Can be in an anonymous namespace in .cpp if preferred.
+    static bool checkMemcpyWithOnePtr(ProgramState& state,
+                                      const SymExprPtr& ptr,
+                                      const llvm::Instruction* inst,
+                                      const SymExprPtr& accessSize = nullptr);
+
     // 各类具体检查方法
-    // Checks if the ptr is null
-    static CheckerResult checkNull(const SymExprPtr& ptr);
-    // Checks if the SymExprPtr is not SymExpr::Kind::Loc
-    static CheckerResult checkIsPtr(const SymExprPtr& ptr);
-
-    // static CheckerResult checkIsPtr(const SymExprPtr& ptr , const llvm::Instruction* inst);
-
     static CheckerResult checkUseAfterFree(ProgramState& state,
                                            const MemoryRegionPtr& region);
 

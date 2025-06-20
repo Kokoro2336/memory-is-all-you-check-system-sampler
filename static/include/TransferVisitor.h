@@ -23,6 +23,10 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     void visitOtherInstructions(llvm::Instruction& i) {
         handleOtherInstructions(&i);
     }
+    void visitTruncInst(llvm::TruncInst& i) {
+        // Truncation is not handled in this visitor
+        handleOtherInstructions(&i);
+    }
 
    private:
     void handleStore(llvm::StoreInst*);
@@ -34,5 +38,6 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     void handleSExtInst(llvm::SExtInst*);
     void handleZExtInst(llvm::ZExtInst*);
     void handleOtherInstructions(llvm::Instruction*);
+    void handleTruncInst(llvm::TruncInst*);
     ProgramState& ps_;
 };
