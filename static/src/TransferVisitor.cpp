@@ -74,7 +74,7 @@ void handlePHINodes(ProgramState::ProgramStatePtr& state,
             // PHI一般在基本块的开头
             break;
         llvm::Value* incoming_value = phi->getIncomingValueForBlock(pred);
-        auto incoming_value_sym = state->value2SymExpr(incoming_value);
+        auto incoming_value_sym = state->value2SymExprOrNew(incoming_value);
         LOG_INFO("Handle PHI Node : {} in block {} get value {}",
                  getInstructionWithDebugInfo(phi), succ->getName().str(),
                  incoming_value_sym->toString());
@@ -449,21 +449,21 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
             if (solver.checkFeasible(true_sym)) {
                 LOG_INFO(
                     "[handleBranchInst] Choose True with CompareSymExpr {} in "
-                    "branch ",
-                    cond->toString());
+                    "branch add constraint {} to state",
+                    cond->toString(), true_sym->toString());
                 // 如果条件可行，创建新的状态并添加到工作列表
                 auto true_state = ps_->addConstraint(true_sym);
                 handlePHINodes(true_state, currentItem_->getBB(), true_block);
-                workList_.addWork(ps_, currentItem_->callStack, true_block,
-                                  currentItem_->getCurrFunc(),
+                workList_.addWork(true_state, currentItem_->callStack,
+                                  true_block, currentItem_->getCurrFunc(),
                                   workList_.getVisitCountWhenLeavingBasicBlock(
                                       *currentItem_, true_block));
             }
             if (solver.checkFeasible(false_sym)) {
                 LOG_INFO(
                     "[handleBranchInst] Choose false with CompareSymExpr {} in "
-                    "branch ",
-                    cond->toString());
+                    "branch add constraint {} to state",
+                    cond->toString(), false_sym->toString());
                 // 如果条件可行，创建新的状态并添加到工作列表
                 auto false_state = ps_->addConstraint(false_sym);
                 handlePHINodes(false_state, currentItem_->getBB(), false_block);
@@ -472,6 +472,24 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                                   workList_.getVisitCountWhenLeavingBasicBlock(
                                       *currentItem_, false_block));
             }
+        } else {
+            // 不确定，直接添加两个分支
+            LOG_INFO("[handleBranchInst] Uncertain condition {} in branch",
+                     cond->toString());
+            // 添加 true 分支
+            auto true_state = std::make_shared<ProgramState>(*ps_);
+            handlePHINodes(true_state, currentItem_->getBB(), true_block);
+            workList_.addWork(true_state, currentItem_->callStack, true_block,
+                              currentItem_->getCurrFunc(),
+                              workList_.getVisitCountWhenLeavingBasicBlock(
+                                  *currentItem_, true_block));
+            // 添加 false 分支
+            auto false_state = std::make_shared<ProgramState>(*ps_);
+            handlePHINodes(false_state, currentItem_->getBB(), false_block);
+            workList_.addWork(false_state, currentItem_->callStack, false_block,
+                              currentItem_->getCurrFunc(),
+                              workList_.getVisitCountWhenLeavingBasicBlock(
+                                  *currentItem_, false_block));
         }
     } else {
         // 无条件分支
@@ -488,7 +506,7 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
     auto* sw = &i;
     auto& solver = workList_.getSolver();
     auto* condition = sw->getCondition();
-    auto cond_expr = currentItem_->state->value2SymExpr(condition);
+    auto cond_expr = currentItem_->state->value2SymExprOrNew(condition);
     // 为 default 分支创建一个状态，并预先添加所有 case 的不等约束
     // 遍历所有 case
     for (const auto& case_handle : sw->cases()) {
@@ -521,4 +539,40 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
                       currentItem_->getCurrFunc(),
                       workList_.getVisitCountWhenLeavingBasicBlock(
                           *currentItem_, default_bb));
+}
+
+void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
+    auto* select_inst = &i;
+    // 记录Select指令的执行
+    RecordEXE(select_inst);
+    // 处理选择指令
+    Value* cond = select_inst->getCondition();
+    Value* true_val = select_inst->getTrueValue();
+    Value* false_val = select_inst->getFalseValue();
+
+    auto cond_expr = ps_->value2SymExprOrNew(cond);
+    auto cond_comp = std::dynamic_pointer_cast<CompareSymExpr>(cond_expr);
+    if (!cond_comp)
+        return;
+    auto true_expr = ps_->value2SymExprOrNew(true_val);
+    auto false_expr = ps_->value2SymExprOrNew(false_val);
+
+    // 创建条件表达式
+    auto true_cond = SymExprFactory::createCompare(cond_comp, true);
+    auto false_cond = SymExprFactory::createCompare(cond_comp, false);
+    // 检查条件是否可行
+    if (workList_.getSolver().checkFeasible(true_cond)) {
+        ps_->envBind(select_inst, true_expr);
+        LOG_DEBUG("[handleSelectInst] Select true branch: {}",
+                  select_inst->getName().str());
+    } else if (workList_.getSolver().checkFeasible(false_cond)) {
+        ps_->envBind(select_inst, false_expr);
+        LOG_DEBUG("[handleSelectInst] Select false branch: {}",
+                  select_inst->getName().str());
+    } else {
+        LOG_WARN("[handleSelectInst] Select condition is not feasible: {}",
+                 cond_expr->toString());
+        // 如果条件不可行，绑定一个未定义的值
+        ps_->envBind(select_inst, SymExprFactory::createLoc(nullptr));
+    }
 }

@@ -34,7 +34,8 @@ class ProgramState {
     // 复制构造函数
     ProgramState() = default;
     ProgramState(const ProgramState& other) = default;
-    [[nodiscard]] ProgramStatePtr addConstraint(SymExprPtr constraint) const {
+    [[nodiscard]] ProgramStatePtr addConstraint(
+        const SymExprPtr& constraint) const {
         auto new_state = std::make_shared<ProgramState>(*this);
         new_state->constraintHead_ =
             std::make_shared<ConstraintNode>(constraint, constraintHead_);

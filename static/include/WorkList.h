@@ -9,6 +9,7 @@
 #include <llvm/IR/Module.h>
 #include <map>
 #include <queue>
+#include <stack>
 #include "ProgramState.h"
 #include "Solver.h"
 #include "SymExpr.h"
@@ -52,7 +53,7 @@ class WorkList {
 
    private:
     std::unique_ptr<llvm::Module> M_;
-    std::queue<WorkItem> workList_;
+    std::stack<WorkItem> workList_;
     ProgramState::ProgramStatePtr globalInitState_;
     std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;
     std::map<llvm::Function*, llvm::DominatorTree> dominatorTreeCache_;

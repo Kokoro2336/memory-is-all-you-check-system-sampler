@@ -5,6 +5,7 @@ import re
 from tqdm import tqdm
 import concurrent.futures
 
+
 def parse_report_for_rerun(report_path):
     """
     解析一个旧的报告文件，提取出所有 FP 和 FN 文件的相对路径。
@@ -13,7 +14,7 @@ def parse_report_for_rerun(report_path):
     in_fp_section = False
     in_fn_section = False
     try:
-        with open(report_path, 'r', encoding='utf-8') as f:
+        with open(report_path, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line == "--- False Positive (FP) Files ---":
@@ -39,6 +40,7 @@ def parse_report_for_rerun(report_path):
         return None
     return files_to_rerun
 
+
 def analyze_single_file(file_path, miayc_extra_args, ir_dir):
     """
     Worker function to analyze a single IR file.
@@ -48,7 +50,7 @@ def analyze_single_file(file_path, miayc_extra_args, ir_dir):
     is_bad_file = "-bad.ll" in os.path.basename(file_path)
     relative_path = os.path.relpath(file_path, ir_dir)
 
-    command = ["/home/qiuy/2025OS-proj248/static/miayc", file_path, "-r"]
+    command = ["/home/qiuy/2025OS-proj248/static/miayc.bak", file_path, "-r"]
     command.extend(miayc_extra_args)
 
     try:
@@ -63,14 +65,15 @@ def analyze_single_file(file_path, miayc_extra_args, ir_dir):
         errors_found = match and int(match.group(1)) > 0
 
         if is_bad_file:
-            return ('TP', relative_path) if errors_found else ('FN', relative_path)
+            return ("TP", relative_path) if errors_found else ("FN", relative_path)
         else:  # It's a good file
-            return ('FP', relative_path) if errors_found else ('TN', relative_path)
+            return ("FP", relative_path) if errors_found else ("TN", relative_path)
 
     except subprocess.TimeoutExpired:
-        return ('TIMEOUT', relative_path)
+        return ("TIMEOUT", relative_path)
     except Exception as e:
-        return ('ERROR', (relative_path, str(e)))
+        return ("ERROR", (relative_path, str(e)))
+
 
 def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_path=None):
     """
@@ -82,16 +85,23 @@ def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_pat
         relative_paths = parse_report_for_rerun(rerun_report_path)
         if relative_paths is None:
             return
-        
+
         all_files = [os.path.join(ir_dir, p) for p in relative_paths]
         # 确保文件仍然存在
         ir_files = [f for f in all_files if os.path.exists(f)]
-        
+
         if len(ir_files) != len(all_files):
-            print(f"Warning: {len(all_files) - len(ir_files)} files from the report could not be found in {ir_dir} and were skipped.")
+            print(
+                f"Warning: {len(all_files) - len(ir_files)} files from the report could not be found in {ir_dir} and were skipped."
+            )
     else:
         print("--- Full Scan Mode ---")
-        ir_files = [os.path.join(root, file) for root, _, files in os.walk(ir_dir) for file in files if file.endswith(".ll")]
+        ir_files = [
+            os.path.join(root, file)
+            for root, _, files in os.walk(ir_dir)
+            for file in files
+            if file.endswith(".ll")
+        ]
 
     if not ir_files:
         print(f"Error: No .ll files to analyze were found.")
@@ -100,37 +110,46 @@ def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_pat
     tp, fp, tn, fn = 0, 0, 0, 0
     fp_files, fn_files, error_files, timeout_files = [], [], [], []
 
-    print(f"Found {len(ir_files)} IR files to analyze, starting with up to {max_workers} threads...")
+    print(
+        f"Found {len(ir_files)} IR files to analyze, starting with up to {max_workers} threads..."
+    )
     if miayc_extra_args:
         print(f"Passing extra arguments to miayc: {' '.join(miayc_extra_args)}")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_file = {executor.submit(analyze_single_file, f, miayc_extra_args, ir_dir): f for f in ir_files}
-        
-        pbar = tqdm(concurrent.futures.as_completed(future_to_file), total=len(ir_files), desc="Analyzing files")
+        future_to_file = {
+            executor.submit(analyze_single_file, f, miayc_extra_args, ir_dir): f
+            for f in ir_files
+        }
+
+        pbar = tqdm(
+            concurrent.futures.as_completed(future_to_file),
+            total=len(ir_files),
+            desc="Analyzing files",
+        )
         pbar.set_postfix(TP=0, FP=0, TN=0, FN=0)
 
         for future in pbar:
             try:
                 result_type, data = future.result()
-                if result_type == 'TP':
+                if result_type == "TP":
                     tp += 1
-                elif result_type == 'FN':
+                elif result_type == "FN":
                     fn += 1
                     fn_files.append(data)
-                elif result_type == 'FP':
+                elif result_type == "FP":
                     fp += 1
                     fp_files.append(data)
-                elif result_type == 'TN':
+                elif result_type == "TN":
                     tn += 1
-                elif result_type == 'TIMEOUT':
+                elif result_type == "TIMEOUT":
                     if "-bad.ll" in os.path.basename(future_to_file[future]):
                         fn += 1
                         fn_files.append(f"{data} (timeout)")
                     timeout_files.append(data)
-                elif result_type == 'ERROR':
+                elif result_type == "ERROR":
                     error_files.append(data)
-                
+
                 pbar.set_postfix(TP=tp, FP=fp, TN=tn, FN=fn)
 
             except Exception as e:
@@ -150,14 +169,20 @@ def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_pat
 
     print("\n--- Confusion Matrix ---")
     print(f"  - True Positives (TP): {tp:4d} (Correctly identified 'bad' files)")
-    print(f"  - False Positives (FP): {fp:4d} (Incorrectly identified 'good' files as 'bad')")
+    print(
+        f"  - False Positives (FP): {fp:4d} (Incorrectly identified 'good' files as 'bad')"
+    )
     print(f"  - True Negatives (TN): {tn:4d} (Correctly ignored 'good' files)")
     print(f"  - False Negatives (FN): {fn:4d} (Failed to identify 'bad' files)")
 
     accuracy = (tp + tn) / total_files if total_files > 0 else 0
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0
-    f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+    f1_score = (
+        2 * (precision * recall) / (precision + recall)
+        if (precision + recall) > 0
+        else 0
+    )
 
     print("\n--- Performance Metrics ---")
     print(f"  - Accuracy:  {accuracy:.2%}")
@@ -174,7 +199,7 @@ def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_pat
         print("\n--- False Negative (FN) Files ---")
         for f in sorted(fn_files):
             print(f"  - {f}")
-    
+
     if error_files:
         print("\n--- Files with Processing Errors ---")
         for path, err in sorted(error_files):
@@ -191,15 +216,16 @@ def main():
         help="Root directory containing the LLVM IR (.ll) files.",
     )
     parser.add_argument(
-        "-j", "--jobs",
+        "-j",
+        "--jobs",
         type=int,
         default=os.cpu_count(),
-        help="Number of parallel threads to use. Defaults to the number of CPU cores."
+        help="Number of parallel threads to use. Defaults to the number of CPU cores.",
     )
     parser.add_argument(
-        '--rerun-from-report',
-        metavar='REPORT_FILE',
-        help='Path to a previous report file. If provided, only re-analyzes the FP and FN files from that report.'
+        "--rerun-from-report",
+        metavar="REPORT_FILE",
+        help="Path to a previous report file. If provided, only re-analyzes the FP and FN files from that report.",
     )
 
     args, miayc_extra_args = parser.parse_known_args()
@@ -209,7 +235,10 @@ def main():
         print(f"Error: The provided path '{args.ir_dir}' is not a valid directory.")
         return
 
-    analyze_miayc_output(args.ir_dir, miayc_extra_args, args.jobs, args.rerun_from_report)
+    analyze_miayc_output(
+        args.ir_dir, miayc_extra_args, args.jobs, args.rerun_from_report
+    )
+
 
 if __name__ == "__main__":
     main()

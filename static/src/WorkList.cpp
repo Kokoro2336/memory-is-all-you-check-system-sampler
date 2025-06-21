@@ -36,13 +36,13 @@ std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
     CLOG_INFO("Work On Function : {}", main_func->getName().str());
     // 暂时只能处理一个基本块，不添加其他的工作项
     while (!workList_.empty()) {
-        auto& item = workList_.front();
+        auto item = std::move(workList_.top());
+        workList_.pop();
         auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
         if (l && l->getHeader() == item.getBB())
             processLoopHeader(item, l);
         else
             processWorkItem(item);
-        workList_.pop();
     }
     return std::move(M_);
 }

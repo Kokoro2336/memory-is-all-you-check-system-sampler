@@ -33,6 +33,7 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     void visitReturnInst(llvm::ReturnInst& i);
     void visitBranchInst(llvm::BranchInst& i);
     void visitSwitchInst(llvm::SwitchInst& i);
+    void visitSelectInst(llvm::SelectInst& i);
 
    private:
     WorkList& workList_;

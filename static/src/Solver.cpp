@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#include "Log.h"
 
 // 寻找solver与targetHead的公共祖先，把状态同步到公共祖先后再push约束到solver中
 void Solver::synTo(const std::shared_ptr<ConstraintNode>& targetHead) {
@@ -32,12 +33,17 @@ void Solver::synTo(const std::shared_ptr<ConstraintNode>& targetHead) {
 
     // pop到公共祖先
     unsigned pops_count = current_path.size() - common_index;
-    if (pops_count > 0)
+    if (pops_count > 0) {
+        LOG_INFO("[synTo] : Popping {} nodes to sync to target head",
+                 pops_count);
         solver_.pop(pops_count);
+    }
 
     // push到目标节点
     for (unsigned i = common_index; i < target_path.size(); ++i) {
         solver_.push();
+        LOG_INFO("[synTo] : Pushing node: {}",
+                 target_path[i]->constraint->toString());
         solver_.add(symbolCache_.getZ3Expr(target_path[i]->constraint));
     }
 
