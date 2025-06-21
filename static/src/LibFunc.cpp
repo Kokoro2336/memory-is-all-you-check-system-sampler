@@ -8,14 +8,15 @@
 #include "Checker.h"
 #include "Log.h"
 #include "MemoryRegionFactory.h"
+#include "Solver.h"
 #include "SymExpr.h"
 #include "SymExprFactory.h"
 #include "utils.h"
 
 namespace {
 using Value = llvm::Value;
-void handleMalloc(llvm::CallInst* callInst,
-                  ProgramState::ProgramStatePtr& ps_) {
+void handleMalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver&) {
     // Handle malloc
     Value* size = callInst->getArgOperand(0);
     auto size_expr = ps_->value2SymExpr(size);
@@ -27,22 +28,23 @@ void handleMalloc(llvm::CallInst* callInst,
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
-    ps_->getMemoryManager().setMalloced(region);
+    ps_->setMalloced(region);
 }
-void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
+void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                Solver& _) {
     // Handle free
     Value* ptr = callInst->getArgOperand(0);
     auto ptr_expr = ps_->envLookup(ptr);
 
     // Unbind the region from the store
-    if (!PtrChecker::checkFreePtr(*ps_, ptr_expr, callInst, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, _, ptr_expr, callInst, nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    ps_->getMemoryManager().setFreed(symbolic_region);
+    ps_->setFreed(symbolic_region);
 }
-void handleCalloc(llvm::CallInst* callInst,
-                  ProgramState::ProgramStatePtr& ps_) {
+void handleCalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver&) {
     // Handle calloc
     Value* num = callInst->getArgOperand(0);
     Value* size = callInst->getArgOperand(1);
@@ -59,10 +61,10 @@ void handleCalloc(llvm::CallInst* callInst,
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
-    ps_->getMemoryManager().setMalloced(region);
+    ps_->setMalloced(region);
 }
-void handleRealloc(llvm::CallInst* callInst,
-                   ProgramState::ProgramStatePtr& ps_) {
+void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                   Solver& _) {
     // Handle realloc
     Value* ptr = callInst->getArgOperand(0);
     Value* size = callInst->getArgOperand(1);
@@ -70,11 +72,11 @@ void handleRealloc(llvm::CallInst* callInst,
     auto size_expr = ps_->value2SymExpr(size);
 
     // Unbind the region from the store
-    if (!PtrChecker::checkFreePtr(*ps_, ptr_expr, callInst, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, _, ptr_expr, callInst, nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
-    ps_->getMemoryManager().setFreed(symbolic_region);
+    ps_->setFreed(symbolic_region);
 
     // Create a new symbolic region for the realloc
     auto new_region = MemoryRegionFactory::createSymbolic(callInst, size_expr);
@@ -84,10 +86,11 @@ void handleRealloc(llvm::CallInst* callInst,
     // Bind the new ptr to the environment
     ps_->envBind(callInst, new_ptr_expr);
     // Add the region to the mallocated regions
-    ps_->getMemoryManager().setMalloced(new_region);
+    ps_->setMalloced(new_region);
 }
 // 给scanf输入的指针指向的地址绑定一个值 防止触发uninitialized变量检查
-void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
+void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                 Solver&) {
     // 处理scanf函数调用
     unsigned arg_size = callInst->arg_size();
     for (unsigned i = 1; i < arg_size; ++i) {
@@ -98,7 +101,7 @@ void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
             if (loc) {
                 // 为指针指向的内存区域绑定一个任意值
                 auto uninit_value = SymExprFactory::createVar("scanf");
-                ps_->getMemoryManager().storeBind(loc, uninit_value);
+                ps_->storeBind(loc, uninit_value);
             } else {
                 LOG_WARN("Cannot bind uninitialized value to non-pointer: {}",
                          getInstructionWithDebugInfo(callInst));
@@ -109,24 +112,23 @@ void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_) {
 
 inline void Memncpy(ProgramState::ProgramStatePtr& ps_, const SymExprPtr& src,
                     const SymExprPtr& dst, const SymExprPtr& size,
-                    llvm::CallInst* callInst) {
-    if (!PtrChecker::checkMemcpy(*ps_, dst, src, callInst, size)) {
+                    llvm::CallInst* callInst, Solver& solver) {
+    if (!PtrChecker::checkMemcpy(*ps_, solver, dst, src, callInst, size)) {
         return;
     }
     // 将源区域的值复制到目标区域
     auto dest_loc = getLocFromPtr(dst);
     auto src_loc = getLocFromPtr(src);
     if (dest_loc && src_loc) {
-        ps_->getMemoryManager().storeBind(
-            dest_loc, ps_->getMemoryManager().storeLookup(src_loc));
+        ps_->storeBind(dest_loc, ps_->storeLookup(src_loc));
     } else {
         LOG_ERROR("Invalid memcpy operation: {}",
                   getInstructionWithDebugInfo(callInst));
     }
 }
 
-void handleMemcpy(llvm::CallInst* callInst,
-                  ProgramState::ProgramStatePtr& ps_) {
+void handleMemcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver& solver) {
     // 处理memcpy函数调用
     auto* dest = callInst->getArgOperand(0);
     auto* src = callInst->getArgOperand(1);
@@ -136,33 +138,33 @@ void handleMemcpy(llvm::CallInst* callInst,
     auto src_expr = ps_->envLookup(src);
     auto size_expr = ps_->value2SymExpr(size);
 
-    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
+    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst, solver);
 }
 
-void handleStrncpy(llvm::CallInst* callInst,
-                   ProgramState::ProgramStatePtr& ps_) {
-    return handleMemcpy(callInst, ps_);
+void handleStrncpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                   Solver& solver) {
+    return handleMemcpy(callInst, ps_, solver);
 }
 
-void handleStrcpy(llvm::CallInst* callInst,
-                  ProgramState::ProgramStatePtr& ps_) {
+void handleStrcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver& solver) {
     auto* dest = callInst->getArgOperand(0);
     auto* src = callInst->getArgOperand(1);
 
     auto dest_expr = ps_->envLookup(dest);
     auto src_expr = ps_->envLookup(src);
-    PtrChecker::checkPointer(*ps_, src_expr, BaseFlag, callInst);
+    PtrChecker::checkPointer(*ps_, solver, src_expr, BaseFlag, callInst);
     auto src_loc = getLocFromPtr(src_expr);
     auto size_expr = src_loc->size;
-    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst);
+    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst, solver);
 }
 
-void handleStrlen(llvm::CallInst* callInst,
-                  ProgramState::ProgramStatePtr& ps_) {
+void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver& solver) {
     // 处理strlen函数调用
     auto* str = callInst->getArgOperand(0);
     auto str_expr = ps_->envLookup(str);
-    if (!PtrChecker::checkPointer(*ps_, str_expr, 0, callInst)) {
+    if (!PtrChecker::checkPointer(*ps_, solver, str_expr, 0, callInst)) {
         return;
     }
     auto loc = getLocFromPtr(str_expr);
@@ -175,7 +177,7 @@ void handleStrlen(llvm::CallInst* callInst,
 }
 
 void handleSnprintf(llvm::CallInst* callInst,
-                    ProgramState::ProgramStatePtr& ps_) {
+                    ProgramState::ProgramStatePtr& ps_, Solver& solver) {
     // 处理snprintf函数调用
     auto* buffer = callInst->getArgOperand(0);
     auto* size = callInst->getArgOperand(1);
@@ -185,7 +187,7 @@ void handleSnprintf(llvm::CallInst* callInst,
 
     // snprintf可以类似于往buffer中写入accessSize = size_expr的内容
     // 直接使用Store来检查即可
-    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, buffer_expr, callInst,
+    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, solver, buffer_expr, callInst,
                                            size_expr)) {
         return;
     }
@@ -193,9 +195,9 @@ void handleSnprintf(llvm::CallInst* callInst,
     ps_->envBind(callInst, size_expr);
 }
 
-void handleSprintf(llvm::CallInst* callInst,
-                   ProgramState::ProgramStatePtr& ps_) {
-    return handleStrcpy(callInst, ps_);
+void handleSprintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                   Solver& solver) {
+    return handleStrcpy(callInst, ps_, solver);
 }
 }  // namespace
 
@@ -232,7 +234,8 @@ void FunctionModelManager::initializeStandardModels() {
 }
 
 bool FunctionModelManager::handleCall(llvm::CallInst* call,
-                                      ProgramState::ProgramStatePtr& state) {
+                                      ProgramState::ProgramStatePtr& state,
+                                      Solver& solver) {
     if (!call->getCalledFunction()) {
         // 间接调用，保守处理
         LOG_DEBUG("Indirect call, conservative handling");
@@ -242,7 +245,7 @@ bool FunctionModelManager::handleCall(llvm::CallInst* call,
     std::string func_name = call->getCalledFunction()->getName().str();
     for (const auto& [key, handler] : modelHandlers_) {
         if (func_name.find(key) != std::string::npos) {
-            handler(call, state);
+            handler(call, state, solver);
             return true;
         }
     }

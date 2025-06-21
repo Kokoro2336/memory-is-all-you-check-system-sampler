@@ -5,10 +5,11 @@
 #include <map>
 #include <string>
 #include "ProgramState.h"
+#include "Solver.h"
 
 // 函数模型处理器类型
-using FunctionModelHandler =
-    std::function<void(llvm::CallInst*, ProgramState::ProgramStatePtr&)>;
+using FunctionModelHandler = std::function<void(
+    llvm::CallInst*, ProgramState::ProgramStatePtr&, Solver& solver)>;
 
 class FunctionModelManager {
    public:
@@ -18,7 +19,8 @@ class FunctionModelManager {
     }
 
     // 处理函数调用
-    bool handleCall(llvm::CallInst* call, ProgramState::ProgramStatePtr& state);
+    bool handleCall(llvm::CallInst* call, ProgramState::ProgramStatePtr& state,
+                    Solver& solver);
 
    private:
     FunctionModelManager();  // 单例模式

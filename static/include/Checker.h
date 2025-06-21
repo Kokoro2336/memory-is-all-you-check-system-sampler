@@ -3,6 +3,7 @@
 #include <llvm/IR/Instruction.h>
 #include <memory>  // Required for std::shared_ptr
 #include "CheckResult.h"
+#include "Solver.h"
 #include "SymExpr.h"  // Forward declarations for SymExprPtr
 
 class ProgramState;
@@ -31,38 +32,42 @@ class PtrChecker {
     PtrChecker& operator=(const PtrChecker&) = delete;
 
     // 主检查接口 - 根据传入的检查标志执行相应检查
-    static bool checkPointer(ProgramState& state, const SymExprPtr& ptr,
-                             CheckFlag flags, const llvm::Instruction* inst,
+    static bool checkPointer(ProgramState& state, Solver& solver,
+                             const SymExprPtr& ptr, CheckFlag flags,
+                             const llvm::Instruction* inst,
                              const SymExprPtr& accessSize = nullptr);
 
     // 针对具体指令类型的便捷检查方法
-    static bool checkLoadPtr(ProgramState& state, const SymExprPtr& ptr,
+    static bool checkLoadPtr(ProgramState& state, Solver& solver,
+                             const SymExprPtr& ptr,
                              const llvm::Instruction* inst,
                              const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, ptr, LoadFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, LoadFlag, inst, accessSize);
     }
 
-    static bool checkStorePtr(ProgramState& state, const SymExprPtr& ptr,
+    static bool checkStorePtr(ProgramState& state, Solver& solver,
+                              const SymExprPtr& ptr,
                               const llvm::Instruction* inst,
                               const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, ptr, StoreFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, StoreFlag, inst, accessSize);
     }
 
-    static bool checkFreePtr(ProgramState& state, const SymExprPtr& ptr,
+    static bool checkFreePtr(ProgramState& state, Solver& solver,
+                             const SymExprPtr& ptr,
                              const llvm::Instruction* inst,
                              const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, ptr, FreeFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, FreeFlag, inst, accessSize);
     }
 
-    static bool checkMemcpy(ProgramState& state, const SymExprPtr& dest,
-                            const SymExprPtr& src,
+    static bool checkMemcpy(ProgramState& state, Solver& solver,
+                            const SymExprPtr& dest, const SymExprPtr& src,
                             const llvm::Instruction* inst,
                             const SymExprPtr& accessSize = nullptr) {
-        return (checkMemcpyWithOnePtr(state, dest, inst, accessSize) &&
-                checkMemcpyWithOnePtr(state, src, inst, accessSize));
+        return (checkMemcpyWithOnePtr(state, solver, dest, inst, accessSize) &&
+                checkMemcpyWithOnePtr(state, solver, src, inst, accessSize));
     }
 
-    static bool checkMemcpyWithOnePtr(ProgramState& state,
+    static bool checkMemcpyWithOnePtr(ProgramState& state, Solver& solver,
                                       const SymExprPtr& ptr,
                                       const llvm::Instruction* inst,
                                       const SymExprPtr& accessSize = nullptr);
@@ -77,9 +82,9 @@ class PtrChecker {
     static CheckerResult checkNullPtr(const SymExprPtr& locExpr);
 
     static CheckerResult recursiveCheckHeapOverflow(
-        ProgramState& state, const MemoryRegionPtr& region,
+        Solver& solver, const MemoryRegionPtr& region,
         const SymExprPtr& accessSize, SymExprPtr cumulativeOffset = nullptr);
     static CheckerResult checkBaseRegionHeapOverflow(
-        ProgramState& state, const MemoryRegionPtr& region,
+        Solver& solver, const MemoryRegionPtr& region,
         const SymExprPtr& accessSize);
 };

@@ -1,9 +1,6 @@
-#include "SymbolManager.h"
-#include <memory>
-
+#include "SymbolCache.h"
 #include "Log.h"
 #include "MemoryRegion.h"
-#include "SymExpr.h"
 
 namespace {
 int64_t unique_var_id = 0;

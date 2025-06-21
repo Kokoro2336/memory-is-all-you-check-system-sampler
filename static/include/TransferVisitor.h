@@ -1,43 +1,42 @@
 #pragma once
 #include <llvm/IR/InstVisitor.h>
 #include <llvm/IR/Instructions.h>
+#include "ProgramState.h"
+#include "WorkItem.h"
 
-class ProgramState;
-
+class WorkList;
 class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
    public:
-    explicit TransferVisitor(ProgramState& PS) : ps_(PS) {}
+    explicit TransferVisitor(WorkList& workList) : workList_(workList) {}
 
-    void visitStoreInst(llvm::StoreInst& i) { handleStore(&i); }
-    void visitLoadInst(llvm::LoadInst& i) { handleLoad(&i); }
-    void visitBinaryOperator(llvm::BinaryOperator& i) {
-        handleBinaryOperator(&i);
+    bool visitInst(llvm::Instruction& i, WorkItem* item) {
+        // 通过类型分发调用具体的处理函数
+        currentItem_ = item;
+        ps_ = item->getState();
+        this->visit(i);
+        // 检查是否需要退出当前工作项
+        if (exit_item_) {
+            exit_item_ = false;  // 重置退出标志
+            return true;
+        }
+        return false;
     }
-    void visitICmpInst(llvm::ICmpInst& i) { handleICmpInst(&i); }
-    void visitAllocaInst(llvm::AllocaInst& i) { handleAllocaInst(&i); }
-    void visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
-        handleGetElementPtrInst(&i);
-    }
-    void visitSExtInst(llvm::SExtInst& i) { handleSExtInst(&i); }
-    void visitZExtInst(llvm::ZExtInst& i) { handleZExtInst(&i); }
-    void visitOtherInstructions(llvm::Instruction& i) {
-        handleOtherInstructions(&i);
-    }
-    void visitTruncInst(llvm::TruncInst& i) {
-        // Truncation is not handled in this visitor
-        handleOtherInstructions(&i);
-    }
+    void visitStoreInst(llvm::StoreInst& i);
+    void visitLoadInst(llvm::LoadInst& i);
+    void visitBinaryOperator(llvm::BinaryOperator& i);
+    void visitICmpInst(llvm::ICmpInst& i);
+    void visitAllocaInst(llvm::AllocaInst& i);
+    void visitGetElementPtrInst(llvm::GetElementPtrInst& i);
+    void visitSExtInst(llvm::SExtInst& i);
+    void visitZExtInst(llvm::ZExtInst& i);
+    void visitCallInst(llvm::CallInst& i);
+    void visitReturnInst(llvm::ReturnInst& i);
+    void visitBranchInst(llvm::BranchInst& i);
+    void visitSwitchInst(llvm::SwitchInst& i);
 
    private:
-    void handleStore(llvm::StoreInst*);
-    void handleLoad(llvm::LoadInst*);
-    void handleBinaryOperator(llvm::BinaryOperator*);
-    void handleICmpInst(llvm::ICmpInst*);
-    void handleAllocaInst(llvm::AllocaInst*);
-    void handleGetElementPtrInst(llvm::GetElementPtrInst*);
-    void handleSExtInst(llvm::SExtInst*);
-    void handleZExtInst(llvm::ZExtInst*);
-    void handleOtherInstructions(llvm::Instruction*);
-    void handleTruncInst(llvm::TruncInst*);
-    ProgramState& ps_;
+    WorkList& workList_;
+    WorkItem* currentItem_ = nullptr;
+    ProgramState::ProgramStatePtr ps_ = nullptr;
+    bool exit_item_ = false;  // 是否退出当前工作项的处理
 };

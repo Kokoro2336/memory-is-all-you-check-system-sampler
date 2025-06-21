@@ -5,6 +5,7 @@
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "ProgramState.h"
+#include "Solver.h"
 #include "SymExpr.h"
 #include "SymExprFactory.h"
 #include "config.h"
@@ -12,8 +13,9 @@
 
 namespace {}
 
-bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
-                              CheckFlag flags, const llvm::Instruction* inst,
+bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
+                              const SymExprPtr& ptr, CheckFlag flags,
+                              const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
     // 必须检查致命错误（会导致程序崩溃
     auto result = checkNullPtr(ptr);
@@ -45,7 +47,7 @@ bool PtrChecker::checkPointer(ProgramState& state, const SymExprPtr& ptr,
     }
 
     if (flags & HeapOverflowFlag) {
-        auto result = recursiveCheckHeapOverflow(state, region, accessSize);
+        auto result = recursiveCheckHeapOverflow(solver, region, accessSize);
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -66,7 +68,7 @@ CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
     // }
     auto base_region = region;
     while (base_region) {
-        if (state.getMemoryManager().checkFreed(base_region)) {
+        if (state.checkFreed(base_region)) {
             return CheckerResult::GenError(Error::UseAfterFree);
         }
         // 如果是ElementRegion,继续检查父区域
@@ -92,7 +94,7 @@ CheckerResult PtrChecker::checkFree(ProgramState& state,
     if (!symbolic_region) {
         return CheckerResult::GenError(Error::InvalidFree);
     }
-    if (state.getMemoryManager().checkFreed(symbolic_region)) {
+    if (state.checkFreed(symbolic_region)) {
         return CheckerResult::GenError(Error::DoubleFree);
     }
     return CheckerResult::GenSuccess();
@@ -114,8 +116,8 @@ CheckerResult PtrChecker::checkNullPtr(const SymExprPtr& locExpr) {
 */
 
 CheckerResult PtrChecker::recursiveCheckHeapOverflow(
-    ProgramState& state, const MemoryRegionPtr& region,
-    const SymExprPtr& accessSize, SymExprPtr cumulativeOffset) {
+    Solver& solver, const MemoryRegionPtr& region, const SymExprPtr& accessSize,
+    SymExprPtr cumulativeOffset) {
 
     // 初始化累积偏移量
     if (!cumulativeOffset) {
@@ -129,7 +131,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     // 是否可能溢出
     auto size_check = SymExprFactory::createCompare(off_add_access, size,
                                                     CompareSymExpr::Op::Gt);
-    if (state.isFeasible(size_check)) {
+    if (solver.checkFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告
@@ -140,7 +142,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     // 是否可能小于0
     auto down_check = SymExprFactory::createCompare(
         off_add_access, createConst(0), CompareSymExpr::Op::Lt);
-    if (state.isFeasible(down_check)) {
+    if (solver.checkFeasible(down_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告
@@ -156,24 +158,24 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         auto new_cumulative_offset = SymExprFactory::createBinary(
             cumulativeOffset, offset, BinarySymExpr::Op::Add);
         auto base = element_region->base;
-        return recursiveCheckHeapOverflow(state, base, accessSize,
+        return recursiveCheckHeapOverflow(solver, base, accessSize,
                                           new_cumulative_offset);
     }
     return CheckerResult::GenSuccess();
 }
 
-bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state,
+bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state, Solver& solver,
                                        const SymExprPtr& ptr,
                                        const llvm::Instruction* inst,
                                        const SymExprPtr& accessSize) {
-    if (!checkPointer(state, ptr, UseAfterFreeFlag, inst)) {
+    if (!checkPointer(state, solver, ptr, UseAfterFreeFlag, inst)) {
         return false;  // 如果源指针检查失败，直接返回
     }
     // memcpy如果检测数组溢出应该只需要检查相对最原始指针的偏移
     // 如果检测结构体溢出则需要检测每一级的偏移
 
     auto result = checkBaseRegionHeapOverflow(
-        state, std::static_pointer_cast<LocSymExpr>(ptr)->getRegion(),
+        solver, std::static_pointer_cast<LocSymExpr>(ptr)->getRegion(),
         accessSize);
     if (result.status != CheckerStatus::Success) {
         RecordResult(inst, result);
@@ -187,7 +189,7 @@ bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state,
 
 // 只检查子区域到最原始的父区域的溢出(用于memcpy等操作)
 CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
-    ProgramState& state, const MemoryRegionPtr& region,
+    Solver& solver, const MemoryRegionPtr& region,
     const SymExprPtr& accessSize) {
     auto base_loc = region;
     auto cumulative_offset = createConst(0);
@@ -203,7 +205,7 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
                 off_add_access, element_region->size, CompareSymExpr::Op::Gt);
             LOG_INFO("Check struct element heap overflow:{}",
                      size_check->toString());
-            if (state.isFeasible(size_check)) {
+            if (solver.checkFeasible(size_check)) {
                 LOG_ERROR("Detect struct element overflow: {}",
                           size_check->toString());
                 if (!CONFIG.program_config.treat_warnings_as_errors &&
@@ -225,7 +227,7 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
     auto size_check = SymExprFactory::createCompare(
         off_add_access, base_loc->size, CompareSymExpr::Op::Gt);
     LOG_INFO("Check base region heap overflow:{}", size_check->toString());
-    if (state.isFeasible(size_check)) {
+    if (solver.checkFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
             return CheckerResult::GenWarning(Error::HeapOverflow);

@@ -3,7 +3,6 @@
 #include <llvm/Support/Casting.h>
 #include <string>
 #include "MemoryRegion.h"
-#include "SymbolManager.h"
 
 namespace {
 IdType unique_var_id = 0;
@@ -12,9 +11,7 @@ IdType unique_var_id = 0;
 SymExpr::SymExpr(Kind k, bool unknown)
     : id(unique_var_id++), kind(k), unknown(unknown) {}
 
-SymExpr::~SymExpr() {
-    SYMCACHE().removeExpr(id);
-}
+SymExpr::~SymExpr() {}
 
 std::string LocSymExpr::toString() const {
     if (!region_) {

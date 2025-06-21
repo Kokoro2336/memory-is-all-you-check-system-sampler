@@ -1,0 +1,35 @@
+#pragma once
+
+// 约束节点
+#include <z3++.h>
+#include <memory>
+#include "SymExpr.h"
+#include "SymbolCache.h"
+
+// 约束链表
+struct ConstraintNode {
+    const SymExprPtr constraint;
+    const std::shared_ptr<ConstraintNode> parent;
+    ConstraintNode(const SymExprPtr& constraint,
+                   const std::shared_ptr<ConstraintNode>& parent)
+        : constraint(constraint), parent(parent) {}
+};
+using ConstraintNodePtr = std::shared_ptr<ConstraintNode>;
+
+class Solver {
+   public:
+    Solver() : solver_(context_), symbolCache_(context_) {}
+
+    void synTo(const std::shared_ptr<ConstraintNode>& targetHead);
+
+    bool checkFeasible();
+    bool checkFeasible(const SymExprPtr& expr);
+
+   private:
+    // solver独有context和cache
+    z3::context context_;
+    z3::solver solver_;
+    SymbolCache symbolCache_;
+
+    ConstraintNodePtr head_ = nullptr;
+};

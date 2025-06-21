@@ -85,6 +85,7 @@ inline std::shared_ptr<spdlog::logger> get_console_logger() {
 
 // 控制台日志宏 - 带颜色输出到终端，用于程序结果展示(同时也输出到日志 )
 // 青色(调试)
+#define ENABLE_CONSOLE_LOG
 #ifdef ENABLE_CONSOLE_LOG
 #define CLOG_DEBUG(...)                                                \
     do {                                                               \
