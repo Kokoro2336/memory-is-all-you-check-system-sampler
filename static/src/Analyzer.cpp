@@ -157,7 +157,7 @@ std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
     return "";
 }
 
-void Analyzer::generateFunctionReport(const llvm::Function* F) {
+bool Analyzer::generateFunctionReport(const llvm::Function* F) {
     std::vector<std::string> reports;
     for (const auto& bb : *F) {
         for (const auto& i : bb) {
@@ -179,7 +179,10 @@ void Analyzer::generateFunctionReport(const llvm::Function* F) {
             *out_ptr_ << report;
         }
         *out_ptr_ << "----------------------------------------\n";
+        return true;  // 有报告输出
     }
+    // 如果没有报告输出，返回false
+    return false;
 }
 
 void Analyzer::addMetadataToInstruction(llvm::Instruction* i,

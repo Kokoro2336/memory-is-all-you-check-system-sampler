@@ -20,6 +20,10 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
     // 必须检查致命错误（会导致程序崩溃
     auto result = checkNullPtr(ptr);
     if (result.status != CheckerStatus::Success) {
+        if (flags | DoubleFreeFlag) {
+            // Free NULL 是安全的，直接返回正确即可
+            return true;
+        }
         RecordResult(inst, result);
         return false;  // 立即返回
     }
@@ -141,7 +145,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     }
     // 是否可能小于0
     auto down_check = SymExprFactory::createCompare(
-        off_add_access, createConst(0), CompareSymExpr::Op::Lt);
+        off_add_access, createConst(0), CompareSymExpr::Op::Le);
     if (solver.checkFeasible(down_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {

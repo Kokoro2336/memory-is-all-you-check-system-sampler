@@ -55,17 +55,21 @@ class Analyzer {
     // Generates a detailed report for a specific LLVM Function.
     // It will iterate through all instructions in the function and report their states.
     // will change the instuctions in function (add metadata)
-    void generateFunctionReport(const llvm::Function* F);
+    bool generateFunctionReport(const llvm::Function* F);
 
     // Iterates through all functions and instructions in a module,
     // reporting on instructions that are deemed "memory instructions".
     void generateMemoryInstructionsReport(const llvm::Module& M) {
+        int total_errors = 0;
         for (const auto& f : M) {
             if (f.isDeclaration()) {
                 continue;  // 跳过声明函数
             }
-            generateFunctionReport(&f);
+            if (generateFunctionReport(&f))
+                total_errors++;
         }
+        *out_ptr_ << "Total Functions with Memory errors: "
+                  << std::to_string(total_errors) << "\n";
     }
 
     static void addMetadata(llvm::Module& M) {
