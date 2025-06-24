@@ -4,11 +4,14 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
+#include <llvm/Support/Casting.h>
+#include <cstdint>
 #include <memory>
 #include "Analyzer.h"
 #include "Log.h"
 #include "MemoryRegionFactory.h"
 #include "ProgramState.h"
+#include "SymExpr.h"
 #include "SymExprFactory.h"
 #include "utils.h"
 
@@ -83,8 +86,7 @@ void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
 }
 
 void WorkList::initializeGlobals() {
-
-    globalInitState_ = std::make_shared<ProgramState>();
+    globalInitState_ = std::make_shared<ProgramState>(DL);
     for (auto& gv : M_->globals()) {
         if (gv.hasInitializer()) {
             //TODO(qiuy):支持更多种类的初始化
@@ -97,21 +99,25 @@ void WorkList::initializeGlobals() {
             auto* initializer = gv.getInitializer();
             LOG_INFO("Initialize global variable: {} ,size = {}",
                      gv.getName().str(), size);
+            SymExprPtr init_expr = nullptr;
             if (initializer->isZeroValue()) {
                 // 零初始化
-                globalInitState_->storeBind(region, createConst(0));
+                init_expr = createConst(0);
             } else if (auto* ci =
                            llvm::dyn_cast<llvm::ConstantInt>(initializer)) {
                 // 整数常量初始化
-                globalInitState_->storeBind(region,
-                                            createConst(ci->getZExtValue()));
+                init_expr = createConst(ci->getZExtValue());
+            } else if (auto* f = llvm::dyn_cast<llvm::Function>(initializer)) {
+                auto func_region = MemoryRegionFactory::createFunction(
+                    f, createConst(DL.getPointerSize()));
+                init_expr = SymExprFactory::createLoc(func_region);
             } else {
                 // 其他类型初始化 - 可以根据需要扩展
                 auto symbol_name = "global_" + gv.getName().str();
-                globalInitState_->storeBind(
-                    region, SymExprFactory::createVar(symbol_name));
+                init_expr = SymExprFactory::createVar(symbol_name);
             }
             // 绑定到环境
+            globalInitState_->storeBind(region, init_expr);
             globalInitState_->envBind(&gv, SymExprFactory::createLoc(region));
         }
     }

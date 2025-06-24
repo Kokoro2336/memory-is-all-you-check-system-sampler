@@ -29,10 +29,11 @@ class ProgramState {
     std::unordered_map<IdType, std::vector<ElementRegionPtr>> subRegionMap_;
     std::set<MemoryRegionPtr> mallocatedRegions_;
     std::set<MemoryRegionPtr> freedRegions_;
+    const llvm::DataLayout& dataLayout_;
 
    public:
     // 复制构造函数
-    ProgramState() = default;
+    explicit ProgramState(const llvm::DataLayout& dl) : dataLayout_(dl) {};
     ProgramState(const ProgramState& other) = default;
     [[nodiscard]] ProgramStatePtr addConstraint(
         const SymExprPtr& constraint) const {

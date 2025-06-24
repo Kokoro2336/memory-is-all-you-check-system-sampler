@@ -3,6 +3,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Type.h>
 #include <llvm/Support/Casting.h>
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include "CheckResult.h"
@@ -370,9 +371,26 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
 
     auto* callee = call->getCalledFunction();
     if (!callee) {
-        LOG_ERROR("Indirect call to {}",
-                  call->getCalledOperand()->getName().str());
-        return;  // 暂时不处理间接调用
+        LOG_INFO("Handle indirect call : {}",
+                 getInstructionWithDebugInfo(call));
+        auto* called_operand = call->getCalledOperand();
+        auto sym_expr = ps_->value2SymExprOrNew(called_operand);
+
+        if (auto loc_expr = std::dynamic_pointer_cast<LocSymExpr>(sym_expr)) {
+            if (auto func_region = std::dynamic_pointer_cast<FunctionRegion>(
+                    loc_expr->getRegion())) {
+                callee =
+                    const_cast<llvm::Function*>(func_region->getFunction());
+                LOG_INFO("Indirect call resolved to function: {}",
+                         callee->getName().str());
+            }
+        }
+        if (!callee) {
+            LOG_ERROR(
+                "Failed to resolve indirect call target. Analysis for this "
+                "path stops.");
+            return;
+        }
     }
     if (callee->isDeclaration()) {
         // 处理声明/库函数调用
@@ -391,6 +409,14 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     CLOG_INFO("Process inline call : {}", callee->getName().str());
     // 处理用户函数调用
     // 1) 克隆当前状态
+    auto cs = currentItem_->callStack;
+    if (std::ranges::find_if(cs, [&callee](const CallFrame& frame) {
+            return frame.callInst->getCalledFunction() == callee;
+        }) != cs.end()) {
+        LOG_WARN("Recursive call detected, skipping inline analysis for {}",
+                 callee->getName().str());
+        return;  // 避免递归调用
+    }
     auto callee_state = std::make_shared<ProgramState>(*ps_);
     // 2) 绑定参数
     unsigned idx = 0;
@@ -404,11 +430,11 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     frame.callState = WorkItemState(
         currentItem_->getBB(), std::next(call->getIterator()),
         currentItem_->getCurrFunc(), currentItem_->getLoopHeaderVisitCount());
-    auto cs = currentItem_->callStack;
-    cs.push_back(frame);
+    auto new_cs = cs;
+    new_cs.push_back(frame);
     // 3) 内联分析
     auto* entry = &callee->getEntryBlock();
-    workList_.addWork(callee_state, cs, entry, callee, 0);
+    workList_.addWork(callee_state, new_cs, entry, callee, 0);
     // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
     exit_item_ = true;  // 设置退出标志
 }
@@ -420,7 +446,7 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     // 1) 弹出调用帧
     auto frame = currentItem_->callStack.back();
     CLOG_INFO("Process return : {} ",
-              frame.callInst->getCalledFunction()->getName().str());
+              frame.callInst->getFunction()->getName().str());
     currentItem_->callStack.pop_back();
     // 2) 获取返回值
     if (ret->getReturnValue()) {

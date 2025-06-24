@@ -47,6 +47,8 @@ MemoryRegionPtr findSubRegion(const MemoryRegionPtr& base,
             }
         }
     }
+    LOG_WARN("[findSubRegion] No subregion found for offset: {}",
+             offset->toString());
     return nullptr;
 }
 
@@ -62,5 +64,7 @@ ElementRegionPtr findOrCreateElementRegion(const MemoryRegionPtr& base,
         LOG_DEBUG("findSubRegion!");
         return std::dynamic_pointer_cast<ElementRegion>(ptr);
     }
-    return MemoryRegionFactory::createElement(base, offset, size, kind);
+    auto ele = MemoryRegionFactory::createElement(base, offset, size, kind);
+    ps_.addSubRegion(base, ele);
+    return ele;
 }
