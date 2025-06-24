@@ -1,0 +1,173 @@
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: UseAfterFree.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: main
+Function: uaf_simple_write
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 100, ptr %8, align 4, !dbg !60 // UseAfterFree.c:11
+{
+	Execution Count: 1
+	Errors:
+		Use After Free: 1 times
+}
+----------------------------------------
+Function: uaf_in_branch
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %13, align 4, !dbg !66 // UseAfterFree.c:22
+{
+	Execution Count: 1
+	Errors:
+		Use After Free: 1 times
+}
+----------------------------------------
+Function: uaf_in_loop
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 %13, ptr %17, align 4, !dbg !71 // UseAfterFree.c:34
+{
+	Execution Count: 10
+	Errors:
+		Use After Free: 10 times
+}
+----------------------------------------
+Function: _uaf_helper_write
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 42, ptr %3, align 4, !dbg !53 // UseAfterFree.c:41
+{
+	Execution Count: 2
+	Errors:
+		Use After Free: 2 times
+}
+----------------------------------------
+Function: uaf_with_aliasing
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %10, align 4, !dbg !63 // UseAfterFree.c:61
+{
+	Execution Count: 2
+	Errors:
+		Use After Free: 2 times
+}
+----------------------------------------
+Function: uaf_with_pointer_to_pointer
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %10, align 4, !dbg !64 // UseAfterFree.c:72
+{
+	Execution Count: 2
+	Errors:
+		Use After Free: 2 times
+}
+----------------------------------------
+Function: uaf_in_both_branches
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %16, align 4, !dbg !69 // UseAfterFree.c:86
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_reassigned_to_null_alias_used
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %10, align 4, !dbg !64 // UseAfterFree.c:98
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_with_struct
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %12, align 4, !dbg !67 // UseAfterFree.c:113
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_conditional_free_in_loop
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %24, align 4, !dbg !83 // UseAfterFree.c:129
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: _uaf_global_helper
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %1, align 4, !dbg !50 // UseAfterFree.c:136
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_with_linked_list
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 42, ptr %23, align 8, !dbg !79 // UseAfterFree.c:168
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_realloc_misuse
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %14, align 4, !dbg !65 // UseAfterFree.c:182
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Function: uaf_generic_container_callback
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 123, ptr %34, align 4, !dbg !92 // UseAfterFree.c:236
+{
+	Execution Count: 3
+	Errors:
+		Use After Free: 3 times
+}
+----------------------------------------
+Total Functions with Memory errors: 14
+Analysis completed successfully.
+	Command being timed: "../miayc UseAfterFree.ll -r"
+	User time (seconds): 0.07
+	System time (seconds): 0.02
+	Percent of CPU this job got: 122%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.07
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 42460
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2334
+	Voluntary context switches: 1304
+	Involuntary context switches: 1
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 784
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

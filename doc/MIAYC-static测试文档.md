@@ -1,0 +1,628 @@
+# Static Analyzer 测试文档
+
+本文档记录了MIAYC Static Analyzer部分的功能测试与性能测试，并与现有静态工具Cppcheck与Clang Static Analyzer进行了对比分析。
+
+## 1. 测试环境
+
+| 环境指标    | 环境参数                         |
+| ----------- | -------------------------------- |
+| Linux发行版 | Rocky Linux 9.5                  |
+| Linux内核   | 5.14.0-503.40.1.el9_5.x86_64     |
+| CPU         | Intel Xeon W-2123 (8) @ 3.900GHz |
+| 核心数      | 8                                |
+| 内存        | 64GB                             |
+
+## 2. 功能与正确性测试
+
+### 2.1 测试目的
+
+此部分测试旨在验证MIAYC Static Analyzer的功能的正确性，确保其能够正确识别和报告各种内存错误。
+同时与现有的Cppcheck和Clang Static Analyzer进行对比，验证其准确性和误报率。
+
+### 2.2 测试内容
+
+测试用例位于 `static/irtest/` 目录下，由.c文件和对应的.ll文件组成，主要覆盖以下几种内存安全漏洞：
+
+*   **[`DoubleFree.c`](../static/irtest/DoubleFree.c)**: 包含多种二次释放（Double Free）的场景。
+*   **[`HeapOverFlow.c`](../static/irtest/HeapOverFlow.c)**: 包含多种堆缓冲区溢出（Heap Overflow）的场景。
+*   **[`UseAfterFree.c`](../static/irtest/UseAfterFree.c)**: 包含多种释放后使用（Use After Free）的场景。
+*   **[`MemoryLeak.c`](../static/irtest/MemoryLeak.c)**: 包含多种内存泄漏（Memory Leak）的场景。
+
+
+现以[`DoubleFree.c`](../static/irtest/DoubleFree.c)为例，展示测试用例的结构：
+
+```c
+// DoubleFree.c
+#include <stdio.h>
+#include <stdlib.h>
+
+...
+
+// DF-16: Double free via a conditionally selected function pointer from an array.
+// This tests path sensitivity combined with indirect call resolution.
+void do_nothing(void* p) { /* Does nothing */ }
+void do_free2(void* p) {
+    free(p);
+}
+
+void df_conditional_function_pointer(int condition) {
+    int* p = (int*)malloc(sizeof(int));
+    if (!p)
+        return;
+
+    free_func_t func_array[2];
+    func_array[0] = do_free2;
+    func_array[1] = do_nothing;
+    // Based on the condition, we might free the pointer here.
+    free_func_t selected_func =
+        (condition > 10) ? func_array[1] : func_array[0];
+    selected_func(p);
+
+    // If condition > 10, the pointer was already freed.
+    // ERROR: Double Free. This is the second free on that specific path.
+    free(p);
+}
+
+// DF-18: Double free via a generic container with a destructor callback.
+void do_free3(void* p) {
+    free(p);
+}
+typedef struct {
+    void* data;
+} Element;
+typedef struct {
+    Element* elements;
+    int count;
+} Container1;
+void container_destroy(Container1* c, free_func_t free_cb) {
+    for (int i = 0; i < c->count; ++i) {
+        if (c->elements[i].data) {
+            free_cb(c->elements[i].data);
+        }
+    }
+    free(c->elements);
+    free(c);
+}
+void df_generic_container_callback() {
+    int* shared_data = (int*)malloc(sizeof(int));
+    if (!shared_data)
+        return;
+
+    Container1* c = (Container1*)malloc(sizeof(Container1));
+    if (!c) {
+        free(shared_data);
+        return;
+    }
+    c->elements = (Element*)malloc(2 * sizeof(Element));
+    if (!c->elements) {
+        free(shared_data);
+        free(c);
+        return;
+    }
+
+    // Two elements in the container point to the SAME data.
+    c->elements[0].data = shared_data;
+    c->elements[1].data = shared_data;
+    c->count = 2;
+
+    // The generic destructor doesn't know about the aliasing and will call free() twice on the same pointer.
+    // ERROR: Double Free. The callback `do_free` will be called twice on `shared_data`.
+    container_destroy(c, do_free3);
+}
+...
+// NEG-6: Pointer value is "laundered" through a function return.
+// This tests for false positives where an analyzer might confuse two different
+// pointers because they are associated with the same variable 'p'.
+int* g_sentinel = NULL;
+
+int* _df_free_and_return_sentinel(int* ptr) {
+    if (ptr) {
+        free(ptr);
+    }
+    // Return a different, valid pointer.
+    return g_sentinel;
+}
+
+void df_correct_laundering_through_return() {
+    g_sentinel = (int*)malloc(sizeof(int));  // A valid global object.
+    if (!g_sentinel)
+        return;
+
+    int* p = (int*)malloc(sizeof(int));
+    if (!p) {
+        free(g_sentinel);
+        return;
+    }
+
+    // p is freed inside the function, and the variable 'p' now holds the address of g_sentinel.
+    p = _df_free_and_return_sentinel(p);
+
+    // CORRECT: This is a valid free of the g_sentinel pointer, NOT a double free of the original p.
+    // An analyzer must correctly track the return value assignment.
+    free(p);
+}
+
+int main(int argc, char* argv[]) {
+    printf("Running comprehensive Double Free test suite...\n");
+
+    // Positive cases
+    ...
+    df_conditional_function_pointer(
+        argc);  // Use argc to make the path non-deterministic
+    df_realloc_misuse();
+    df_generic_container_callback();
+    ...
+    // Negative cases
+    ...
+    df_correct_laundering_through_return();
+    df_correct_realloc_fail_handling();
+
+    printf("Test suite finished.\n");
+    return 0;
+}
+
+```
+
+每个测试文件都包含：
+*   **正例 (Positive Cases)**: 明确包含漏洞的代码路径，其上方有 `// ERROR: ...` 注释，分析器**应该**报告这些错误。
+*   **反例 (Negative Cases)**: 编写正确、安全的代码，分析器**不应该**报告任何错误，用于检测误报（False Positives）。
+*   **注释 (Comments)**: 每个测试用例都包含详细的注释，解释代码的意图和预期行为。
+*   **Main函数**: 用于为符号执行提供入口点，确保所有测试用例都能被执行。
+
+在每个测试用例的注释中都有注释说明，在此不详细叙述
+
+### 2.3 测试方法
+
+对于每个测试用例，我们均测试了以下三种静态分析工具的输出结果：
+*   **MIAYC Static Analyzer**: 使用编译好的`miayc`命令行工具进行分析。使用-r选项在控制台输出测试报告，默认从main函数分析，使用预编译的默认配置。
+
+首先使用`clang`把.c文件编译成LLVM IR文件，然后使用`miayc`进行分析。
+
+```bash
+# compile.sh
+#/usr/bin/bash
+# compile all the .c files to ir files
+
+# if the arg is clean then remove all the .ll files
+if [ "$1" == "clean" ]; then
+    echo "Cleaning up .ll files..."
+    rm -f *.ll
+    exit 0
+fi
+for file in *.c; do
+    if [ -f "$file" ]; then
+        echo "Compiling $file to IR..."
+        clang -S -emit-llvm -g "$file" -o "${file%.c}.ll"
+        if [ $? -ne 0 ]; then
+            echo "Error compiling $file"
+            exit 1
+        fi
+    else
+        echo "No .c files found in the current directory."
+    fi
+done
+```
+
+```bash
+> ./miayc --help
+Static analyzer for LLVM IR files.
+Usage:
+  miayc [OPTION...] <input_ir_file>
+
+  -h, --help                    Print usage information.
+  -t, --toml arg                Path to the TOML configuration file (optional).
+  -r, --report [=arg(=::CONSOLE::)]
+                                Generate a report. Outputs to the specified file. If no file is 
+                                specified after the flag, outputs to the console.
+  -m, --metadata arg            Generate metadata and output to the specified file.
+  -s, --start arg               Start function name (optional) (default: main)
+  -e, --errors arg              Specify which errors to care about.(Options : DoubleFree, 
+                                HeapOverflow, UseAfterFree, InvalidFree) 
+
+> ./miayc -r irtest/DoubleFree.ll
+
+Function: df_simple
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @free(ptr noundef %8) #6, !dbg !67 // DoubleFree.c:23
+{
+        Execution Count: 1
+        Errors:
+                Double Free: 1 times
+}
+----------------------------------------
+Function: df_in_branch
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @free(ptr noundef %13) #6, !dbg !73 // DoubleFree.c:34
+{
+        Execution Count: 1
+        Errors:
+                Double Free: 1 times
+}
+----------------------------------------
+Function: df_in_loop
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @free(ptr noundef %13) #6, !dbg !76 // DoubleFree.c:46
+{
+        Execution Count: 10
+        Errors:
+                Double Free: 10 times
+}
+----------------------------------------
+...
+Total Functions with Memory errors: 18
+Analysis completed successfully.
+```
+通过比对输出的错误类型以及函数来确定正确率和误报率。
+
+*  **Cppcheck**: 使用Cppcheck工具进行分析，使用`--enable=all`选项启用所有检查，使用`--force`选项强制执行，以及`--inconclusive`选项要求输出不确定的结果。
+```bash
+> cppcheck --enable=all --force --inconclusive irtest/DoubleFree.c
+
+DoubleFree.c:23:5: error: Memory pointed to by 'x' is freed twice. [doubleFree]
+    free(x);
+    ^
+DoubleFree.c:21:5: note: Memory pointed to by 'x' is freed twice.
+    free(x);
+    ^
+DoubleFree.c:23:5: note: Memory pointed to by 'x' is freed twice.
+    free(x);
+    ^
+DoubleFree.c:34:9: error: Memory pointed to by 'x' is freed twice. [doubleFree]
+        free(x);
+        ^
+DoubleFree.c:31:5: note: Memory pointed to by 'x' is freed twice.
+    free(x);
+    ^
+DoubleFree.c:34:9: note: Memory pointed to by 'x' is freed twice.
+
+```
+通过比对输出的错误类型以及行号来确定正确率和误报率。
+
+*   **Clang Static Analyzer**: 使用Clang Static Analyzer进行分析，使用`scan-build`命令来运行分析器，并生成HTML报告。
+```bash
+> scan-build -enable-checker alpha.security,security clang DoubleFree.c
+
+DoubleFree.c:23:5: warning: Attempt to free released memory [unix.Malloc]
+   23 |     free(x);
+      |     ^~~~~~~
+DoubleFree.c:34:9: warning: Attempt to free released memory [unix.Malloc]
+   34 |         free(x);
+      |         ^~~~~~~
+DoubleFree.c:46:9: warning: Attempt to free released memory [unix.Malloc]
+   46 |         free(x);
+      |         ^~~~~~~
+DoubleFree.c:62:5: warning: Use of memory after it is freed [unix.Malloc]
+   62 |     _df_helper_free(x);
+      |     ^~~~~~~~~~~~~~~~~~
+DoubleFree.c:73:5: warning: Attempt to free released memory [unix.Malloc]
+   73 |     free(y);
+      |     ^~~~~~~
+DoubleFree.c:84:5: warning: Attempt to free released memory [unix.Malloc]
+   84 |     free(*y);
+      |     ^~~~~~~~
+DoubleFree.c:98:5: warning: Attempt to free released memory [unix.Malloc]
+   98 |     free(p);
+      |     ^~~~~~~
+DoubleFree.c:110:5: warning: Attempt to free released memory [unix.Malloc]
+  110 |     free(y);
+      |     ^~~~~~~
+DoubleFree.c:125:5: warning: Attempt to free released memory [unix.Malloc]
+  125 |     free(n.ptr);
+      |     ^~~~~~~~~~~
+...
+17 warnings generated.
+scan-build: Analysis run complete.
+scan-build: 17 bugs found.
+```
+通过比对输出的错误类型以及行号来确定正确率和误报率。
+
+### 2.4 测试结果
+
+| 测试用例         | 工具     | TP/预期错误数 | FP  | 耗时(s) | 最大内存消耗(MB) | 备注                     |
+| ---------------- | -------- | ------------- | --- | ------- | ---------------- | ------------------------ |
+| `DoubleFree.c`   | MIAYC    | 18/18         | 0/7 | 0.1     | 41.75            | 无误报                   |
+|                  | Cppcheck | 4/18          | 0/7 | 0.03    | 9.5              | 检测精度较差，但性能极高 |
+|                  | CSA      | 17/18         | 0/7 | 0.54    | 83.26            | 检测精度较高，但性能较差 |
+| `UseAfterFree.c` | MIAYC    | 14/14         | 0/3 | 0.07    | 41.46            |                          |
+|                  | CppCheck | 3/14          | 0/3 | 0.02    | 9.37             |                          |
+|                  | CSA      | 13/14         | 0/3 | 0.27    | 74.75            |                          |
+| `HeapOverFlow.c` | MIAYC    | 13/13         | 0/6 | 0.09    | 41.86            |                          |
+|                  | Cppcheck | 1/13          | 0/6 | 0.03    | 9.12             |                          |
+|                  | CSA      | 10/13         | 1/6 | 0.25    | 77.01            |                          |
+| `MemoryLeak.c`   | MIAYC    | 13/13         | 0/6 | 0.06    | 41.75            |                          |
+|                  | Cppcheck | 5/13          | 0/6 | 0.02    | 9.25             |                          |
+|                  | CSA      | 8/13          | 1/6 | 0.56    | 92.13            |                          |
+
+所有输出文件均位于`static/irtest/reports/`目录下。时间与内存均使用`/usr/bin/time -v`命令进行测量。
+
+### 2.5 分析与讨论
+
+
+| 工具                  | 精确率 (Precision) | 召回率 (Recall) | F1-Score | 总耗时 (s) | 最大内存 (MB) |
+| --------------------- | ------------------ | --------------- | -------- | ---------- | ------------- |
+| MIAYC (自研)          | 100%               | 100%            | 1.000    | 0.32       | 41.86         |
+| Cppcheck              | 100%               | 22.4%           | 0.366    | 0.10       | 9.50          |
+| Clang Static Analyzer | 96.0%              | 82.8%           | 0.889    | 1.62       | 92.13         |
+
+* 精确率 (Precision) = TP / (TP + FP)
+* 召回率 (Recall) = TP / (TP + FN)
+* F1-Score = 2 * (Precision * Recall) / (Precision + Recall)
+
+从上表可以清晰地看出：
+
+- MIAYC 在我们自建的irtest测试集上表现完美，F1-Score达到1.0，意味着它不仅没有漏报任何一个我们设计的漏洞（召回率100%），也没有对任何一个安全的反例产生误报（精确率100%）。
+- Clang Static Analyzer (CSA) 表现非常出色，F1-Score接近0.89，展现了强大的检测能力，但存在少量漏报和误报，且性能开销最大。
+- Cppcheck 虽然运行速度极快且没有误报，但其召回率非常低（仅22.4%），漏掉了大量的复杂漏洞场景，表明其检测深度有限。
+
+TODO(这里可以做几张图)
+
+## 3. 性能与准确性评估(Juliet Test Suite)
+
+### 3.1 测试目的
+
+为了对分析器进行大规模、标准化的评估，我们使用美国国家标准与技术研究院 (NIST) 的 **Juliet Test Suite for C/C++**。这是一个包含数万个测试用例的大型代码库，覆盖了上百种CWE（Common Weakness Enumeration）漏洞类型。
+
+我们选取了`CWE121_Stack_Based_Buffer_Overflow `,`CWE122_Heap_Based_Buffer_Overflow`,  `CWE125_Out_of_Bounds_Read`, `CWE401_Memory_Leak`，`CWE415_Double_Free`,`CWE416_Use_After_Free`等总计数万个测试用例进行标准化评估。旨在与现有的静态分析工具进行全面对比，验证MIAYC Static Analyzer在实际应用中的性能和准确性。
+
+### 3.2 测试方法
+
+由于Juliet Test Suite的代码量巨大，并且测试脚本无法直接运行，我们采取以下步骤进行测试：
+
+1. **下载Juliet Test Suite**: 从juliet-test-suite的GitHub仓库下载最新版本。
+    ```base
+    git clone https://github.com/arichardson/juliet-test-suite-c.git
+    ```
+2. **修改编译脚本与Cmakelist.txt**: 为了进行静态工具的测试，我们需要修改原有的编译脚本和CMakeLists.txt文件，以便生成LLVM IR文件并适配MIAYC的分析流程。同时添加对Cppcheck和Clang Static Analyzer的支持。
+   
+   具体修改请参考`static/test/juliet-test/changes/`目录下的文件。以下展示部分修改内容：
+```python
+# juliet.py
+...
+def run_csa(path, cwe_name, jobs, memory_only, all_checkers):
+    juliet_print(f"Building and analyzing with CSA on {cwe_name}")
+    build_dir = os.path.join(path, "build")
+    report_dir = os.path.join(root_dir, "reports", "csa", cwe_name)
+
+    if not os.path.exists(build_dir):
+        juliet_print(f"Build directory not found for {path}, skipping CSA.")
+        return
+
+    csa_command = ["scan-build", "-k", "-o", report_dir]
+    
+    if all_checkers:
+        juliet_print("CSA: Enabling ALL available checkers (including alpha)")
+        csa_command.extend(["-enable-checker", "alpha"])
+    elif memory_only:
+        juliet_print("CSA: Focusing on specific memory safety checkers")
+        csa_command.extend([
+            "-enable-checker", "unix.Malloc",
+            "-enable-checker", "alpha.security.ArrayBoundV2"
+        ])
+    else:
+        juliet_print("CSA: Using default checkers")
+    
+    csa_command.extend(["make", f"-j{jobs}", "-k"])
+    
+    proc = subprocess.Popen(csa_command, cwd=build_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    stdout, stderr = proc.communicate()
+    
+    juliet_print(f"Clang Static Analyzer finished for {cwe_name}. Reports are in {report_dir}")
+
+
+def run_cppcheck(path, cwe_name, memory_only):
+    juliet_print(f"Running Cppcheck on {cwe_name}")
+    report_dir = os.path.join(root_dir, "reports", "cppcheck")
+    os.makedirs(report_dir, exist_ok=True)
+    report_file = os.path.join(report_dir, f"{cwe_name}.xml")
+    support_dir = os.path.join(root_dir, "testcasesupport")
+
+    if memory_only:
+        juliet_print("Cppcheck: Focusing on memory checks")
+        enabled_checks = "useAfterFree,doubleFree,memleak,arrayIndexOutOfBounds,bufferAccessOutOfBounds,nullPointer,uninitvar"
+    else:
+        enabled_checks = "all"
+
+    cppcheck_command = [
+        "cppcheck",
+        f"--enable={enabled_checks}",
+        "--xml",
+        f"-I{support_dir}",
+        "."
+    ]
+    
+    with open(report_file, 'w') as f_out:
+        proc = subprocess.Popen(cppcheck_command, cwd=path, stdout=subprocess.PIPE, stderr=f_out)
+        proc.communicate()
+
+    juliet_print(f"Cppcheck finished for {cwe_name}. Report is at {report_file}")
+
+
+def run(CWE, output_dir, timeout):
+    run_script = os.path.join(root_dir, output_dir, "juliet-run.sh")
+    if os.path.exists(run_script):
+        subprocess.Popen([run_script, str(CWE), timeout]).wait()
+    else:
+        juliet_print(f"juliet-run.sh not found, skipping run for CWE{CWE}")
+
+```
+
+```cmake
+# Cmakelist.txt
+...
+function(add_juliet_test target_name)
+    set(options "")
+    set(oneValueArgs "DEFINITION")
+    set(multiValueArgs "SOURCES")
+    
+    cmake_parse_arguments(ARGS "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+
+    if(GENERATE_IR_ONLY)
+        # --- IR-Only 模式的逻辑 ---
+        list(APPEND ARGS_SOURCES "${SUPPORT_DIR}/io.c")
+        set(ir_output_dir "${CMAKE_BINARY_DIR}/${CWE_NAME}/ir")
+        set(final_ll_file "${ir_output_dir}/${target_name}.ll")
+        set(linked_bc_file "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_temp.bc")
+        file(MAKE_DIRECTORY ${ir_output_dir})
+
+        get_property(include_dirs DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY INCLUDE_DIRECTORIES)
+        set(include_flags "")
+        foreach(dir ${include_dirs})
+            list(APPEND include_flags "-I${dir}")
+        endforeach()
+        set(compile_flags ${CMAKE_C_FLAGS} ${include_flags} -D${ARGS_DEFINITION})
+        list(APPEND compile_flags "-DINCLUDEMAIN")
+
+        set(commands "")
+        set(bc_files "")
+        foreach(source_file ${ARGS_SOURCES})
+            get_filename_component(source_name ${source_file} NAME_WE)
+            set(bc_file "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_${source_name}.bc")
+            list(APPEND bc_files ${bc_file})
+            list(APPEND commands COMMAND ${CMAKE_C_COMPILER} ${compile_flags} -c -emit-llvm -o ${bc_file} ${source_file})
+        endforeach()
+        list(APPEND commands COMMAND ${LLVM_LINK_EXECUTABLE} -o ${linked_bc_file} ${bc_files})
+        list(APPEND commands COMMAND ${LLVM_DIS_EXECUTABLE} -o ${final_ll_file} ${linked_bc_file})
+        list(APPEND commands COMMAND ${CMAKE_COMMAND} -E rm ${bc_files} ${linked_bc_file})
+
+        add_custom_target(${target_name}_ir ALL ${commands} DEPENDS ${ARGS_SOURCES} COMMENT "Generating LLVM IR for ${target_name}" VERBATIM)
+    else()
+        # --- 默认模式：生成可执行文件 ---
+        add_executable(${target_name} ${ARGS_SOURCES})
+        target_link_libraries(${target_name} PRIVATE support)
+        set_target_properties(${target_name} PROPERTIES COMPILE_DEFINITIONS ${ARGS_DEFINITION})
+        target_compile_definitions(${target_name} PRIVATE INCLUDEMAIN)
+    endif()
+endfunction()
+# --- 函数定义结束 ---
+
+...
+
+foreach(SOURCE_FILE ${SOURCE_FILES})
+  get_filename_component(SOURCE_NAME "${SOURCE_FILE}" NAME)
+  get_filename_component(SOURCE_DIRECTORY "${SOURCE_FILE}" DIRECTORY)
+  string(REGEX MATCH "^CWE[0-9]+_.+__.+_[0-9][0-9]" EXECUTABLE_NAME "${SOURCE_NAME}")
+
+  if(NOT TARGET "${EXECUTABLE_NAME}-good" AND NOT TARGET "${EXECUTABLE_NAME}-good_ir")
+    list(FIND SOURCE_FILES "${SOURCE_DIRECTORY}/${EXECUTABLE_NAME}_good1.cpp" CLASS_TEST)
+    if(NOT ${CLASS_TEST} EQUAL "-1")
+      add_juliet_test("${EXECUTABLE_NAME}-good" SOURCES "${SOURCE_DIRECTORY}/${EXECUTABLE_NAME}_good1.cpp" DEFINITION "OMITBAD")
+      add_juliet_test("${EXECUTABLE_NAME}-bad" SOURCES "${SOURCE_DIRECTORY}/${EXECUTABLE_NAME}_bad.cpp" DEFINITION "OMITGOOD")
+    else()
+      set(EXECUTABLE_SOURCES ${SOURCE_FILES})
+      list(FILTER EXECUTABLE_SOURCES INCLUDE REGEX "^${SOURCE_DIRECTORY}/${EXECUTABLE_NAME}")
+      add_juliet_test("${EXECUTABLE_NAME}-good" SOURCES ${EXECUTABLE_SOURCES} DEFINITION "OMITBAD")
+      add_juliet_test("${EXECUTABLE_NAME}-bad" SOURCES ${EXECUTABLE_SOURCES} DEFINITION "OMITGOOD")
+    endif()
+
+    if(NOT GENERATE_IR_ONLY)
+        set_target_properties("${EXECUTABLE_NAME}-good" PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/good")
+        set_target_properties("${EXECUTABLE_NAME}-bad" PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/bad")
+    endif()
+  endif()
+endforeach()
+```
+
+3. **运行测试与分析报告** : 修改后的juliet脚本中已经包含了运行Cppcheck和CSA的逻辑，但是没有收集分析报的能力，同时也只能生成ir文件，无法运行miayc，因此，我们额外编写了三个脚本用来运行测试和分析报告.
+
+```python
+# analysis_cpp_check_report.py
+... # 具体实现请参考源文件，在此不过多展示
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Parses Cppcheck XML reports, validates findings against a baseline, and calculates performance metrics."
+    )
+    parser.add_argument(
+        "xml_files",
+        metavar="FILE",
+        nargs='*',
+        help="Path to one or more Cppcheck XML report files."
+    )
+    parser.add_argument(
+        "testsuite_dir",
+        help="Root directory path of the Juliet test cases (e.g., '.../testcases/')."
+    )
+    parser.add_argument(
+        "ir_dir",
+        help="Path to the directory containing generated IR files for baseline calculation."
+    )
+    parser.add_argument(
+        "-e", "--errors",
+        nargs='+',
+        metavar='ID',
+        help="One or more error IDs to report. If not provided, defaults to a set of memory-related errors."
+    )
+    parser.add_argument(
+        "--list-errors",
+        action="store_true",
+        help="List all available error IDs found in the reports and their counts, then exit."
+    )
+    
+    args = parser.parse_args()
+
+    if not args.xml_files:
+        parser.error("At least one XML file must be provided.")
+
+    if args.list_errors:
+        total_counts = Counter()
+        for xml_file in args.xml_files:
+            total_counts.update(extract_error_counts(xml_file))
+        
+        if not total_counts:
+            print("No reportable error IDs found in the provided files.")
+        else:
+            print("List of available error IDs and their counts found in the reports:")
+            max_len = max(len(eid) for eid in total_counts.keys()) if total_counts else 0
+            for error_id, count in sorted(total_counts.items()):
+                print(f"  - {error_id:<{max_len}} : {count} time(s)")
+        sys.exit(0)
+
+    if args.errors:
+        error_ids_to_check = set(args.errors)
+        print(f"Will report specified errors: {', '.join(error_ids_to_check)}", file=sys.stderr)
+    else:
+        error_ids_to_check = DEFAULT_MEMORY_ERROR_IDS
+        print(f"Will report default memory-related errors.", file=sys.stderr)
+
+    validate_cppcheck_reports(args.xml_files, args.testsuite_dir, args.ir_dir, error_ids_to_check)
+
+if __name__ == "__main__":
+    main()
+
+```
+
+我们在脚本中添加了对Cppcheck XML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_cpp_check_report.py](../static/test/juliet-test/analysis_cpp_check_report.py)
+
+```python
+# analysis_csa_report.py
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Parse a Clang Static Analyzer (CSA) HTML report to evaluate performance for specific bug types."
+    )
+    parser.add_argument(
+        "html_file",
+        help="Path to the input CSA index.html report file."
+    )
+    parser.add_argument(
+        "ir_dir",
+        help="Path to the directory containing generated IR files, used for calculating the baseline."
+    )
+    parser.add_argument(
+        "--bug-types",
+        nargs='+',
+        metavar='TYPE',
+        required=True,
+        help="One or more exact bug type strings to filter for from the report (e.g., 'Out-of-bound array access')."
+    )
+    args = parser.parse_args()
+    validate_csa_report(args.html_file, args.ir_dir, args.bug_types)
+
+if __name__ == "__main__":
+    main()
+
+```
+

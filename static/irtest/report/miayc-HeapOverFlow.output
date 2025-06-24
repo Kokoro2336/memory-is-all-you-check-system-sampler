@@ -1,0 +1,163 @@
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: HeapOverFlow.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: main
+Function: hof_simple_write_overflow
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %8, align 4, !dbg !69 // HeapOverFlow.c:25
+{
+	Execution Count: 1
+	Errors:
+		Heap Overflow: 1 times
+}
+----------------------------------------
+Function: hof_simple_write_underflow
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %8, align 4, !dbg !69 // HeapOverFlow.c:35
+{
+	Execution Count: 1
+	Errors:
+		Heap Overflow: 1 times
+}
+----------------------------------------
+Function: hof_loop_off_by_one
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 %12, ptr %16, align 4, !dbg !80 // HeapOverFlow.c:47
+{
+	Execution Count: 11
+	Errors:
+		Heap Overflow: 1 times
+}
+----------------------------------------
+Function: hof_in_branch
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %13, align 4, !dbg !75 // HeapOverFlow.c:59
+{
+	Execution Count: 1
+	Errors:
+		Heap Overflow: 1 times
+}
+----------------------------------------
+Function: hof_strcpy
+Total Errors : 1
+----------------------------------------
+Instruction:   %10 = call ptr @strcpy(ptr noundef %8, ptr noundef %9) #7, !dbg !74 // HeapOverFlow.c:74
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_memcpy
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %8, ptr align 1 %9, i64 10, i1 false), !dbg !71 // HeapOverFlow.c:85
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_pointer_arithmetic
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 42, ptr %10, align 4, !dbg !73 // HeapOverFlow.c:98
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_with_struct
+Total Errors : 1
+----------------------------------------
+Instruction:   %10 = call ptr @strcpy(ptr noundef %9, ptr noundef @.str.1) #7, !dbg !70 // HeapOverFlow.c:113
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: _hof_helper_write
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 1, ptr %8, align 4, !dbg !67 // HeapOverFlow.c:120
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_flexible_array_member
+Total Errors : 1
+----------------------------------------
+Instruction:   store i8 65, ptr %11, align 2, !dbg !73 // HeapOverFlow.c:146
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_signed_unsigned_mismatch
+Total Errors : 1
+----------------------------------------
+Instruction:   store i8 88, ptr %26, align 1, !dbg !91 // HeapOverFlow.c:165
+{
+	Execution Count: 22
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_realloc_shrink_overflow
+Total Errors : 1
+----------------------------------------
+Instruction:   store i32 100, ptr %16, align 4, !dbg !80 // HeapOverFlow.c:185
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Function: hof_custom_datastructure_bad_offset
+Total Errors : 1
+----------------------------------------
+Instruction:   store i8 88, ptr %19, align 1, !dbg !86 // HeapOverFlow.c:209
+{
+	Execution Count: 2
+	Errors:
+		Heap Overflow: 2 times
+}
+----------------------------------------
+Total Functions with Memory errors: 13
+Analysis completed successfully.
+	Command being timed: "../miayc HeapOverFlow.ll -r"
+	User time (seconds): 0.09
+	System time (seconds): 0.02
+	Percent of CPU this job got: 122%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.09
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 42868
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2389
+	Voluntary context switches: 1647
+	Involuntary context switches: 1
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 928
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
