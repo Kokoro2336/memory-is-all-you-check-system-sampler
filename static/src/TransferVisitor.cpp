@@ -474,6 +474,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
             auto true_sym = SymExprFactory::createCompare(compare_expr, true);
             auto false_sym = SymExprFactory::createCompare(compare_expr, false);
+            bool unknown = true_sym->isUnknown() || false_sym->isUnknown();
             // 检查条件是否可行
             if (solver.checkFeasible(true_sym)) {
                 LOG_INFO(
@@ -486,7 +487,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 workList_.addWork(true_state, currentItem_->callStack,
                                   true_block, currentItem_->getCurrFunc(),
                                   workList_.getVisitCountWhenLeavingBasicBlock(
-                                      *currentItem_, true_block));
+                                      *currentItem_, true_block, unknown));
             }
             if (solver.checkFeasible(false_sym)) {
                 LOG_INFO(
@@ -499,7 +500,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 workList_.addWork(false_state, currentItem_->callStack,
                                   false_block, currentItem_->getCurrFunc(),
                                   workList_.getVisitCountWhenLeavingBasicBlock(
-                                      *currentItem_, false_block));
+                                      *currentItem_, false_block, unknown));
             }
         } else {
             // 不确定，直接添加两个分支

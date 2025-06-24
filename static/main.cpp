@@ -7,7 +7,6 @@
 
 #include "Analyzer.h"
 #include "Log.h"
-#include "SymExpr.h"
 #include "WorkList.h"
 #include "config.h"
 #include "cxxopts.hpp"  // 确保 cxxopts.hpp 在您的包含路径中
@@ -22,7 +21,7 @@ int run_analysis(
     const std::string&
         metadata_output_file,  // filename or empty if not requested
     bool generate_metadata, const std::string& start_function,
-    const std::vector<std::string>& specified_errors) {
+    const std::vector<std::string>& specified_errors, int loop_analysis_level) {
     std::cout << "\n--- Running Analysis ---" << std::endl;
     std::cout << "IR File: " << ir_file << std::endl;
 
@@ -38,6 +37,20 @@ int run_analysis(
     if (!module) {
         err.print("Error reading IR file", llvm::errs());
         return 1;
+    }
+    switch (loop_analysis_level) {
+        case 1:
+            CONFIG.program_config.max_loop_times = 11;
+            break;
+        case 2:
+            CONFIG.program_config.max_loop_times = 51;
+            break;
+        case 3:
+            CONFIG.program_config.max_loop_times = 101;
+            break;
+        default:
+            CONFIG.program_config.max_loop_times = 11;
+            break;
     }
     WorkList work_list(module);
     module = work_list.run(start_function);
@@ -103,7 +116,11 @@ int main(int argc, char* argv[]) {
         "e,errors",
         "Specify which errors to care about.(Options : DoubleFree, "
         "HeapOverflow, UseAfterFree, InvalidFree) ",
-        cxxopts::value<std::vector<std::string>>());
+        cxxopts::value<std::vector<std::string>>())(
+        "l,loop",
+        "Loop analysis level. from 1 to 3, default is 1. "
+        "1: Basic, 2: Intermediate, 3: Advanced.",
+        cxxopts::value<int>()->default_value("1"));
 
     options.parse_positional({"ir-file"});
     options.positional_help("<input_ir_file>");
@@ -182,7 +199,16 @@ int main(int argc, char* argv[]) {
                   << "Defaulting to all errors." << std::endl;
     }
 
+    // 7. 循环分析级别 (-l, --loop, 可选)
+    int loop_analysis_level = result["loop"].as<int>();
+    if (loop_analysis_level < 1 || loop_analysis_level > 3) {
+        std::cerr << "Error: Loop analysis level must be between 1 and 3."
+                  << std::endl;
+        std::cout << options.help() << std::endl;
+        return 1;
+    }
+
     return run_analysis(ir_file, toml_config_file, report_output_target,
                         metadata_output_file, generate_metadata, start_function,
-                        specified_errors);
+                        specified_errors, loop_analysis_level);
 }

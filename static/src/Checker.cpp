@@ -20,7 +20,7 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
     // 必须检查致命错误（会导致程序崩溃
     auto result = checkNullPtr(ptr);
     if (result.status != CheckerStatus::Success) {
-        if (flags | DoubleFreeFlag) {
+        if (flags & DoubleFreeFlag) {
             // Free NULL 是安全的，直接返回正确即可
             return true;
         }

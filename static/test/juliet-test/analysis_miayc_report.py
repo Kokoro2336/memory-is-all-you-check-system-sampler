@@ -4,6 +4,7 @@ import subprocess
 import re
 from tqdm import tqdm
 import concurrent.futures
+import sys
 
 
 def parse_report_for_rerun(report_path):
@@ -126,6 +127,8 @@ def analyze_miayc_output(ir_dir, miayc_extra_args, max_workers, rerun_report_pat
             concurrent.futures.as_completed(future_to_file),
             total=len(ir_files),
             desc="Analyzing files",
+            position=0,
+            disable=not sys.stdout.isatty(),
         )
         pbar.set_postfix(TP=0, FP=0, TN=0, FN=0)
 

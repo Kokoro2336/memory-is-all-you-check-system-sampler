@@ -15,6 +15,7 @@
 #include "SymExpr.h"
 #include "TransferVisitor.h"
 #include "WorkItem.h"
+#include "config.h"
 
 class WorkList {
    public:
@@ -42,12 +43,18 @@ class WorkList {
     }
     bool isFeasible() { return solver_.checkFeasible(); }
     int getVisitCountWhenLeavingBasicBlock(WorkItem& item,
-                                           llvm::BasicBlock* exit_bb) {
+                                           llvm::BasicBlock* exit_bb,
+                                           bool unknown = false) {
         llvm::Loop* current_loop =
             getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
         bool true_exits_loop =
             (current_loop != nullptr) && !current_loop->contains(exit_bb);
+        // 如果约束循环的条件是一个编译期不明的表达式,避免多次循环产生大量状态
         int visit_count = true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
+        visit_count =
+            unknown
+                ? visit_count + (CONFIG.program_config.max_loop_times / 3 + 1)
+                : visit_count;
         return visit_count;
     }
 

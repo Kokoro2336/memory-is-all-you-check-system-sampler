@@ -365,7 +365,7 @@ TODO(这里可以做几张图)
 
 为了对分析器进行大规模、标准化的评估，我们使用美国国家标准与技术研究院 (NIST) 的 **Juliet Test Suite for C/C++**。这是一个包含数万个测试用例的大型代码库，覆盖了上百种CWE（Common Weakness Enumeration）漏洞类型。
 
-我们选取了`CWE121_Stack_Based_Buffer_Overflow `,`CWE122_Heap_Based_Buffer_Overflow`,  `CWE125_Out_of_Bounds_Read`, `CWE401_Memory_Leak`，`CWE415_Double_Free`,`CWE416_Use_After_Free`等总计数万个测试用例进行标准化评估。旨在与现有的静态分析工具进行全面对比，验证MIAYC Static Analyzer在实际应用中的性能和准确性。
+我们选取了`CWE121_Stack_Based_Buffer_Overflow `,`CWE122_Heap_Based_Buffer_Overflow`, `CWE401_Memory_Leak`，`CWE415_Double_Free`,`CWE416_Use_After_Free`等总计数万个测试用例进行标准化评估。旨在与现有的静态分析工具进行全面对比，验证MIAYC Static Analyzer在实际应用中的性能和准确性。
 
 ### 3.2 测试方法
 
@@ -625,4 +625,91 @@ if __name__ == "__main__":
     main()
 
 ```
+
+我们在脚本中添加了对CSA HTML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_csa_report.py](../static/test/juliet-test/analysis_csa_report.py)
+
+```python
+# analysis_miayc_report.py
+def main():
+    parser = argparse.ArgumentParser(
+        description="Run the miayc analyzer in parallel and evaluate its accuracy. "
+        "Any unknown arguments will be passed directly to the miayc executable."
+    )
+    parser.add_argument(
+        "ir_dir",
+        help="Root directory containing the LLVM IR (.ll) files.",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=os.cpu_count(),
+        help="Number of parallel threads to use. Defaults to the number of CPU cores.",
+    )
+    parser.add_argument(
+        "--rerun-from-report",
+        metavar="REPORT_FILE",
+        help="Path to a previous report file. If provided, only re-analyzes the FP and FN files from that report.",
+    )
+
+    args, miayc_extra_args = parser.parse_known_args()
+    print(f"Using {args.jobs} parallel threads for analysis.")
+
+    if not os.path.isdir(args.ir_dir):
+        print(f"Error: The provided path '{args.ir_dir}' is not a valid directory.")
+        return
+
+    analyze_miayc_output(
+        args.ir_dir, miayc_extra_args, args.jobs, args.rerun_from_report
+    )
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+我们在脚本中添加了对MIAYC分析报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_miayc_report.py](../static/test/juliet-test/analysis_miayc_report.py)
+
+4. **运行测试**: 使用修改后的脚本运行测试，并生成报告。以CWE121为例，运行以下命令：
+
+```bash
+mkdir reports/CWE121
+# 进入juliet-test-suite-c目录
+cd juliet-test-suite-c
+# 运行cppcheck
+./juliet.py 121 -c
+/usr/bin/time -v ./juliet.py 121 -g --only-c-files --run-cppcheck -j 8 2> ../reports/CWE121/cppcheck.output 1>&2
+
+# 运行CSA
+./juliet.py 121 -c
+/usr/bin/time -v ./juliet.py 121 --only-c-files -g --run-csa --csa-all-checkers -m -j 8 2> ../reports/CWE121/csa.output 1>&2
+
+# 生成编译的base文件
+/usr/bin/time -v ./juliet.py 121 --only-c-files -g -j 8 2> ../reports/CWE121/base.output 1>&2
+# 生成IR文件
+./juliet.py 121 -c
+# 生成IR文件不需要重定向到文件中
+./juliet.py 121 --only-c-files --ir-only -g -j 8 -m > /dev/null
+
+# 运行miayc
+cd ..
+# l1
+/usr/bin/time -v python3 ./analysis_miayc_report.py -j 8 juliet-test-suite-c/bin/CWE121/ir -e HeapOverflow -l 1 1> reports/CWE121/miayc_analysis_l1.output 2>&1
+# l2
+/usr/bin/time -v python3 ./analysis_miayc_report.py -j 8 juliet-test-suite-c/bin/CWE121/ir -e HeapOverflow -l 2 1> reports/CWE121/miayc_analysis_l2.output 2>&1
+# l3
+/usr/bin/time -v python3 ./analysis_miayc_report.py -j 8 juliet-test-suite-c/bin/CWE121/ir -e HeapOverflow -l 3 1> reports/CWE121/miayc_analysis_l3.output 2>&1
+
+# 分析cppcheck & csa的报告
+python3 ./analysis_cpp_check_report.py juliet-test-suite-c/reports/cppcheck/CWE121_Stack_Based_Buffer_Overflow.xml juliet-test-suite-c/testcases/CWE121_Stack_Based_Buffer_Overflow juliet-test-suite-c/bin/CWE121/ir -e "arrayIndexOutOfBoundsCond" "bufferAccessOutOfBounds" "arrayIndexOutOfBounds" > reports/CWE121/cppcheck_analysis.output
+
+python3 ./analysis_csa_report.py juliet-test-suite-c/reports/csa/CWE121_Stack_Based_Buffer_Overflow/2025-06-24-193606-2805406-1/index.html juliet-test-suite-c/bin/CWE121/ir --bug-type "insecure memory buffer" "Out-of-bound access" > reports/CWE121/csa_analysis.output
+
+```
+具体脚本请参考[run_test.py](../static/test/juliet-test/run_test.py)
+
+### 3.3 测试结果
+
+本部分
 
