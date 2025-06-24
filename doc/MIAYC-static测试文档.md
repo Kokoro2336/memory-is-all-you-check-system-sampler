@@ -705,9 +705,52 @@ cd ..
 python3 ./analysis_cpp_check_report.py juliet-test-suite-c/reports/cppcheck/CWE121_Stack_Based_Buffer_Overflow.xml juliet-test-suite-c/testcases/CWE121_Stack_Based_Buffer_Overflow juliet-test-suite-c/bin/CWE121/ir -e "arrayIndexOutOfBoundsCond" "bufferAccessOutOfBounds" "arrayIndexOutOfBounds" > reports/CWE121/cppcheck_analysis.output
 
 python3 ./analysis_csa_report.py juliet-test-suite-c/reports/csa/CWE121_Stack_Based_Buffer_Overflow/2025-06-24-193606-2805406-1/index.html juliet-test-suite-c/bin/CWE121/ir --bug-type "insecure memory buffer" "Out-of-bound access" > reports/CWE121/csa_analysis.output
+```
 
+```bash
+> ./run_test.py --help
+usage: run_test.py [-h] [-c] [-j JOBS] [-r] [--miayc-errors MIAYC_ERRORS [MIAYC_ERRORS ...]] [--cppcheck-errors CPPCHECK_ERRORS [CPPCHECK_ERRORS ...]]
+                   [--csa-bug-types CSA_BUG_TYPES [CSA_BUG_TYPES ...]] [--skip-generation] [--skip-miayc]
+                   cwe
+
+Automates the testing and analysis workflow for MIAYC, Cppcheck, and CSA on the Juliet Test Suite.
+
+positional arguments:
+  cwe                   The CWE number to test (e.g., 121).
+
+optional arguments:
+  -h, --help            show this help message and exit
+  -c, --clean           Clean all generated files for the specified CWE and exit.
+  -j JOBS, --jobs JOBS  Number of parallel jobs to use.
+  -r, --restart         Clean the Juliet build directory before each generation step.
+  --miayc-errors MIAYC_ERRORS [MIAYC_ERRORS ...]
+                        The -e arguments to pass to analysis_miayc_report.py (e.g., HeapOverflow).
+  --cppcheck-errors CPPCHECK_ERRORS [CPPCHECK_ERRORS ...]
+                        The -e arguments to pass to analysis_cpp_check_report.py (e.g., arrayIndexOutOfBounds).
+  --csa-bug-types CSA_BUG_TYPES [CSA_BUG_TYPES ...]
+                        The --bug-type arguments to pass to analysis_csa_report.py (e.g., 'Out-of-bound access').
+  --skip-generation     Skip all file generation steps and proceed directly to analysis.
+  --skip-miayc          Skip the MIAYC analysis step.
 ```
 具体脚本请参考[run_test.py](../static/test/juliet-test/run_test.py)
+
+根据不同测试集可能出现的不同错误类型，我们可以通过`--miayc-errors`,`--cppcheck-errors`,`--csa-bug-types`选项指定从各个分析器报告中摘取分析的错误类型。根据具体情况，我们运行了如下命令：
+
+```bash
+# CWE121
+./run_test.py 121 -r -j 8 --miayc-errors HeapOverflow --cppcheck-errors "arrayIndexOutOfBoundsCond" "bufferAccessOutOfBounds" "arrayIndexOutOfBounds" --csa-bug-types "insecure memory buffer" "Out-of-bound access"
+# CWE122
+./run_test.py 122 -r -j 8 --miayc-errors HeapOverflow --cppcheck-errors "arrayIndexOutOfBoundsCond" "bufferAccessOutOfBounds" "arrayIndexOutOfBounds" --csa-bug-types "insecure memory buffer" "Out-of-bound access"
+# CWE401
+./run_test.py 401 -r -j 8 --miayc-errors MemoryLeak --cppcheck-errors "memleak" "memleakOnRealloc" --csa-bug-types "Memory leak"
+# CWE415
+./run_test.py 415 -r -j 8 --miayc-errors DoubleFree --cppcheck-errors "doubleFree" --csa-bug-typ
+es "Double free" "Use-after-free"
+# CWE416
+./run_test.py 416 -r -j 8 --miayc-errors UseAfterFree --cppcheck-errors "deallocuse" --csa-bug-types "Use-after-free"
+```
+
+所有测试结果均位于`static/test/juliet-test/reports/`目录下我们将在下一节详细分析测试报告。
 
 ### 3.3 测试结果
 
