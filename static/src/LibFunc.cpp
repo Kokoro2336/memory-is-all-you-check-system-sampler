@@ -199,6 +199,21 @@ void handleSprintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
                    Solver& solver) {
     return handleStrcpy(callInst, ps_, solver);
 }
+
+void handlePrintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  Solver& solver) {
+    // 处理printf函数调用
+    unsigned arg_size = callInst->arg_size();
+    for (unsigned i = 0; i < arg_size; ++i) {
+        auto* arg = callInst->getArgOperand(i);
+        if (arg->getType()->isPointerTy()) {
+            auto ptr_expr = ps_->envLookup(arg);
+            PtrChecker::checkPointer(*ps_, solver, ptr_expr, UseAfterFreeFlag,
+                                     callInst);
+        }
+    }
+}
+
 }  // namespace
 
 FunctionModelManager::FunctionModelManager() {
@@ -224,6 +239,7 @@ void FunctionModelManager::initializeStandardModels() {
         {"wcscpy", handleStrcpy},     {"wcsncat", handleMemcpy},
         {"wmemcpy", handleMemcpy},    {"wmemmove", handleMemcpy},
         {"wcscat", handleStrcpy},     {"wcslen", handleStrlen},
+        {"printf", handlePrintf}
         // 根据需要添加更多函数
     };
 
