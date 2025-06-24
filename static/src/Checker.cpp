@@ -236,6 +236,7 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
 
 bool PtrChecker::checkMemoryLeak(ProgramState& state) {
     // 检查内存泄漏
+    bool has_leak = false;
     for (const auto& region : state.getMallocedRegions()) {
         auto symbolic_region =
             std::dynamic_pointer_cast<SymbolicRegion>(region);
@@ -251,8 +252,8 @@ bool PtrChecker::checkMemoryLeak(ProgramState& state) {
             RecordResult(symbolic_region->allocInst,
                          result);  // 传入nullptr表示没有特定指令
             LOG_WARN("Memory leak detected: {}", symbolic_region->toString());
-            return false;  // 返回false表示有内存泄漏
+            has_leak = true;  // 标记有内存泄漏
         }
     }
-    return true;  // 返回true表示没有内存泄漏
+    return has_leak;  // 返回true表示没有内存泄漏
 }
