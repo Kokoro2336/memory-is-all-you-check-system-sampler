@@ -24,6 +24,7 @@ enum class Error {
     InvalidFree,
     HeapOverflow,
     LoadFromUninitializedMemory,
+    MemoryLeak,
     // 哨兵
     MaxErrorType
 };
@@ -43,6 +44,8 @@ inline std::string Error2String(Error error) {
             return "Heap Overflow";
         case Error::LoadFromUninitializedMemory:
             return "Load From Uninitialized Memory";
+        case Error::MemoryLeak:
+            return "Memory Leak";
         default:
             return "Unknown Error";
     }

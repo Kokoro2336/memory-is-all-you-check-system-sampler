@@ -22,6 +22,11 @@ class MemoryRegion {
     };
     ElementKind elementKind;
     ElementKind getElementKind() const { return elementKind; }
+    std::string toString() const {
+        return "MemoryRegion: " + getKindString() + ", ElementKind: " +
+               std::to_string(static_cast<int>(elementKind)) +
+               ", Size: " + (size ? size->toString() : "Unknown");
+    }
 
     SymExprPtr size = nullptr;
 

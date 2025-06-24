@@ -15,11 +15,12 @@ namespace {
 // 关注的错误
 std::unordered_set<Error> cares_errors = {
     Error::DoubleFree, Error::HeapOverflow, Error::UseAfterFree,
-    Error::InvalidFree};
+    Error::InvalidFree, Error::MemoryLeak};
 std::map<std::string, Error> error_map = {{"DoubleFree", Error::DoubleFree},
                                           {"HeapOverflow", Error::HeapOverflow},
                                           {"UseAfterFree", Error::UseAfterFree},
-                                          {"InvalidFree", Error::InvalidFree}};
+                                          {"InvalidFree", Error::InvalidFree},
+                                          {"MemoryLeak", Error::MemoryLeak}};
 // 元数据类型
 struct Metadata {
     MetadataType type = MetadataType::Safe;  // 元数据类型
@@ -34,13 +35,13 @@ Metadata generateMetadata(const InstructionState& state,
     // 一般一条指令只会有一种错误/警告
     int total_errors = 0;
     for (const auto& [error, count] : errors) {
-        if (cares_errors.count(error)) {
+        if (cares_errors.contains(error)) {
             total_errors += count;
         }
     }
     int total_warnings = 0;
     for (const auto& [warning, count] : warnings) {
-        if (cares_errors.count(warning)) {
+        if (cares_errors.contains(warning)) {
             total_warnings += count;
         }
     }
@@ -117,13 +118,13 @@ std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
 
         decltype(state->errorCounts) cared_errors;
         for (const auto& [error, count] : state->errorCounts) {
-            if (cares_errors.count(error)) {
+            if (cares_errors.contains(error)) {
                 cared_errors[error] = count;
             }
         }
         decltype(state->warningCounts) cared_warnings;
         for (const auto& [warning, count] : state->warningCounts) {
-            if (cares_errors.count(warning)) {
+            if (cares_errors.contains(warning)) {
                 cared_warnings[warning] = count;
             }
         }

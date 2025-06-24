@@ -438,9 +438,13 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
     exit_item_ = true;  // 设置退出标志
 }
+
 void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     auto* ret = &i;
+    ProgramState::ProgramStatePtr ps = currentItem_->state;
     if (currentItem_->callStack.empty()) {
+        // 分析结束，检测内存泄漏
+        PtrChecker::checkMemoryLeak(*ps);
         return;
     }
     // 1) 弹出调用帧
@@ -450,15 +454,14 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     currentItem_->callStack.pop_back();
     // 2) 获取返回值
     if (ret->getReturnValue()) {
-        auto ret_val =
-            currentItem_->state->value2SymExpr(ret->getReturnValue());
+        auto ret_val = ps->value2SymExpr(ret->getReturnValue());
         // 3) 绑定返回值
-        currentItem_->state->envBind(frame.callInst, ret_val);
+        ps->envBind(frame.callInst, ret_val);
     }
     // 4) 恢复状态
-    workList_.addWork(currentItem_->state, currentItem_->callStack,
-                      frame.callState);
+    workList_.addWork(ps, currentItem_->callStack, frame.callState);
 }
+
 void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
     auto* br = &i;
     auto& solver = workList_.getSolver();

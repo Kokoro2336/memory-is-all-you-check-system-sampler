@@ -1,28 +1,18 @@
 #include <stdlib.h>
-typedef void (*free_func_t)(void*);
-void do_nothing(void* p) { /* Does nothing */ }
-void do_free2(void* p) {
-    free(p);
-}
 
-void df_conditional_function_pointer(int condition) {
-    int* p = (int*)malloc(sizeof(int));
-    if (!p)
-        return;
-
-    free_func_t func_array[2];
-    func_array[0] = do_nothing;
-    func_array[1] = do_free2;
-    // Based on the condition, we might free the pointer here.
-    free_func_t selected_func =
-        (condition > 10) ? func_array[1] : func_array[0];
-    selected_func(p);
-
-    // If condition > 10, the pointer was already freed.
-    // ERROR: Double Free. This is the second free on that specific path.
-    free(p);
+void memory_leak() {
+    // 模拟内存泄漏
+    int* leak = (int*)malloc(sizeof(int) * 100);
+    // 忘记释放内存
 }
 
 int main(int argc, char* argv[]) {
-    df_conditional_function_pointer(argc);
+    // 调用内存泄漏函数
+    memory_leak();
+    // 这里可以添加更多代码来模拟其他内存操作
+    // 例如，分配内存、释放内存等
+
+    // 注意：在实际应用中，应该使用智能指针或RAII来管理内存，
+    // 以避免内存泄漏。
+    return 0;
 }

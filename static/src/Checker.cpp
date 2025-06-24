@@ -66,10 +66,6 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
 CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
                                             const MemoryRegionPtr& region) {
     // 检查是否是堆内存
-    // auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(region);
-    // if (!symbolic_region) {
-    //     return CheckerResult::GenSuccess();
-    // }
     auto base_region = region;
     while (base_region) {
         if (state.checkFreed(base_region)) {
@@ -85,9 +81,6 @@ CheckerResult PtrChecker::checkUseAfterFree(ProgramState& state,
             break;
         }
     }
-    // if (state.checkFreed(symbolic_region)) {
-    //     return CheckerResult::GenError(Error::UseAfterFree);
-    // }
     return CheckerResult::GenSuccess();
 }
 
@@ -239,4 +232,27 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     return CheckerResult::GenSuccess();
+}
+
+bool PtrChecker::checkMemoryLeak(ProgramState& state) {
+    // 检查内存泄漏
+    for (const auto& region : state.getMallocedRegions()) {
+        auto symbolic_region =
+            std::dynamic_pointer_cast<SymbolicRegion>(region);
+        if (!symbolic_region) {
+            LOG_ERROR(
+                "Memory leak check failed: region is not a SymbolicRegion");
+            continue;  // 如果不是SymbolicRegion，跳过检查
+        }
+        // 检查被分配的内存区域是否被释放
+        if (!state.checkFreed(symbolic_region)) {
+            // 如果没有被释放，记录内存泄漏
+            auto result = CheckerResult::GenWarning(Error::MemoryLeak);
+            RecordResult(symbolic_region->allocInst,
+                         result);  // 传入nullptr表示没有特定指令
+            LOG_WARN("Memory leak detected: {}", symbolic_region->toString());
+            return false;  // 返回false表示有内存泄漏
+        }
+    }
+    return true;  // 返回true表示没有内存泄漏
 }

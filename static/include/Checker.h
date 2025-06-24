@@ -37,6 +37,9 @@ class PtrChecker {
                              const llvm::Instruction* inst,
                              const SymExprPtr& accessSize = nullptr);
 
+    // 内存泄漏检测接口
+    static bool checkMemoryLeak(ProgramState& state);
+
     // 针对具体指令类型的便捷检查方法
     static bool checkLoadPtr(ProgramState& state, Solver& solver,
                              const SymExprPtr& ptr,

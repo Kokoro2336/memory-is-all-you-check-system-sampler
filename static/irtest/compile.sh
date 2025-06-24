@@ -11,7 +11,7 @@ fi
 for file in *.c; do
     if [ -f "$file" ]; then
         echo "Compiling $file to IR..."
-        clang -S -emit-llvm "$file" -o "${file%.c}.ll"
+        clang -S -emit-llvm -g "$file" -o "${file%.c}.ll"
         if [ $? -ne 0 ]; then
             echo "Error compiling $file"
             exit 1
