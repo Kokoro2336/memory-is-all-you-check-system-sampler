@@ -171,8 +171,8 @@ def validate_cppcheck_reports(
             relative_path = location.get("file")
             line_str = location.get("line")
 
-            # if not relative_path or not line_str or not relative_path.endswith(".c"):
-            #     continue
+            if not relative_path or not line_str or not relative_path.endswith(".c"):
+                continue
 
             full_path = os.path.join(testcases_base_dir, relative_path)
             function_name = get_function_for_line(full_path, int(line_str))

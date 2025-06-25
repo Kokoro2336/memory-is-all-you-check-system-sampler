@@ -80,7 +80,7 @@ def validate_csa_report(html_file, ir_dir, bug_types):
         function_name = cols[3].get_text(strip=True)
 
         func_id = (file_path, function_name)
-        is_bad_function = "_bad" in function_name
+        is_bad_function = "bad" in function_name
         is_good_function = "good" in function_name and not is_bad_function
 
         if is_bad_function:
