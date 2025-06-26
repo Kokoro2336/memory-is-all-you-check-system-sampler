@@ -87,9 +87,10 @@ def parse_miayc_log(filepath):
     return elapsed, max_mem
 
 def plot_for_testset(testset, df):
-    # 归一化所有属性到0-100区间
-    metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)", "Max Memory (MB)"]
+    # 只保留需要的指标
+    metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)"]
     plot_df = df.copy()
+    # 归一化到0-100
     for col in metrics:
         col_min = plot_df[col].min()
         col_max = plot_df[col].max()
@@ -97,20 +98,26 @@ def plot_for_testset(testset, df):
             plot_df[col] = 100 * (plot_df[col] - col_min) / (col_max - col_min)
         else:
             plot_df[col] = 100
-    angles = np.linspace(0, 2 * np.pi, len(metrics), endpoint=False).tolist()
-    angles += angles[:1]
-    plt.figure(figsize=(8, 6))
-    ax = plt.subplot(111, polar=True)
-    for idx, row in plot_df.iterrows():
-        values = [row[m] for m in metrics]
-        values += values[:1]
-        ax.plot(angles, values, label=row["Checker"], linewidth=2)
-        ax.fill(angles, values, alpha=0.1)
-    ax.set_thetagrids(np.degrees(angles[:-1]), metrics)
-    plt.title(f"{testset} Checker All Metrics Radar Chart (归一化)", fontsize=16)
-    plt.legend(loc="upper right", bbox_to_anchor=(1.3, 1.1))
+    # 把低10%区间的数据极度放大
+    for col in metrics:
+        threshold = plot_df[col].quantile(0.1)
+        def exaggerate(v):
+            if v <= threshold:
+                # 极度放大，线性拉伸到0-60区间
+                return v * 6
+            return v
+        plot_df[col] = plot_df[col].apply(exaggerate)
+        # 限制最大值为100
+        plot_df[col] = plot_df[col].clip(upper=100)
+    # 以Checker为x轴，每个属性为一根bar
+    plot_df_melt = plot_df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="Score")
+    plt.figure(figsize=(10, 6))
+    sns.barplot(data=plot_df_melt, x="Checker", y="Score", hue="Metric")
+    plt.ylim(0, 110)
+    plt.title(f"{testset} Checker Metrics Comparison", fontsize=16)
+    plt.ylabel("Score (Normalized & Exaggerated)")
     plt.tight_layout()
-    plt.savefig(f"{testset}_all_metrics_radar.png")
+    plt.savefig(f"{testset}_metrics_bar.png")
     plt.close()
 
 for testset in testsets:
@@ -142,6 +149,12 @@ for testset in testsets:
             "TP": tp, "FP": fp, "TN": tn, "FN": fn
         })
     if rows:
+
+        for row in rows:
+            for key, value in row.items():
+                print(f"{key}: {value}, ")
+            print("\n")
+
         df = pd.DataFrame(rows)
         plot_for_testset(testset, df)
         print(f"图表已生成: {testset}_all_metrics_radar.png")
