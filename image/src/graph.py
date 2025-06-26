@@ -90,32 +90,42 @@ def plot_for_testset(testset, df):
     # 只保留需要的指标
     metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)"]
     plot_df = df.copy()
-    # 归一化到0-100
+
+    # 针对每个属性，自动计算最大放大倍数，使最大值接近填满图（如100）
+    max_target = 100  # 目标最大高度
+    scale_factors = {}
     for col in metrics:
-        col_min = plot_df[col].min()
         col_max = plot_df[col].max()
-        if col_max != col_min:
-            plot_df[col] = 100 * (plot_df[col] - col_min) / (col_max - col_min)
+        if pd.notnull(col_max) and col_max > 0:
+            factor = max_target / col_max
         else:
-            plot_df[col] = 100
-    # 把低10%区间的数据极度放大
-    for col in metrics:
-        threshold = plot_df[col].quantile(0.1)
-        def exaggerate(v):
-            if v <= threshold:
-                # 极度放大，线性拉伸到0-60区间
-                return v * 6
-            return v
-        plot_df[col] = plot_df[col].apply(exaggerate)
-        # 限制最大值为100
-        plot_df[col] = plot_df[col].clip(upper=100)
-    # 以Checker为x轴，每个属性为一根bar
+            factor = 1
+        scale_factors[col] = factor
+        plot_df[col] = plot_df[col].apply(lambda v: v * factor if pd.notnull(v) else v)
+
+    # 按属性为x轴，每个工具为一根bar（不同工具用不同颜色）
     plot_df_melt = plot_df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="Score")
-    plt.figure(figsize=(10, 6))
-    sns.barplot(data=plot_df_melt, x="Checker", y="Score", hue="Metric")
-    plt.ylim(0, 110)
-    plt.title(f"{testset} Checker Metrics Comparison", fontsize=16)
-    plt.ylabel("Score (Normalized & Exaggerated)")
+    plt.figure(figsize=(2.2 * len(metrics) + 2, 7))
+    ax = sns.barplot(data=plot_df_melt, x="Metric", y="Score", hue="Checker")
+
+    # 在每个bar顶部竖直写上数值（显示原始值和放大后值）
+    for p, (_, row) in zip(ax.patches, plot_df_melt.iterrows()):
+        height = p.get_height()
+        orig_val = row['Score'] / scale_factors[row['Metric']] if scale_factors[row['Metric']] != 0 else 0
+        if not np.isnan(height):
+            ax.annotate(f'{orig_val:.2f}',
+                        (p.get_x() + p.get_width() / 2., height),
+                        ha='center', va='bottom', fontsize=10, rotation=90, xytext=(0, 2), textcoords='offset points')
+
+    ax.set_ylabel("")
+    ax.set_xlabel("")
+    ax.set_title(f"{testset} 主要属性对比", fontsize=16, pad=15)
+    ax.tick_params(axis='y', left=False, labelleft=False)  # 去掉y轴刻度
+    ax.tick_params(axis='x', labelrotation=0)
+    ax.spines['left'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.spines['top'].set_visible(False)
+    plt.legend(title="Checker", loc="upper right")
     plt.tight_layout()
     plt.savefig(f"{testset}_metrics_bar.png")
     plt.close()
