@@ -91,42 +91,50 @@ def plot_for_testset(testset, df):
     metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)"]
     plot_df = df.copy()
 
-    # 针对每个属性，自动计算最大放大倍数，使最大值接近填满图（如100）
-    max_target = 100  # 目标最大高度
+    # 针对每个属性，自动计算放大倍数，使每个属性的最大值填满该属性的y轴（每个属性独立归一化到100）
     scale_factors = {}
     for col in metrics:
         col_max = plot_df[col].max()
         if pd.notnull(col_max) and col_max > 0:
-            factor = max_target / col_max
+            factor = 100 / col_max
         else:
             factor = 1
         scale_factors[col] = factor
         plot_df[col] = plot_df[col].apply(lambda v: v * factor if pd.notnull(v) else v)
 
-    # 按属性为x轴，每个工具为一根bar（不同工具用不同颜色）
+    # melt后，分属性分别设置y轴上限
     plot_df_melt = plot_df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="Score")
-    plt.figure(figsize=(2.2 * len(metrics) + 2, 7))
-    ax = sns.barplot(data=plot_df_melt, x="Metric", y="Score", hue="Checker")
+    orig_df_melt = df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="OrigScore")
+    plot_df_melt["OrigScore"] = orig_df_melt["OrigScore"]
 
-    # 在每个bar顶部竖直写上数值（显示原始值和放大后值）
-    for p, (_, row) in zip(ax.patches, plot_df_melt.iterrows()):
-        height = p.get_height()
-        orig_val = row['Score'] / scale_factors[row['Metric']] if scale_factors[row['Metric']] != 0 else 0
-        if not np.isnan(height):
-            ax.annotate(f'{orig_val:.2f}',
-                        (p.get_x() + p.get_width() / 2., height),
-                        ha='center', va='bottom', fontsize=10, rotation=90, xytext=(0, 2), textcoords='offset points')
-
-    ax.set_ylabel("")
-    ax.set_xlabel("")
-    ax.set_title(f"{testset} 主要属性对比", fontsize=16, pad=15)
-    ax.tick_params(axis='y', left=False, labelleft=False)  # 去掉y轴刻度
-    ax.tick_params(axis='x', labelrotation=0)
-    ax.spines['left'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.spines['top'].set_visible(False)
-    plt.legend(title="Checker", loc="upper right")
-    plt.tight_layout()
+    # 按属性分面，每个属性一张子图，最大值填满
+    g = sns.catplot(
+        data=plot_df_melt,
+        x="Checker", y="Score", hue="Checker",
+        col="Metric", kind="bar",
+        col_wrap=3, height=5, aspect=0.8, sharey=False, legend=False
+    )
+    for ax, metric in zip(g.axes.flatten(), metrics):
+        # y轴最大值设为100
+        ax.set_ylim(0, 105)
+        # 在每个bar顶部写原始数值
+        for p, orig in zip(ax.patches, plot_df_melt[plot_df_melt['Metric']==metric]['OrigScore']):
+            height = p.get_height()
+            if not np.isnan(height):
+                ax.annotate(f'{orig:.2f}',
+                            (p.get_x() + p.get_width() / 2., height),
+                            ha='center', va='bottom', fontsize=10, rotation=90, xytext=(0, 8), textcoords='offset points')
+        ax.set_ylabel("")
+        ax.set_xlabel("")
+        ax.set_title(metric, fontsize=14, pad=30)
+        ax.tick_params(axis='y', left=False, labelleft=False)
+        ax.spines['left'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['top'].set_visible(False)
+    # 增大上下两行子图间距，补充主标题
+    g.fig.subplots_adjust(hspace=1.0)
+    g.fig.suptitle(f"{testset} Checkers Metric Comparison", fontsize=18, y=1.08)
+    plt.tight_layout(rect=[0, 0, 1, 0.97])
     plt.savefig(f"{testset}_metrics_bar.png")
     plt.close()
 
