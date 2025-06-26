@@ -78,15 +78,14 @@ MIAYC项目，创新的将静态程序分析，动态内存检测，系统级别
 ![静态架构](image/静态架构.png)
 
 上图展示了MIAYC Static Analyzer的核心流程，主要包括5层:
-- IR Module Reader Layer。这一层是静态分析的前端，用于读入用户输入的IR，我们将IR Module组织成Basic Block的CFG(Control Flow Graph)后续的所有分析均基于CFG进行。同时分析得到模块中的CG(Call Graph)用于分析函数调用，分析Dominator Tree以及LoopInfo得到Basic Block的支配关系和循环关系用于针对循环和常见的程序范式执行进一步的优化与分析。
-- Program State Analysis Layer。这一层是整个静态分析的核心模块，我们将程序的CFG组织成WorkItem Queue，并通过BFS算法不断迭代分析每个WorkItem。Program State是对程序执行状态的抽象，其中包含：
+- IR Module Reader Layer。这一层是静态分析的前端，用于读入用户输入的IR和配置，我们将IR Module组织成Basic Block的CFG(Control Flow Graph)后续的所有分析均基于CFG进行。同时分析得到模块中的CG(Call Graph)用于分析函数调用，分析Dominator Tree以及LoopInfo得到Basic Block的支配关系和循环关系用于针对循环和常见的程序范式执行进一步的优化与分析。
+- Program State Analysis Layer。这一层是整个静态分析的核心模块，我们将程序的CFG组织成WorkItem Queue，并通过BFS/DFS算法不断迭代分析每个WorkItem。Program State是对程序执行状态的抽象，其中包含：
     - Env Map ： LLVM:Value * -> SymExpr的映射Map，用于描述变量到符号值的绑定关系
     - Store Map ： MemoryRegion -> SymExpr的映射Map，用于描述内存位置到符号值的储存关系
-    - SymExpr Solver与SymExpr Factory ： 用于在程序上下文状态中进行符号值的求解和生产符号值，是与符号执行层连接的桥梁
-    - Transfer Visitor与Function Summary Visitor ： 用于对每一条指令进行状态转移，其中Transfer Visitor描述的是普通指令(Alloca Load Store GEP等等)的状态转移关系，Function Summary Visitor描述的则是库函数调用(malloc,free,memcpy等)的状态转移关系。后者是连接函数摘要层的桥梁。
-  
-    通过状态分析层，我们可以遍历程序可能执行的路径并进行扩展和检查
-- Symbol Execution Layer。这一层是静态符号分析的基础，使用Z3符号执行库执行程序中抽象的符号(SymExpr)关系，通过单例类SymbolManager中的Const Cache与Expr Cache保证相同的SymExpr可以在Z3上下文中得到相同的值。
+    - Subregion Map :  MemoryRegion -> MemoryRegion的映射Map，用于描述内存区域的子区域关系
+    - Malloced / freed Map ： MemoryRegion的set，用于描述内存区域是否被分配或释放
+    - Constraint Node : 描述程序路径约的链表头节点
+- Symbol Execution Layer。这一层是静态符号分析的基础，使用Z3符号执行库执行程序中抽象的符号(SymExpr)关系，通过单例类SymbolManager中的Const Cache与Expr Cache保证相同的SymExpr可以在Z3上下文中得到相同的值，以及通过不可变约束链+按需构建求解器来进行符号求解。
 - Function Summary Layer。这一层是多语言扩展的基础，通过对库函数进行状态转移来支持对不同语言的支持。
 - Error Collection \& Report Layer。这一层是检测内存问题以及与下游沟通的关键，通过在程序进行状态转移时插入内存检测器，实现对每个指令每个上下文的内存问题检测与汇报功能，在分析检测完后会进行错误分析(Analysis)，通过分析指令中的错误范式，为每个指令与函数生成特定的分析报告，并且在Metadata中插入标记位用于指导下游动态分析的插桩。
 

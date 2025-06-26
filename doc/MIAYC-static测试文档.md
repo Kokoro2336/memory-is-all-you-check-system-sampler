@@ -376,6 +376,7 @@ TODO(这里可以做几张图)
     git clone https://github.com/arichardson/juliet-test-suite-c.git
     ```
 2. **修改编译脚本与Cmakelist.txt**: 为了进行静态工具的测试，我们需要修改原有的编译脚本和CMakeLists.txt文件，以便生成LLVM IR文件并适配MIAYC的分析流程。同时添加对Cppcheck和Clang Static Analyzer的支持。
+修改后的脚本和CmakeLists.txt文件支持只分析C语言文件，生成LLVM IR文件，在构建时运行Cppcheck和Clang Static Analyzer，并生成相应的报告文件等功能。
    
    具体修改请参考`static/test/juliet-test/changes/`目录下的文件。以下展示部分修改内容：
 ```python
@@ -525,6 +526,7 @@ foreach(SOURCE_FILE ${SOURCE_FILES})
 endforeach()
 ```
 
+
 3. **运行测试与分析报告** : 修改后的juliet脚本中已经包含了运行Cppcheck和CSA的逻辑，但是没有收集分析报的能力，同时也只能生成ir文件，无法运行miayc，因此，我们额外编写了三个脚本用来运行测试和分析报告.
 
 ```python
@@ -671,7 +673,7 @@ if __name__ == "__main__":
 
 我们在脚本中添加了对MIAYC分析报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_miayc_report.py](../static/test/juliet-test/analysis_miayc_report.py)
 
-4. **运行测试**: 使用修改后的脚本运行测试，并生成报告。以CWE121为例，运行以下命令：
+4. **运行测试**: 使用修改后的脚本运行测试，并生成报告。我们额外编写了`run_test.py`脚本，来自动化进行测试。整体流程以CWE121为例，运行以下命令：
 
 ```bash
 mkdir reports/CWE121
@@ -754,5 +756,243 @@ es "Double free" "Use-after-free"
 
 ### 3.3 测试结果
 
-本部分
+本部分将详细分析三个静态分析工具在Juliet Test Suite上的测试结果格式。我们将重点关注每个工具的检测精度、召回率、误报率以及性能表现。
 
+脚本生成的报告结构如下所示：
+```bash
+> tree
+.
+├── CWE121
+│   ├── cppcheck_analysis.output # Cppcheck结果分析报告
+│   ├── cppcheck_generation.log # Cppcheck生成日志
+│   ├── csa_analysis.output # CSA结果分析报告
+│   ├── csa_generation.log # CSA生成日志
+│   ├── miayc_analysis_l1.output # MIAYC L1分析报告
+│   ├── miayc_analysis_l2.output # MIAYC L2分析报告
+│   └── miayc_analysis_l3.output # MIAYC L3分析报告
+├── ...
+```
+其中Cppcheck和CSA包含一份分析报告(XXX_analysis.output)和一份生成日志(XXX_generation.log)，分别对应对其结果的综合分析和生成过程的日志信息。MIAYC则包含三个不同层级的分析报告，分别对应L1、L2和L3的分析结果。
+
+以CWE122的报告为例：
+```bash
+# cppcheck_analysis.output
+Will report specified errors: arrayIndexOutOfBoundsCond, arrayIndexOutOfBounds, bufferAccessOutOfBounds
+
+Analyzing 1 Cppcheck report(s)...
+
+Counting baseline files from juliet-test-suite-c/bin/CWE122/ir...
+Counting complete: Found 3340 total files.
+
+--- Cppcheck Evaluation Report ---
+Error IDs Analyzed: arrayIndexOutOfBounds, arrayIndexOutOfBoundsCond, bufferAccessOutOfBounds
+
+Total files analyzed: 3340
+  - 'bad' files (should report errors): 1670
+  - 'good' files (should not report errors): 1670
+
+--- Confusion Matrix ---
+  - True Positives (TP):  399 (Correctly identified 'bad' files)
+  - False Positives (FP):   54 (Incorrectly identified 'good' files as 'bad')
+  - True Negatives (TN): 1616 (Correctly ignored 'good' files)
+  - False Negatives (FN): 1271 (Failed to identify 'bad' files)
+
+--- Performance Metrics ---
+  - Accuracy:  60.33%
+  - Precision: 88.08%
+  - Recall:    23.89%
+  - F1-Score:  0.3759
+```
+
+报告中明确指出了分析的错误类型，测试用例总数，以及每个工具的检测结果，包括真正例（TP）、假正例（FP）、真负例（TN）和假负例（FN）。同时还计算了准确率、精确率、召回率和F1分数等精确度指标。
+
+```bash
+# cppcheck_generation.log
+-- The C compiler identification is Clang 21.0.0
+-- The CXX compiler identification is Clang 21.0.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/local/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/local/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Compiling only C files.
+-- Configuring done (6.3s)
+-- Generating done (4.3s)
+-- Build files have been written to: /home/qiuy/2025OS-proj248/static/test/juliet-test/juliet-test-suite-c/testcases/CWE122_Heap_Based_Buffer_Overflow/build
+========== generating /home/qiuy/2025OS-proj248/static/test/juliet-test/juliet-test-suite-c/testcases/CWE122_Heap_Based_Buffer_Overflow ==========
+========== Running Cppcheck on CWE122_Heap_Based_Buffer_Overflow ==========
+========== Cppcheck finished for CWE122_Heap_Based_Buffer_Overflow. Report is at /home/qiuy/2025OS-proj248/static/test/juliet-test/juliet-test-suite-c/reports/cppcheck/CWE122_Heap_Based_Buffer_Overflow.xml ==========
+	Command being timed: "./juliet.py 122 -g --only-c-files --run-cppcheck -j 8"
+	User time (seconds): 156.86
+	System time (seconds): 27.80
+	Percent of CPU this job got: 515%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:35.79
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 139552
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 4
+	Minor (reclaiming a frame) page faults: 6565675
+	Voluntary context switches: 68010
+	Involuntary context switches: 68913
+	Swaps: 0
+	File system inputs: 128
+	File system outputs: 363480
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+生成日志则详细记录了编译器信息、CMake配置过程、Cppcheck运行情况以及性能统计信息，包括用户时间、系统时间、CPU使用率等。我们通过分析生成日志来获得每个测试用例的性能数据。
+
+例如：cppcheck在CWE122的生成日志显示过程消耗总时间为35.79s，减去配置和生成的时间（6.3s + 4.3s），实际Cppcheck分析时间为25.16s。
+
+miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的分析报告。每个报告中都详细记录了相应层级的检测结果和性能数据，还包含了所有FP,FN的文件列表。在此不再赘述。
+
+### 3.4 结果分析与讨论
+
+我们测试了CWE121、CWE122、CWE401、CWE415和CWE416五个CWE漏洞类型的测试用例，以下是各个工具在Juliet Test Suite上的综合性能与准确性评估结果：
+
+TODO(放图表)
+
+从以上结果可以看出：cppcheck虽然在性能表现上极好，但由于其为源代码级分析工具，很难分析复杂的漏洞场景，导致其召回率极低，漏报严重。Clang Static Analyzer在检测精度上表现较好，但性能欠佳，尤其在处理复杂漏洞时耗时较长，并且在CWE416(use-after-free)测试集中表现欠佳。MIAYC Static Analyzer在所有内存问题测试用例中表现极佳，虽然在L1精度模式下召回率略低于CSA，但在L2和L3模式下精度和召回率均超过CSA，且性能表现优异。
+
+### 3.5 错误用例分析
+
+本节中我们将详细分析MIAYC的FP与FN错误用例，详细讨论现在MIAYC的不足之处以及未来的改进方向。
+
+#### FN(False Negative) 错误用例
+
+1. `CWE121_Stack_Based_Buffer_Overflow__CWE135_01-bad.ll`
+    ```c
+    //  CWE121_Stack_Based_Buffer_Overflow__CWE135_01.c    
+    #include "std_testcase.h"
+
+    #include <wchar.h>
+
+    #define WIDE_STRING L"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    #define CHAR_STRING "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+    #ifndef OMITBAD
+
+    void CWE121_Stack_Based_Buffer_Overflow__CWE135_01_bad()
+    {
+        void * data;
+        data = NULL;
+        /* POTENTIAL FLAW: Set data to point to a wide string */
+        data = (void *)WIDE_STRING;
+        {
+            /* POTENTIAL FLAW: treating pointer as a char* when it may point to a wide string */
+            size_t dataLen = strlen((char *)data);
+            void * dest = (void *)ALLOCA((dataLen+1) * sizeof(wchar_t));
+            (void)wcscpy(dest, data);
+            printLine((char *)dest);
+        }
+    }
+    ```
+    该测试用例是一个典型的栈基缓冲区溢出漏洞。它将一个宽字符字符串错误地处理为普通字符字符串，导致缓冲区溢出。MIAYC没有支持对宽字符串的特殊处理，导致无法正确识别该漏洞。未来可以考虑增加对宽字符字符串的支持，或在分析过程中进行类型推断，以更准确地识别此类问题。
+2. `CWE122_Heap_Based_Buffer_Overflow__sizeof_struct_01-bad.ll`
+    ```c
+    // CWE122_Heap_Based_Buffer_Overflow__sizeof_struct_01.c
+    void CWE122_Heap_Based_Buffer_Overflow__sizeof_struct_01_bad()
+    {
+        twoIntsStruct * data;
+        /* Initialize data */
+        data = NULL;
+        /* INCIDENTAL: CWE-467 (Use of sizeof() on a pointer type) */
+        /* FLAW: Using sizeof the pointer and not the data type in malloc() */
+        data = (twoIntsStruct *)malloc(sizeof(data));
+        if (data == NULL) {exit(-1);}
+        data->intOne = 1;
+        data->intTwo = 2;
+        /* POTENTIAL FLAW: Attempt to use data, which may not have enough memory allocated */
+        printStructLine(data);
+        free(data);
+    }
+  
+    ```
+    该测试用例是一个堆基缓冲区溢出漏洞。它在分配内存时使用了错误的大小计算方式，导致分配的内存不足以容纳结构体。但是本测试用例中Struct的大小在64-bit系统下的大小正好是指针的大小，在基于符号执行与IR的miayc中，由于IR中C语义的消失，无法在符号执行时检测到该漏洞(因为符号执行时只能看到指针的大小为8，而结构体的大小正好也是8，因此无法触发漏洞报告)。未来可以考虑在符号执行时增加对结构体大小的推断，或在IR转换过程中保留更多的类型信息，以便更准确地识别此类问题。
+3. `CWE401_Memory_Leak__malloc_realloc_char_01-bad.ll`
+    ```c
+    void CWE401_Memory_Leak__malloc_realloc_char_01_bad()
+    {
+        {
+            char * data = (char *)malloc(100*sizeof(char));
+            if (data == NULL) {exit(-1);}
+            /* Initialize and make use of data */
+            strcpy(data, "A String");
+            printLine(data);
+            /* FLAW: If realloc() fails, the initial memory block will not be freed() */
+            data = (char *)realloc(data, (130000)*sizeof(char));
+            if (data != NULL)
+            {
+                /* Reinitialize and make use of data */
+                strcpy(data, "New String");
+                printLine(data);
+                free(data);
+            }
+        }
+    }
+    ```
+    该测试用例是一个内存泄漏的漏洞，其假设在`realloc`失败时，原有的内存块不会被释放。MIAYC在处理`realloc`时默认假设其成功，导致无法报告该漏洞。未来可以考虑在符号执行中增加对`realloc`失败的处理逻辑，或在IR转换过程中保留更多的内存管理信息，以便更准确地识别此类问题。
+
+
+#### FP(False Positive) 错误用例
+1. CWE121_Stack_Based_Buffer_Overflow__CWE129_connect_socket_01-good.ll
+
+    ```c
+    // CWE121_Stack_Based_Buffer_Overflow__CWE129_connect_socket_01.c
+    ...
+    recvResult = recv(connectSocket, inputBuffer, CHAR_ARRAY_SIZE - 1, 0);
+    if (recvResult == SOCKET_ERROR || recvResult == 0)
+    {
+        break;
+    }
+    /* NUL-terminate the string */
+    inputBuffer[recvResult] = '\0';
+    ...
+    ```
+    miayc错误认为`inputBuffer[recvResult] = '\0';`语句可能导致栈基缓冲区溢出，实际上由于`recv`函数的返回值`recvResult`是从网络套接字读取的，且在使用前已经检查了其有效性，因此不会发生缓冲区溢出。未来可以考虑增加对网络函数返回值的特殊处理逻辑，以避免误报此类情况。
+
+2. `CWE121_Stack_Based_Buffer_Overflow__CWE806_char_alloca_loop_08-good.ll`
+    ```c
+    /* goodG2B1() - use goodsource and badsink by changing the staticReturnsTrue() to staticReturnsFalse() */
+    static void goodG2B1()
+    {
+        char * data;
+        char * dataBuffer = (char *)ALLOCA(100*sizeof(char));
+        data = dataBuffer;
+        if(staticReturnsFalse())
+        {
+            /* INCIDENTAL: CWE 561 Dead Code, the code below will never run */
+            printLine("Benign, fixed string");
+        }
+        else
+        {
+            /* FIX: Initialize data as a small buffer that as small or smaller than the small buffer used in the sink */
+            memset(data, 'A', 50-1); /* fill with 'A's */
+            data[50-1] = '\0'; /* null terminate */
+        }
+        {
+            char dest[50] = "";
+            size_t i, dataLen;
+            dataLen = strlen(data);
+            /* POTENTIAL FLAW: Possible buffer overflow if data is larger than dest */
+            for (i = 0; i < dataLen; i++)
+            {
+                dest[i] = data[i];
+            }
+            dest[50-1] = '\0'; /* Ensure the destination buffer is null terminated */
+            printLine(data);
+        }
+    }
+    ```
+    该测试用例是一个栈基缓冲区溢出漏洞的良性用例。MIAYC错误地认为`dest[i] = data[i];`语句可能导致缓冲区溢出，虽然`data`被分配为100个字符的大小，但在`goodG2B1`函数中，`data`被初始化为50个字符的字符串，因此不会发生缓冲区溢出。出现该情况的原因在于miayc在处理`strlen`是采用了保守的估计方式，直接采用了其分配大小作为长度，而没有考虑到实际的初始化内容。未来可以单独添加对字符串的支持来避免此类误报。

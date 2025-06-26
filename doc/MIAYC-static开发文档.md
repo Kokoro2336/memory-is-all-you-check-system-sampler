@@ -1,6 +1,6 @@
 # MIAYC Static Analyzer开发文档
 
-## 总体介绍
+## 1. 总体介绍
 
 MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供了以下功能：
 1. **充当项目的前端**。接收用户输入的代码和配置，进行符号执行静态分析，输出初步分析报告，并将经过特殊标记的IR传递给动态分析部分。
@@ -15,25 +15,162 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 本文档将分别介绍图示五个模块的设计思路，并提供相关的代码实现和使用示例。
 
-## 目录结构
+## 2. 工作流程
 
+大体工作流程如下：
+
+![工作流程](../image/静态流程图.png)
+
+核心算法为使用WorkList管理WorkItem，并使用BFS/DFS算法不断迭代分析每个WorkItem，再交由**每一层的具体代码**进行状态转移。当WorkItem被分析完后，进行错误分析(Analysis)，通过分析指令中的错误范式，为每个指令与函数生成特定的分析报告，并且在Metadata中插入标记位用于指导下游动态分析的插桩。
+
+
+## 3. 目录结构
+
+```bash
+> tree -L 2
+.
+├── bin 
+├── CMakeLists.txt # CMake配置文件
+├── include # 项目头文件目录
+│   ├── Analyzer.h # 结果分析器类
+│   ├── BindMap.h # 符号绑定映射类
+│   ├── Checker.h # 检查器类
+│   ├── CheckResult.h # 检查结果类
+│   ├── InstructionState.h # 指令状态类
+│   ├── InstructionStateManager.h # 指令状态管理类
+│   ├── LibFunc.h # 库函数类
+│   ├── MemoryRegionFactory.h # 内存区域工厂类
+│   ├── MemoryRegion.h # 内存区域类
+│   ├── ProgramState.h # 程序状态类
+│   ├── Solver.h # 求解器类
+│   ├── SymbolCache.h # 符号缓存类
+│   ├── SymExprFactory.h # 符号表达式工厂类
+│   ├── SymExpr.h # 符号表达式类
+│   ├── TransferVisitor.h # 转移访问者类
+│   ├── WorkItem.h # 工作项类
+│   └── WorkList.h # 工作列表类
+├── irtest # 测试用的IR文件夹
+│   ├── compile.sh
+│   ├── DoubleFree.c
+│   ├── HeapOverFlow.c
+│   ├── MemoryLeak.c
+│   ├── UseAfterFree.c
+├── main.cpp  # 主程序入口
+├── README.md
+├── src # 源代码目录
+│   ├── Analyzer.cpp
+│   ├── Checker.cpp
+│   ├── config.cpp
+│   ├── LibFunc.cpp
+│   ├── MemoryRegion.cpp
+│   ├── ProgramState.cpp
+│   ├── Solver.cpp
+│   ├── SymbolCache.cpp
+│   ├── SymExpr.cpp
+│   ├── SymExprFactory.cpp
+│   ├── TransferVisitor.cpp
+│   ├── utils.cpp
+│   └── WorkList.cpp
+├── test # 测试目录
+│   └── juliet-test
+└── utils # 工具目录
+    ├── config.h
+    ├── Def.h
+    ├── Log.h
+    └── utils.h
 ```
 
+
+## 4. IR Module Reader Layer
+
+这一层是静态分析的前端，用于读入用户输入的IR与命令IR行或配置文件。我们将IR Module组织成Basic Block的CFG(Control Flow Graph)后续的所有分析均基于CFG进行。同时分析得到模块中的CG(Call Graph)用于分析函数调用，分析Dominator Tree以及LoopInfo得到Basic Block的支配关系和循环关系用于针对循环和常见的程序范式执行进一步的优化与分析。
+
+主要代码位于`static/utils/config.h`与`static/include/WorkList.h`中。以下为主要代码片段：
+
+### 4.1 config.h
+```cpp
+struct MetadataRuleConfig {
+    double error_dangerous_threshold_ratio = 0.2;
+    int error_dubious_first_n_times = 3;
+    double warning_dangerous_threshold_ratio = 0.7;
+    double warning_dubious_first_n_min_ratio = 0.2;
+    int warning_dubious_first_n_times = 2;
+};
+
+struct ProgramConfig {
+    bool treat_warnings_as_errors = false;
+    int max_loop_times = 11;
+    int max_function_depth = 5;
+    std::string log_path = "logs/app.log";
+};
+
+// 全局单例
+class Config {
+   public:
+    static Config& getInstance() {
+        static Config instance;
+        return instance;
+    }
+    Config(const Config&) = delete;
+    Config& operator=(const Config&) = delete;
+    Config(Config&&) = delete;
+    Config& operator=(Config&&) = delete;
+
+    MetadataRuleConfig metadata_rule_config;
+    ProgramConfig program_config;
+
+    void parse(const std::string& config_file_path = "");
+
+   private:
+    Config() {}  // C++ defaults are applied here through member initialization
+
+    void apply_preset(const std::string& preset_name);
+};
+
+#define CONFIG Config::getInstance()
 ```
+我们提供了`MetadataRuleConfig`和`ProgramConfig`两个结构体来存储元数据规则配置和程序配置。用户可以通过修改这些配置来定制静态分析的行为。以及`Config`单例类来管理这些配置。用户可以通过调用`Config::getInstance()`来获取配置实例，并通过`parse`方法读取配置文件。
 
 
-## IR Module Reader Layer
+### 4.2 WorkList.h
 
-这一层是静态分析的前端，用于读入用户输入的IR，我们将IR Module组织成Basic Block的CFG(Control Flow Graph)后续的所有分析均基于CFG进行。同时分析得到模块中的CG(Call Graph)用于分析函数调用，分析Dominator Tree以及LoopInfo得到Basic Block的支配关系和循环关系用于针对循环和常见的程序范式执行进一步的优化与分析。
+```cpp
+class WorkList {
+    ...
+    std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;
+    std::map<llvm::Function*, llvm::DominatorTree> dominatorTreeCache_;
+    llvm::LoopInfo& getLoopInfo(llvm::Function* F) {
+        auto it = loopInfoCache_.find(F);
+        if (it != loopInfoCache_.end()) {
+            return it->second;
+        }
+        auto& dt = getDominatorTree(F);
+        auto& li = loopInfoCache_[F];
+        li.analyze(dt);
+        return li;
+    }
+    llvm::DominatorTree& getDominatorTree(llvm::Function* F) {
+        auto it = dominatorTreeCache_.find(F);
+        if (it != dominatorTreeCache_.end()) {
+            return it->second;
+        }
+        auto& dt = dominatorTreeCache_[F];
+        dt.recalculate(*F);
+        return dt;
+    }
+    ...
+}
+```
+`WorkList.h`中提供了基本的API接口，包括获取循环信息和支配树信息的接口。这些接口可以帮助我们在静态分析过程中快速获取所需的程序结构信息，从而提高分析效率和精度。
 
 <!-- TODO(qiuy) 这一部分需要等基本开发完后进一步补充 -->
 
 ## Program State Analysis Layer
 
-这一层是静态分析的核心模块，我们使用`WorkItem`和`ProgramState`两个核心类来组织和管理程序状态分析。我们将会详细讨论这部分的设计思路和实现细节。
+这一层是静态分析的核心模块，我们使用`WorkList`,`WorkItem`,`ProgramState`三个核心类来组织和管理程序状态分析。我们将会详细讨论这部分的设计思路和实现细节。
 
 在介绍这两个核心类之前，我们先介绍一下本项目符号执行的基础类：`SymExpr`与`MemoryRegion`。这两个类分别是对程序中抽象符号值的建模和内存的建模。
-`SymExpr`类用于表示程序中的符号值，它可以是一个变量、常量或指针。`MemoryRegion`类用于表示程序中的内存区域，它可以是一个变量的内存位置、数组或结构体等。
+`SymExpr`类用于表示程序中的符号值，它可以是一个变量、常量或指针。`MemoryRegion`类用于表示程序中的内存区域，它可以是一个变量的内存位置、数组或结构体甚至是一段函数代码段。
 
 ### SymExpr
 
