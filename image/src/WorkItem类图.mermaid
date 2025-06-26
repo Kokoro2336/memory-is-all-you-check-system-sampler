@@ -1,0 +1,31 @@
+classDiagram
+    direction LR
+    class WorkItem {
+        +ProgramStatePtr state
+        +CallStack_t callStack
+        +WorkItemState workState
+        +getState() ProgramStatePtr
+        +getBB() BasicBlock*
+        +getNextIt() iterator&
+    }
+
+    class WorkItemState {
+        +BasicBlock* BB
+        +iterator nextIt
+        +Function* currFunc
+        +int loopHeaderVisitCount
+    }
+
+    class CallFrame {
+        +WorkItemState callState
+        +CallInst* callInst
+    }
+    
+    class ProgramState {
+        <<concept>>
+    }
+
+    WorkItem o-- "1" ProgramState : state
+    WorkItem o-- "1" WorkItemState : workState
+    WorkItem o-- "0..*" CallFrame : callStack
+    CallFrame o-- "1" WorkItemState : callState
