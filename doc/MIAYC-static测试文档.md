@@ -754,5 +754,24 @@ es "Double free" "Use-after-free"
 
 ### 3.3 测试结果
 
-本部分
+我们进一步将MIAYC的三个不同的测试精度l1, l2, l3与CppChecker和CSA的性能对比绘制成了图表，结果如下：
 
+* CWE121
+![](../image/test_result/CWE121_metrics_bar.png)
+
+* CWE122
+![](../image/test_result/CWE122_metrics_bar.png)
+
+* CWE401
+![](../image/test_result/CWE401_metrics_bar.png)
+
+* CWE415
+![](../image/test_result/CWE415_metrics_bar.png)
+
+* CWE416
+![](../image/test_result/CWE416_metrics_bar.png)
+
+从上面的图表我们可以清晰的看出：
+* CppChecker的耗时最少，性能最优，但F1-Score极低，正确率和精确率都一般，并且召回次数极少，易产生大量漏洞
+* CSA的正确率和精确率都不错，F1-Score和召回率表现良好，但耗时远超其它工具，性能最差
+* MIAYC拥有最高的正确率和精确率，F1-Score和召回率表现良好，同时拥有媲美CppChecker的低耗时，性能极佳，在所有参数上都有着很强的优势。
