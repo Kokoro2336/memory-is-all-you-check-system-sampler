@@ -24,8 +24,8 @@ from collections import defaultdict
 # 配置参数
 TEST_IR_ROOT = "./juliet-test-ir"
 RESULTS_DIR = "./asan_perf_results"
-OLD_CLANG = "~/llvm-original/clang"  # 旧版Clang路径
-NEW_CLANG = "~/llvm-build/bin/clang"  # 新版Clang路径
+OLD_CLANG = "clang"  # 旧版Clang路径
+NEW_CLANG = "clang"  # 新版Clang路径
 PERF_EVENTS = [
     "instructions",
     "cycles",
@@ -62,7 +62,7 @@ def compile_test_case(cwe, ir_file, clang_path, mode):
     cmd = [
         clang_path,
         "-fsanitize=address",
-        "-mllvm", ir_path,
+         ir_path,
         "-o", bin_path
     ]
     
@@ -110,23 +110,23 @@ def run_perf_test(bin_path, run_id):
     # 解析性能数据
     perf_data = {}
     for line in result.stdout.split('\n'):
-        if line.startswith("#') or not line.strip():
-            continue
-            
-        # 解析perf统计
-        if ',' in line:
+        # 统一处理 perf 的 CSV 格式输出
+        if re.match(r'^\d+[\.\d]*,.*', line):  # 匹配数字开头的行
             parts = line.split(',')
-            if len(parts) > 2 and parts[2] in PERF_EVENTS:
+            if len(parts) >= 3:
+                event = parts[2].strip()
                 try:
-                    perf_data[parts[2]] = float(parts[0].replace('%', ''))
+                    # 移除千分位逗号 (e.g., "1,000" -> 1000)
+                    value = float(parts[0].replace(',', '').replace('%', ''))
+                    perf_data[event] = value
                 except ValueError:
                     pass
         
-        # 解析ASan内存信息
+        # 强化 ASan 内存解析
         if "shadow memory" in line:
-            match = re.search(r'0x[0-9a-f]+ \(([0-9]+)\)', line)
+            match = re.search(r'(\d+)\s*KB', line)  # 匹配 "1234 KB"
             if match:
-                perf_data["shadow_mem"] = int(match.group(1)) / 1024  # KB
+                perf_data["shadow_mem"] = int(match.group(1))
     
     # 添加执行时间
     perf_data["exec_time"] = time.time() - start_time
@@ -167,7 +167,7 @@ def analyze_ir(ir_path, clang_path):
         if "Number of " in line:
             parts = line.split('-')
             if len(parts) > 1:
-                metric = parts[1].strip().split(':')[0]
+                metric = re.sub(r'Number\s+of\s+', '', parts[1].split(':')[0]).lower().strip()     
                 value = re.search(r'\d+', parts[0])
                 if value:
                     ir_stats[metric] = int(value.group(0))
@@ -180,6 +180,25 @@ def analyze_ir(ir_path, clang_path):
 
 def generate_visualizations(df):
     """生成可视化报告"""
+    # 确保 value 列是数值类型
+    # 在绘图代码中添加空值处理
+    instr_df = df[df['metric'] == 'instructions'].dropna(subset=['value'])
+    if instr_df.empty:
+        print("跳过指令数图表：无有效数据")
+    else:
+        instr_df.groupby(...).plot(...)
+    df['value'] = pd.to_numeric(df['value'], errors='coerce')  # 转换失败设为NaN
+    
+    # 在绘图前检查数据
+    for chart_data in [('exec_time', '执行时间对比'), 
+                      ('instructions', '指令数对比'),
+                      ('shadow_mem', '影子内存占用')]:
+        metric, title = chart_data
+        subset = df[df['metric'] == metric]
+        if subset['value'].isnull().all():
+            print(f"警告: {metric} 数据全为NaN，跳过 {title}")
+            continue
+
     pdf_path = os.path.join(RESULTS_DIR, "asan_performance_report.pdf")
     with PdfPages(pdf_path) as pdf:
         plt.figure(figsize=(12, 8))
@@ -192,40 +211,40 @@ def generate_visualizations(df):
         plt.ylabel('时间 (秒)')
         plt.xticks(rotation=45)
         
-        # 指令数对比
-        plt.subplot(2, 2, 2)
-        instr_df = df[df['metric'] == 'instructions']
-        instr_df.groupby(['test_case', 'mode'])['value'].mean().unstack().plot(
-            kind='bar', title='指令数对比')
-        plt.ylabel('指令数')
-        plt.xticks(rotation=45)
+        # # 指令数对比
+        # plt.subplot(2, 2, 2)
+        # instr_df = df[df['metric'] == 'instructions']
+        # instr_df.groupby(['test_case', 'mode'])['value'].mean().unstack().plot(
+        #     kind='bar', title='指令数对比')
+        # plt.ylabel('指令数')
+        # plt.xticks(rotation=45)
         
-        # 内存开销对比
-        plt.subplot(2, 2, 3)
-        mem_df = df[df['metric'] == 'shadow_mem']
-        mem_df.groupby(['test_case', 'mode'])['value'].mean().unstack().plot(
-            kind='bar', title='影子内存占用')
-        plt.ylabel('内存 (KB)')
-        plt.xticks(rotation=45)
+        # # 内存开销对比
+        # plt.subplot(2, 2, 3)
+        # mem_df = df[df['metric'] == 'shadow_mem']
+        # mem_df.groupby(['test_case', 'mode'])['value'].mean().unstack().plot(
+        #     kind='bar', title='影子内存占用')
+        # plt.ylabel('内存 (KB)')
+        # plt.xticks(rotation=45)
         
-        # 分支预测失误率
-        plt.subplot(2, 2, 4)
-        branch_df = df[df['metric'] == 'branch-misses']
-        cache_ref = df[df['metric'] == 'cache-references']
-        merged = pd.merge(
-            branch_df, cache_ref, 
-            on=['test_case', 'mode', 'run_id'], 
-            suffixes=('_miss', '_ref')
-        )
-        merged['miss_ratio'] = merged['value_miss'] / merged['value_ref'] * 100
-        merged.groupby(['test_case', 'mode'])['miss_ratio'].mean().unstack().plot(
-            kind='bar', title='分支预测失误率')
-        plt.ylabel('失误率 (%)')
-        plt.xticks(rotation=45)
+        # # 分支预测失误率
+        # plt.subplot(2, 2, 4)
+        # branch_df = df[df['metric'] == 'branch-misses']
+        # cache_ref = df[df['metric'] == 'cache-references']
+        # merged = pd.merge(
+        #     branch_df, cache_ref, 
+        #     on=['test_case', 'mode', 'run_id'], 
+        #     suffixes=('_miss', '_ref')
+        # )
+        # merged['miss_ratio'] = merged['value_miss'] / merged['value_ref'] * 100
+        # merged.groupby(['test_case', 'mode'])['miss_ratio'].mean().unstack().plot(
+        #     kind='bar', title='分支预测失误率')
+        # plt.ylabel('失误率 (%)')
+        # plt.xticks(rotation=45)
         
-        plt.tight_layout()
-        pdf.savefig()
-        plt.close()
+        # plt.tight_layout()
+        # pdf.savefig()
+        # plt.close()
         
         # IR特征变化热力图
         ir_metrics = ['instructions', 'basic blocks', 'functions']
@@ -319,6 +338,7 @@ def main():
         df.to_csv(os.path.join(RESULTS_DIR, "perf_results.csv"), index=False)
     
     # 5. 生成可视化报告
+    # 在绘图代码中添加空值处理
     print("生成可视化报告...")
     generate_visualizations(df)
     print(f"测试完成! 结果保存在: {RESULTS_DIR}")
