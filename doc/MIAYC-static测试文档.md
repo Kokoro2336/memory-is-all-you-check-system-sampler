@@ -861,7 +861,17 @@ miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的
 
 我们测试了CWE121、CWE122、CWE401、CWE415和CWE416五个CWE漏洞类型的测试用例，以下是各个工具在Juliet Test Suite上的综合性能与准确性评估结果：
 
-TODO(放图表)
+* CWE122
+![](../image/test_result/CWE122_metrics_bar.png)
+
+* CWE401
+![](../image/test_result/CWE401_metrics_bar.png)
+
+* CWE415
+![](../image/test_result/CWE415_metrics_bar.png)
+
+* CWE416
+![](../image/test_result/CWE416_metrics_bar.png)
 
 从以上结果可以看出：cppcheck虽然在性能表现上极好，但由于其为源代码级分析工具，很难分析复杂的漏洞场景，导致其召回率极低，漏报严重。Clang Static Analyzer在检测精度上表现较好，但性能欠佳，尤其在处理复杂漏洞时耗时较长，并且在CWE416(use-after-free)测试集中表现欠佳。MIAYC Static Analyzer在所有内存问题测试用例中表现极佳，虽然在L1精度模式下召回率略低于CSA，但在L2和L3模式下精度和召回率均超过CSA，且性能表现优异。
 
