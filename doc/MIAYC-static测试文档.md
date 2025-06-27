@@ -351,13 +351,24 @@ scan-build: 17 bugs found.
 * 召回率 (Recall) = TP / (TP + FN)
 * F1-Score = 2 * (Precision * Recall) / (Precision + Recall)
 
+下面是各个测试的性能对比图：
+* DoubleFree.c:
+![](../image/basic_test_result/DoubleFree_detailed_comparison.png)
+* HeapOverFlow.c:
+![](../image/basic_test_result/HeapOverFlow_detailed_comparison.png)
+* MemoryLeak.c:
+![](../image/basic_test_result/MemoryLeak_detailed_comparison.png)
+* UseAfterFree.c:
+![](../image/basic_test_result/UseAfterFree_detailed_comparison.png)
+
+最后是总的性能对照图：
+![](../image/basic_test_result/summary_performance_comparison.png)
+
 从上表可以清晰地看出：
 
 - MIAYC 在我们自建的irtest测试集上表现完美，F1-Score达到1.0，意味着它不仅没有漏报任何一个我们设计的漏洞（召回率100%），也没有对任何一个安全的反例产生误报（精确率100%）。
 - Clang Static Analyzer (CSA) 表现非常出色，F1-Score接近0.89，展现了强大的检测能力，但存在少量漏报和误报，且性能开销最大。
 - Cppcheck 虽然运行速度极快且没有误报，但其召回率非常低（仅22.4%），漏掉了大量的复杂漏洞场景，表明其检测深度有限。
-
-TODO(这里可以做几张图)
 
 ## 3. 性能与准确性评估(Juliet Test Suite)
 
