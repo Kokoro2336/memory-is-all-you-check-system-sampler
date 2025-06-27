@@ -1010,3 +1010,170 @@ miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的
     }
     ```
     该测试用例是一个栈基缓冲区溢出漏洞的良性用例。MIAYC错误地认为`dest[i] = data[i];`语句可能导致缓冲区溢出，虽然`data`被分配为100个字符的大小，但在`goodG2B1`函数中，`data`被初始化为50个字符的字符串，因此不会发生缓冲区溢出。出现该情况的原因在于miayc在处理`strlen`是采用了保守的估计方式，直接采用了其分配大小作为长度，而没有考虑到实际的初始化内容。未来可以单独添加对字符串的支持来避免此类误报。
+
+## 4. 深层性能评估(C Code Generation)
+### 4.1 测试目的
+
+前序基于Juliet测试集的评估，验证了MIAYC在真实漏洞场景下的高精度与高召回率。然而，为了更科学地量化分析器的性能瓶颈与扩展能力，我们设计并实现了一套系统的、可自动化的深度性能测试方案。
+
+该方案的核心是**控制变量法**。我们利用定制的Python脚本（`CGener.py`）生成具有精确可控复杂度特征的C语言基准测试程序。通过系统性地改变单一复杂度维度（如分支深度、函数数量等），并使用自动化测试脚本（`run_test.py`）对MIAYC、Cppcheck及Clang Static Analyzer (CSA)进行分析，我们得以独立地观察每个因素对分析器性能（CPU时间、内存消耗）的影响，从而揭示其内在的性能模型与扩展性。
+
+### 4.2 性能评估维度
+
+我们从代码的关键特征维度出发，定义了以下测试变量，以全面评估各分析器的性能表现。
+
+| 评估维度             | 自变量 (Independent Variables) | 因变量 (Dependent Variables)              |
+| :------------------- | :----------------------------- | :---------------------------------------- |
+| **控制流复杂度**     | **分支嵌套深度**               | **CPU时间 (s)**: 进程消耗的用户态CPU时间  |
+| **代码规模与数据流** | **函数数量/代码行数**          | **峰值内存 (MB)**: 进程占用的最大物理内存 |
+| **数据流复杂度**     | **指针别名数量**               |                                           |
+
+### 4.3 测试方法与自动化流程
+
+为确保测试的科学性、可重复性与高效性，我们设计并实现了一套完整的自动化测试流程。该流程由两个核心Python脚本驱动：`CGener.py`负责生成基准测试程序，`run_test.py`负责编排和执行整个测试过程。
+
+#### 4.3.1 基准程序生成 (`CGener.py`)
+
+`CGener.py`是一个参数化的C代码生成器，其核心职责是根据输入的复杂度指标，动态创建符合要求的C语言源文件。
+
+*   **设计思路**：脚本的核心是一个`CCodeGenerator`类，它接收多个命令行参数，如`--num-functions`, `--branch-depth`, `--num-aliases`等。通过模块化的方法，脚本可以独立或组合地生成包含特定数量函数、特定嵌套深度分支以及特定数量指针别名的代码。这种设计完美地支持了**控制变量法**，使我们能够精确地构造出仅在单一维度上存在差异的测试用例。
+*   **功能特性**：
+    *   **控制流生成**：可生成具有指定嵌套深度的`if-else`分支结构，用于模拟路径爆炸场景。
+    *   **数据流生成**：可生成包含指定数量指针别名的代码，用于测试分析器对内存别名的处理能力。
+    *   **规模生成**：可生成包含指定数量函数和函数内负载的代码，用于测试过程间分析和大规模代码的扩展性。
+    *   **避免编译器优化**：通过使用`rand()`等运行时值，确保生成的代码逻辑在编译期不会被优化，从而真实地对静态分析器的符号执行引擎构成挑战。
+
+* **示例代码**
+    ```python
+    def _generate_workload_unit(self, indent):
+            """
+            生成一个工作单元，可能包含算术、数组、内存或指针别名操作。
+            """
+            # 增加指针别名在工作负载中的出现概率
+            choices = ['arithmetic', 'array', 'memory', 'alias', 'alias']
+            workload_type = random.choice(choices)
+
+            if workload_type == 'arithmetic':
+                var = self._get_unique_var()
+                op = random.choice(['+', '-', '*', '/'])
+                val1 = f"(rand() % 100)"
+                val2 = random.randint(1, 10) if op == '/' else random.randint(1, 100)
+                self._add_line(f"int {var} = {val1} {op} {val2};", indent)
+                self._add_line(f"{self.global_sink_var} += {var};", indent)
+
+            elif workload_type == 'array':
+                arr_name = self._get_unique_var("arr")
+                index = random.randint(0, 9)
+                self._add_line(f"int {arr_name}[10];", indent)
+                self._add_line(f"{arr_name}[{index}] = rand();", indent)
+                self._add_line(f"{self.global_sink_var} += {arr_name}[{index}];", indent)
+
+            elif workload_type == 'memory':
+                ptr_name = self._get_unique_var("ptr")
+                self._add_line(f"char* {ptr_name} = (char*)malloc(16);", indent)
+                self._add_line(f"if ({ptr_name} != NULL) {{", indent)
+                self._add_line(f"strcpy({ptr_name}, \"hello\");", indent + 1)
+                self._add_line(f"free({ptr_name});", indent + 1)
+                self._add_line("}", indent)
+        
+            elif workload_type == 'alias':
+                num_aliases = self.config.get("num_aliases", 3) # 在函数中生成较少的别名
+                if num_aliases > 0:
+                    self.generate_pointer_aliases(indent, num_aliases)
+
+    ```
+    该代码片段展示了如何生成一个测试用的C代码片段。它随机选择生成算术运算、数组操作、内存分配或指针别名等工作负载单元，并将其添加到代码中。通过这种方式，我们可以灵活地控制生成代码的复杂度和特征。
+
+* **示例结果**
+
+    执行以下指令以获得一个实例生成文件：
+    ```bash
+    > python CGener.py -o benchmark_default.c --num-functions 1 --workload-per-func 2 --branch-depth 1 --num-aliases 2
+    ```
+    生成的`benchmark_default.c`文件内容如下：
+    ```c
+    #include <stdio.h>
+    #include <stdlib.h>
+    #include <string.h>
+
+    int g_sink = 0; // 全局变量，用于消耗局部变量避免警告
+
+    void func0_0() {
+        int var_1 = (rand() % 100) / 6;
+        g_sink += var_1;
+        int var_2 = (rand() % 100) - 28;
+        g_sink += var_2;
+    }
+
+    int main(int argc, char* argv[]) {
+        srand(argc); // 使用运行时值初始化随机种子
+        // --- 顶层控制流复杂度测试 ---
+        int var_3 = rand();
+        if (var_3 % 2 == 0) {
+            int target_4 = rand() % 50;
+            int *p0_5 = &target_4;
+            int *p1_6 = &target_4;
+            (*p0_5) += 4;
+            (*p1_6) += 3;
+            g_sink += *p1_6;
+        } else {
+            char* ptr_7 = (char*)malloc(16);
+            if (ptr_7 != NULL) {
+                strcpy(ptr_7, "hello");
+                free(ptr_7);
+            }
+        }
+        // --- 结束控制流复杂度测试 ---
+
+        // --- 调用包含数据流复杂度的函数 ---
+        func0_0();
+        // --- 结束函数调用 ---
+
+        printf("Benchmark finished. Sink value: %d\n", g_sink);
+        return 0;
+    }
+    ```
+#### 4.3.2 自动化测试执行 (`run_test.py`)
+
+`run_test.py`是整个深度性能评估的指挥中心。它自动化了从生成代码到分析结果的全过程。
+
+*   **工作流程**：
+    1.  **参数解析**：脚本接收用户指定的测试维度（如`--dimension branch-depth`）和该维度的测试范围（如`--range 0 12 2`）。用户还可以指定其他维度的默认值以及输出文件名。
+    2.  **循环测试**：脚本根据指定的范围和步长进行循环。在每次循环中：
+        a. **调用`CGener.py`**：传入当前循环的参数值以及其他维度的默认值，生成一个临时的C源文件。
+        b. **执行分析**：依次调用MIAYC、Cppcheck和Clang Static Analyzer (CSA)对生成的C文件进行分析。
+        c. **性能测量**：每个分析命令都由系统工具`/usr/bin/time -v`进行包装，从而精确捕获其**用户态CPU时间**和**峰值常驻内存**。
+        d. **结果聚合**：脚本解析`time`命令的输出，并将性能数据连同当前的测试参数（如维度、值、代码行数、各参数默认值等）一同写入一个CSV文件中。
+    3.  **自动清理**：在所有测试任务完成后，脚本会自动删除所有生成的临时文件和目录，保持工作区整洁。
+
+
+*   **使用方法**：
+    通过命令行可以灵活地启动不同维度的测试。以下为本次评估中使用的核心命令示例：
+
+    *   **测试分支深度**:
+        ```bash
+        ./run_test.py  --branch-depth-range 1 8 1 --workers 6 -o reports/branch1_8.csv
+        ```
+        此命令将测试分支深度从1到8（步长为1）的变化。脚本会自动生成相应的C代码，并对其进行分析。
+
+    *   **测试函数数量**:
+        ```bash
+        ./run_test.py --num-functions-range 100 400 10 --branch-depth-range 1 2 1 --workers 6 -o reports/function100_400.csv
+        ```
+        此命令将测试函数数量从100到400（步长为10），并且分支深度为1或2。脚本会生成相应的C代码并进行分析。
+
+    *   **测试指针别名数量**:
+        ```bash
+        ./run_test.py --num-aliases-range 1 20 1 --branch-depth-range 1 2 1 --workers 6 -o reports/alias1_20.csv
+        ```
+        此命令将测试指针别名数量从1到20（步长为1），并且分支深度为1或2。脚本会生成相应的C代码并进行分析。
+
+### 4.4 数据收集分析
+
+自动化流程的最终产物是一个结构化的CSV文件。该文件详细记录了每一次测试运行的所有相关数据，其列结构如下：
+`Run,FileLines,Tool,CPUTime_s,MaxMemory_MB,num_functions,workload_per_func,branch_depth,num_aliases`
+
+TODO(确定分析维度并绘图)
+
+
+### 4.5 结论 

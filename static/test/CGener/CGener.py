@@ -1,0 +1,202 @@
+import argparse
+import random
+import sys
+
+class CCodeGenerator:
+    """
+    一个用于生成具有可控复杂度的C语言基准测试代码的类。
+    指针别名等数据流复杂度集成在普通函数中。
+    嵌套分支等控制流复杂度被限制在顶层main函数中生成。
+    """
+    def __init__(self, **kwargs):
+        self.config = kwargs
+        self.code_lines = []
+        self.func_names = []
+        self.var_counter = 0
+        self.global_sink_var = "g_sink"
+
+    def _get_unique_var(self, prefix="var"):
+        """生成一个唯一的变量/函数名"""
+        name = f"{prefix}_{self.var_counter}"
+        self.var_counter += 1
+        return name
+
+    def _add_line(self, line, indent=0):
+        """添加一行带缩进的代码"""
+        self.code_lines.append("    " * indent + line)
+
+    def _generate_workload_unit(self, indent):
+        """
+        生成一个工作单元，可能包含算术、数组、内存或指针别名操作。
+        """
+        # 增加指针别名在工作负载中的出现概率
+        choices = ['arithmetic', 'array', 'memory', 'alias', 'alias']
+        workload_type = random.choice(choices)
+
+        if workload_type == 'arithmetic':
+            var = self._get_unique_var()
+            op = random.choice(['+', '-', '*', '/'])
+            val1 = f"(rand() % 100)"
+            val2 = random.randint(1, 10) if op == '/' else random.randint(1, 100)
+            self._add_line(f"int {var} = {val1} {op} {val2};", indent)
+            self._add_line(f"{self.global_sink_var} += {var};", indent)
+
+        elif workload_type == 'array':
+            arr_name = self._get_unique_var("arr")
+            index = random.randint(0, 9)
+            self._add_line(f"int {arr_name}[10];", indent)
+            self._add_line(f"{arr_name}[{index}] = rand();", indent)
+            self._add_line(f"{self.global_sink_var} += {arr_name}[{index}];", indent)
+
+        elif workload_type == 'memory':
+            ptr_name = self._get_unique_var("ptr")
+            self._add_line(f"char* {ptr_name} = (char*)malloc(16);", indent)
+            self._add_line(f"if ({ptr_name} != NULL) {{", indent)
+            self._add_line(f"strcpy({ptr_name}, \"hello\");", indent + 1)
+            self._add_line(f"free({ptr_name});", indent + 1)
+            self._add_line("}", indent)
+        
+        elif workload_type == 'alias':
+            num_aliases = self.config.get("num_aliases", 3) # 在函数中生成较少的别名
+            if num_aliases > 0:
+                self.generate_pointer_aliases(indent, num_aliases)
+
+    def generate_headers(self):
+        """生成必要的头文件和全局变量"""
+        self._add_line("#include <stdio.h>")
+        self._add_line("#include <stdlib.h>")
+        self._add_line("#include <string.h>")
+        self._add_line("")
+        self._add_line(f"int {self.global_sink_var} = 0; // 全局变量，用于消耗局部变量避免警告")
+        self._add_line("")
+
+    def generate_nested_branches(self, indent, depth):
+        """递归生成嵌套的if-else分支，其叶子节点将包含简单的工作负载。"""
+        if depth <= 0:
+            self._generate_workload_unit(indent)
+            return
+
+        var = self._get_unique_var()
+        self._add_line(f"int {var} = rand();", indent)
+        self._add_line(f"if ({var} % 2 == 0) {{", indent)
+        self.generate_nested_branches(indent + 1, depth - 1)
+        self._add_line("} else {", indent)
+        self.generate_nested_branches(indent + 1, depth - 1)
+        self._add_line("}", indent)
+
+    def generate_pointer_aliases(self, indent, num_aliases):
+        """生成指针别名场景，作为工作负载的一部分。"""
+        target_var = self._get_unique_var("target")
+        self._add_line(f"int {target_var} = rand() % 50;", indent)
+        
+        pointers = []
+        for i in range(num_aliases):
+            ptr_name = self._get_unique_var(f"p{i}")
+            pointers.append(ptr_name)
+            self._add_line(f"int *{ptr_name} = &{target_var};", indent)
+
+        for ptr in pointers:
+            self._add_line(f"(*{ptr}) += {random.randint(1, 5)};", indent)
+        
+        # 将最终结果存入全局变量
+        self._add_line(f"{self.global_sink_var} += *{random.choice(pointers)};", indent)
+
+    def generate_function_with_workload(self, func_name, workload_per_func):
+        """生成一个包含多种工作负载（包括指针别名）的函数。"""
+        self._add_line(f"void {func_name}() {{")
+        for _ in range(workload_per_func):
+            self._generate_workload_unit(1)
+        self._add_line("}")
+        self._add_line("")
+
+    def generate(self):
+        """生成完整的C代码"""
+        self.generate_headers()
+
+        # 1. 生成一系列包含数据流复杂度的函数
+        num_functions = self.config.get("num_functions", 5)
+        workload_per_func = self.config.get("workload_per_func", 5)
+        for i in range(num_functions):
+            func_name = self._get_unique_var(f"func{i}")
+            self.func_names.append(func_name)
+            self.generate_function_with_workload(func_name, workload_per_func)
+
+        # 2. 生成主函数
+        self._add_line("int main(int argc, char* argv[]) {")
+        self._add_line("srand(argc); // 使用运行时值初始化随机种子", 1)
+
+        # 3. 在main函数中独立生成顶层的控制流复杂度
+        branch_depth = self.config.get("branch_depth", 0)
+        if branch_depth > 0:
+            self._add_line("// --- 顶层控制流复杂度测试 ---", 1)
+            self.generate_nested_branches(1, branch_depth)
+            self._add_line("// --- 结束控制流复杂度测试 ---\n", 1)
+
+
+        # 4. 在main函数中调用所有生成的函数
+        if self.func_names:
+            self._add_line("// --- 调用包含数据流复杂度的函数 ---", 1)
+            for func_name in self.func_names:
+                self._add_line(f"{func_name}();", 1)
+            self._add_line("// --- 结束函数调用 ---\n", 1)
+
+
+        self._add_line("printf(\"Benchmark finished. Sink value: %d\\n\", g_sink);", 1)
+        self._add_line("return 0;", 1)
+        self._add_line("}")
+
+        return "\n".join(self.code_lines)
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate C benchmark code with controllable complexity.",
+        formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument(
+        "-o", "--output",
+        default="benchmark.c",
+        help="Output C file name (default: benchmark.c)"
+    )
+    parser.add_argument(
+        "--num-functions",
+        type=int, default=5,
+        help="Number of separate functions to generate."
+    )
+    parser.add_argument(
+        "--workload-per-func",
+        type=int, default=10,
+        help="Approximate number of simple statements inside each function."
+    )
+    parser.add_argument(
+        "--branch-depth",
+        type=int, default=3,
+        help="The nesting depth of if-else statements."
+    )
+    parser.add_argument(
+        "--num-aliases",
+        type=int, default=5,
+        help="Number of pointer aliases pointing to the same variable."
+    )
+
+    args = parser.parse_args()
+
+    generator = CCodeGenerator(
+        num_functions=args.num_functions,
+        workload_per_func=args.workload_per_func,
+        branch_depth=args.branch_depth,
+        num_aliases=args.num_aliases
+    )
+    
+    c_code = generator.generate()
+
+    try:
+        with open(args.output, "w") as f:
+            f.write(c_code)
+        print(f"Successfully generated benchmark code to '{args.output}'")
+    except IOError as e:
+        print(f"Error writing to file {args.output}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
