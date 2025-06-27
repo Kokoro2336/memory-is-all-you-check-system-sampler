@@ -90,7 +90,6 @@ def plot_for_testset(testset, df):
     # 只保留需要的指标
     metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)"]
     plot_df = df.copy()
-
     # 针对每个属性，自动计算放大倍数，使每个属性的最大值填满该属性的y轴（每个属性独立归一化到100）
     scale_factors = {}
     for col in metrics:
@@ -101,48 +100,41 @@ def plot_for_testset(testset, df):
             factor = 1
         scale_factors[col] = factor
         plot_df[col] = plot_df[col].apply(lambda v: v * factor if pd.notnull(v) else v)
-
     # melt后，分属性分别设置y轴上限
     plot_df_melt = plot_df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="Score")
     orig_df_melt = df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="OrigScore")
     plot_df_melt["OrigScore"] = orig_df_melt["OrigScore"]
-
-    # 按属性分面，每个属性一张子图，最大值填满
+    # 横向分面条形图
     g = sns.catplot(
         data=plot_df_melt,
-        x="Checker", y="Score", hue="Checker",
+        y="Checker", x="Score", hue="Checker",
         col="Metric", kind="bar",
-        col_wrap=3, height=5, aspect=0.8, sharey=False, legend=False
+        col_wrap=3, height=5, aspect=0.8, sharex=False, legend=False, orient="h"
     )
     for ax, metric in zip(g.axes.flatten(), metrics):
-        # y轴最大值设为100
-        ax.set_ylim(0, 105)
-        # 在每个bar顶部写原始数值
+        ax.set_xlim(0, 105)
         for p, orig in zip(ax.patches, plot_df_melt[plot_df_melt['Metric']==metric]['OrigScore']):
-            height = p.get_height()
-            if not np.isnan(height):
+            width = p.get_width()
+            if not np.isnan(width):
                 ax.annotate(f'{orig:.2f}',
-                            (p.get_x() + p.get_width() / 2., height),
-                            ha='center', va='bottom', fontsize=10, rotation=90, xytext=(0, 8), textcoords='offset points')
-        ax.set_ylabel("")
+                            (width, p.get_y() + p.get_height() / 2.),
+                            ha='left', va='center', fontsize=10, xytext=(8, 0), textcoords='offset points')
         ax.set_xlabel("")
+        ax.set_ylabel("")
         ax.set_title(metric, fontsize=14, pad=30)
-        ax.tick_params(axis='y', left=False, labelleft=False)
+        ax.tick_params(axis='x', bottom=False, labelbottom=False)
         ax.spines['left'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['top'].set_visible(False)
-    # 增大上下两行子图间距，补充主标题
-    g.fig.subplots_adjust(hspace=1.0)
-    g.fig.suptitle(f"{testset} Checkers Metric Comparison", fontsize=18, y=1.08)
-    plt.tight_layout(rect=[0, 0, 1, 0.97])
+    g.fig.subplots_adjust(hspace=0.3, top=0.85)
+    g.fig.suptitle(f"{testset} Checkers Comparison", fontsize=20, y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
     plt.savefig(f"{testset}_metrics_bar.png")
     plt.close()
 
 def plot_summary_bar(df_list, testsets):
-    # 汇总所有测试集的结果
     metrics = ["Accuracy", "Precision", "Recall", "F1-Score", "Elapsed Time (s)"]
     summary = {"Checker": [], "Accuracy": [], "Precision": [], "Recall": [], "F1-Score": [], "Elapsed Time (s)": []}
-    # 统计 Cppcheck、CSA
     for checker in ["Cppcheck", "CSA"]:
         vals = {m: [] for m in metrics}
         for df in df_list:
@@ -153,7 +145,6 @@ def plot_summary_bar(df_list, testsets):
         summary["Checker"].append(checker)
         for m in metrics:
             summary[m].append(np.nanmean(vals[m]) if vals[m] else np.nan)
-    # 统计 MIAYC（3个精度合并）
     vals = {m: [] for m in metrics}
     for df in df_list:
         miayc_rows = df[df["Checker"].str.startswith("MI-AYC")]
@@ -162,9 +153,7 @@ def plot_summary_bar(df_list, testsets):
     summary["Checker"].append("MI-AYC (avg)")
     for m in metrics:
         summary[m].append(np.nanmean(vals[m]) if vals[m] else np.nan)
-    # 画总表
     summary_df = pd.DataFrame(summary)
-    # 每个属性独立归一化到最大为100
     scale_factors = {}
     for col in metrics:
         col_max = summary_df[col].max()
@@ -174,35 +163,33 @@ def plot_summary_bar(df_list, testsets):
             factor = 1
         scale_factors[col] = factor
         summary_df[col] = summary_df[col].apply(lambda v: v * factor if pd.notnull(v) else v)
-    # melt
     plot_df_melt = summary_df.melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="Score")
     orig_df_melt = pd.DataFrame(summary).melt(id_vars=["Checker"], value_vars=metrics, var_name="Metric", value_name="OrigScore")
     plot_df_melt["OrigScore"] = orig_df_melt["OrigScore"]
-    # 分属性分面
     g = sns.catplot(
         data=plot_df_melt,
-        x="Checker", y="Score", hue="Checker",
+        y="Checker", x="Score", hue="Checker",
         col="Metric", kind="bar",
-        col_wrap=3, height=5, aspect=0.8, sharey=False, legend=False
+        col_wrap=3, height=5, aspect=0.8, sharex=False, legend=False, orient="h"
     )
     for ax, metric in zip(g.axes.flatten(), metrics):
-        ax.set_ylim(0, 105)
+        ax.set_xlim(0, 105)
         for p, orig in zip(ax.patches, plot_df_melt[plot_df_melt['Metric']==metric]['OrigScore']):
-            height = p.get_height()
-            if not np.isnan(height):
+            width = p.get_width()
+            if not np.isnan(width):
                 ax.annotate(f'{orig:.2f}',
-                            (p.get_x() + p.get_width() / 2., height),
-                            ha='center', va='bottom', fontsize=10, rotation=90, xytext=(0, 8), textcoords='offset points')
-        ax.set_ylabel("")
+                            (width, p.get_y() + p.get_height() / 2.),
+                            ha='left', va='center', fontsize=10, xytext=(8, 0), textcoords='offset points')
         ax.set_xlabel("")
+        ax.set_ylabel("")
         ax.set_title(metric, fontsize=14, pad=30)
-        ax.tick_params(axis='y', left=False, labelleft=False)
+        ax.tick_params(axis='x', bottom=False, labelbottom=False)
         ax.spines['left'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['top'].set_visible(False)
-    g.fig.subplots_adjust(hspace=1.0)
-    g.fig.suptitle("All Testsets Checker Metric Comparison (Avg)", fontsize=18, y=1.08)
-    plt.tight_layout(rect=[0, 0, 1, 0.97])
+    g.fig.subplots_adjust(hspace=0.3, top=0.85)
+    g.fig.suptitle("Summary Comparsion", fontsize=20, y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
     plt.savefig("alltest_metrics_bar.png")
     plt.close()
 
@@ -238,15 +225,6 @@ for testset in testsets:
     if rows:
         df = pd.DataFrame(rows)
         plot_for_testset(testset, df)  # 先生成每个测试集的图
-        all_dfs.append(df)
-        print(f"图表已生成: {testset}_metrics_bar.png")
-    else:
-        print(f"{testset} 没有可用数据，未生成图表。")
-
-# 生成总表
-if all_dfs:
-    plot_summary_bar(all_dfs, testsets)
-    print("总表已生成: alltest_metrics_bar.png")个测试集的图
         all_dfs.append(df)
         print(f"图表已生成: {testset}_metrics_bar.png")
     else:
