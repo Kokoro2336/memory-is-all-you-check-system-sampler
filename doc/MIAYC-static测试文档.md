@@ -11,6 +11,7 @@
 | CPU         | Intel Xeon W-2123 (8) @ 3.900GHz |
 | 核心数      | 8                                |
 | 内存        | 64GB                             |
+| LLVM版本    | 21.0.0                           |
 
 ## 2. 功能与正确性测试
 
@@ -860,6 +861,9 @@ miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的
 ### 3.4 结果分析与讨论
 
 我们测试了CWE121、CWE122、CWE401、CWE415和CWE416五个CWE漏洞类型的测试用例，以下是各个工具在Juliet Test Suite上的综合性能与准确性评估结果：
+
+* CWE121
+![](../image/test_result/CWE121_metrics_bar.png)
 
 * CWE122
 ![](../image/test_result/CWE122_metrics_bar.png)
