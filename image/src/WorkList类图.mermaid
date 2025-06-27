@@ -1,0 +1,33 @@
+classDiagram
+    class WorkList {
+        -stack~WorkItem~ workList_
+        -Solver solver_
+        -TransferVisitor transferVisitor_
+        -ProgramStatePtr globalInitState_
+        +run(start_name)
+        +addWork(...)
+        +getSolver() Solver&
+        +isFeasible() bool
+    }
+
+    class WorkItem {
+        <<concept>>
+    }
+
+    class Solver {
+        <<concept>>
+    }
+
+    class TransferVisitor {
+        <<concept>>
+    }
+    
+    class ProgramState {
+        <<concept>>
+    }
+
+    WorkList o-- "1" Solver : owns
+    WorkList o-- "1" TransferVisitor : owns
+    WorkList "1" *-- "0..*" WorkItem : manages in stack
+    WorkList o-- "1" ProgramState : globalInitState_
+    TransferVisitor ..> WorkList : uses
