@@ -246,4 +246,13 @@ for testset in testsets:
 # 生成总表
 if all_dfs:
     plot_summary_bar(all_dfs, testsets)
+    print("总表已生成: alltest_metrics_bar.png")个测试集的图
+        all_dfs.append(df)
+        print(f"图表已生成: {testset}_metrics_bar.png")
+    else:
+        print(f"{testset} 没有可用数据，未生成图表。")
+
+# 生成总表
+if all_dfs:
+    plot_summary_bar(all_dfs, testsets)
     print("总表已生成: alltest_metrics_bar.png")
