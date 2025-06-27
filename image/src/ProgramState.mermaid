@@ -1,86 +1,39 @@
 classDiagram
     class ProgramState {
-        -solver_: Solver
-        -tv_: TransferVisitor
-        -env_: BindMap~llvm.Value*, SymExprPtr~
-        -store_: BindMap~IdType, SymExprPtr~
-        -exprFactory_: SymExprFactoryPtr
-        -regionFactory_: MemoryRegionFactoryPtr
-        +DL: const llvm.DataLayout&
-        +mallocatedRegions: MemoryRegionSet
-        +ProgramState(const llvm.DataLayout& DL)
-        +ProgramState(const ProgramState& other)
-        +getEnv(): BindMap~llvm.Value*, SymExprPtr~&
-        +envBind(llvm.Value*, const SymExprPtr&)
-        +storeBind(const MemoryRegionPtr&, const SymExprPtr&)
-        +createConst(ConstType): SymExprPtr
-        +createVar(const string&): SymExprPtr
-        +createSymbolicRegion(const llvm.Instruction*, const SymExprPtr&): SymbolicRegionPtr
-        +createElementRegion(const MemoryRegionPtr&, const SymExprPtr&, const SymExprPtr&): ElementRegionPtr
-        +value2SymExpr(llvm.Value*): SymExprPtr
-        +addPathConstraint(const SymExprPtr&)
-        +isFeasible(): bool
-        +isSame(const SymExprPtr&, const SymExprPtr&): bool
-        +transfer(llvm.Instruction&)
+        -ConstraintNodePtr constraintHead_
+        -BindMap env_
+        -BindMap store_
+        -set~MemoryRegionPtr~ mallocatedRegions_
+        -set~MemoryRegionPtr~ freedRegions_
+        -unordered_map subRegionMap_
+        +addConstraint(constraint) ProgramStatePtr
+        +storeBind(region, expr)
+        +envBind(value, expr)
+        +storeLookup(region) SymExprPtr
+        +envLookup(value) SymExprPtr
+        +checkFreed(region) bool
+        +setMalloced(region)
     }
 
-    class Solver {
-        +add(const SymExprPtr& constraint)
-        +checkFeasible(): bool
-        +checkFeasible(const SymExprPtr& extraConstraint): bool
-        +clear()
+    class BindMap {
+        <<concept>>
+        "Manages key-value bindings"
     }
 
-    class TransferVisitor {
-        +TransferVisitor(ProgramState& ps)
-        +visit(llvm.Instruction& I)
+    class SymExpr {
+        <<concept>>
     }
 
-    class BindMap~K, V~ {
-        +bind(K key, V value)
-        +unbind(K key)
-        +lookup(K key): V
-        +clear()
+    class MemoryRegion {
+        <<concept>>
+    }
+    
+    class ConstraintNode {
+        <<concept>>
     }
 
-    class SymExprFactory {
-        <<Interface>>
-        +createConst(ConstType): SymExprPtr
-        +createVar(const string&): SymExprPtr
-        +createBinary(SymExprPtr, SymExprPtr, Op): SymExprPtr
-        +createLoc(MemoryRegionPtr): SymExprPtr
-    }
-    class SimplifySymExprFactory {
-        <<Concrete>>
-    }
-
-    class MemoryRegionFactory {
-        <<Interface>>
-        +createSymbolicRegion(const llvm.Instruction*, SymExprPtr): SymbolicRegionPtr
-        +createVarRegion(const llvm.Value*, SymExprPtr): VarRegionPtr
-        +createGlobalRegion(const llvm.GlobalVariable*, SymExprPtr): GlobalRegionPtr
-        +createElementRegion(MemoryRegionPtr, SymExprPtr, SymExprPtr): ElementRegionPtr
-    }
-    class DefaultMemoryRegionFactory {
-        <<Concrete>>
-    }
-
-    ProgramState "1" *-- "1" Solver : solver_
-    ProgramState "1" *-- "1" TransferVisitor : tv_
-    ProgramState "1" *-- "2" BindMap : env_, store_
-    ProgramState "1" o-- "1" SymExprFactory : exprFactory_ (via Ptr)
-    ProgramState "1" o-- "1" MemoryRegionFactory : regionFactory_ (via Ptr)
-
-    SimplifySymExprFactory --|> SymExprFactory
-    DefaultMemoryRegionFactory --|> MemoryRegionFactory
-
-
-
-    TransferVisitor ..> ProgramState : uses reference to
-    TransferVisitor ..> Instruction : visits
-
-
-    note for ProgramState "Manages the symbolic execution state of the program at a specific point."
-    note for BindMap "env_ maps llvm.Value* to symbolic expressions (SymExprPtr).
-    store_ maps memory region IDs to symbolic expressions."
-    note for ProgramState "mallocatedRegions: std::unordered_set<MemoryRegionPtr>"
+    ProgramState o-- "env_" BindMap : "llvmValue* -> SymExprPtr"
+    ProgramState o-- "store_" BindMap : "IdType -> SymExprPtr"
+    ProgramState o-- "constraints" ConstraintNode
+    ProgramState "1" *-- "manages" MemoryRegion : "mallocated/freed sets"
+    ProgramState ..> SymExpr : uses

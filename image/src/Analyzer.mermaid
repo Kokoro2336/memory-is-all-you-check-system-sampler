@@ -1,0 +1,32 @@
+classDiagram
+    class InstructionStateManager {
+        <<Singleton>>
+        -instructionStates_: map~Instruction*, InstructionState~
+        +getInstance() InstructionStateManager&
+        +recordInstructionExecution(Instruction*)
+        +recordInstructionResult(Instruction*, CheckerResult)
+        +getInstructionState(Instruction*) InstructionState*
+    }
+    class InstructionState {
+        <<struct>>
+        +inst: Instruction*
+        +executionCount: unsigned
+        +errorCounts: map~Error, unsigned~
+        +warningCounts: map~Error, unsigned~
+        +recordExecution()
+        +recordResult(CheckerResult)
+    }
+    class Analyzer {
+        -out_ptr_: ostream*
+        +generateInstructionReport(Instruction*) string
+        +generateFunctionReport(Function*) bool
+        +addMetadata(Module&) void
+        -addMetadataToInstruction(Instruction*, LLVMContext&)
+    }
+    class Checker {
+        <<concept>>
+    }
+
+    Checker ..> InstructionStateManager : records results
+    Analyzer ..> InstructionStateManager : reads states
+    InstructionStateManager "1" *-- "0..*" InstructionState : manages

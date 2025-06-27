@@ -1,0 +1,26 @@
+classDiagram
+    class TransferVisitor {
+        <<concept>>
+        +visitCallInst(CallInst&)
+    }
+    class FunctionModelManager {
+        -modelHandlers_: map~string, FunctionModelHandler~
+        +getInstance() FunctionModelManager&
+        +handleCall(CallInst*, ProgramStatePtr&, Solver&) bool
+        -registerModel(string, FunctionModelHandler)
+    }
+    class FunctionModelHandler {
+        <<typedef>>
+        std::function~void(CallInst*, ProgramStatePtr&, Solver&)~
+    }
+    class ProgramState {
+        <<concept>>
+    }
+    class Solver {
+        <<concept>>
+    }
+
+    TransferVisitor ..> FunctionModelManager : uses
+    FunctionModelManager o-- "1..*" FunctionModelHandler : registers
+   FunctionModelHandler ..> ProgramState : modifies
+    FunctionModelHandler ..> Solver : uses

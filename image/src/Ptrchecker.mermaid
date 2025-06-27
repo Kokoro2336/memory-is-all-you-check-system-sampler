@@ -1,0 +1,45 @@
+classDiagram
+    class PtrChecker {
+        <<utility>>
+        +static checkPointer(ProgramState&, Solver&, SymExprPtr, CheckFlag, ...) bool
+        +static checkMemoryLeak(ProgramState&) bool
+        +static checkLoadPtr(...) bool
+        +static checkStorePtr(...) bool
+        +static checkFreePtr(...) bool
+        +static checkMemcpy(...) bool
+    }
+
+    class Solver {
+        +checkFeasible(SymExprPtr) bool
+    }
+
+    class ProgramState {
+        +checkFreed(MemoryRegionPtr) bool
+        +getMallocedRegions() const set~MemoryRegionPtr~&
+    }
+
+    class SymExpr {
+        <<abstract>>
+    }
+
+    class MemoryRegion {
+        <<abstract>>
+    }
+    
+    class CheckerResult {
+        +status: CheckerStatus
+        +error: Error
+    }
+
+    class TransferVisitor {
+        +visitLoadInst(...)
+        +visitStoreInst(...)
+        +visitCallInst(...)
+    }
+
+    PtrChecker ..> Solver : uses
+    PtrChecker ..> ProgramState : uses
+    PtrChecker ..> SymExpr : uses
+    PtrChecker ..> MemoryRegion : uses
+    PtrChecker ..> CheckerResult : creates
+    TransferVisitor ..> PtrChecker : uses
