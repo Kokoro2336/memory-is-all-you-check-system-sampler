@@ -24,13 +24,13 @@
 
 测试用例位于 `static/irtest/` 目录下，由.c文件和对应的.ll文件组成，主要覆盖以下几种内存安全漏洞：
 
-*   **[`DoubleFree.c`](../static/irtest/DoubleFree.c)**: 包含多种二次释放（Double Free）的场景。
-*   **[`HeapOverFlow.c`](../static/irtest/HeapOverFlow.c)**: 包含多种堆缓冲区溢出（Heap Overflow）的场景。
-*   **[`UseAfterFree.c`](../static/irtest/UseAfterFree.c)**: 包含多种释放后使用（Use After Free）的场景。
-*   **[`MemoryLeak.c`](../static/irtest/MemoryLeak.c)**: 包含多种内存泄漏（Memory Leak）的场景。
+*   **[`DoubleFree.c`](/static/irtest/DoubleFree.c)**: 包含多种二次释放（Double Free）的场景。
+*   **[`HeapOverFlow.c`](/static/irtest/HeapOverFlow.c)**: 包含多种堆缓冲区溢出（Heap Overflow）的场景。
+*   **[`UseAfterFree.c`](/static/irtest/UseAfterFree.c)**: 包含多种释放后使用（Use After Free）的场景。
+*   **[`MemoryLeak.c`](/static/irtest/MemoryLeak.c)**: 包含多种内存泄漏（Memory Leak）的场景。
 
 
-现以[`DoubleFree.c`](../static/irtest/DoubleFree.c)为例，展示测试用例的结构：
+现以[`DoubleFree.c`](/static/irtest/DoubleFree.c)为例，展示测试用例的结构：
 
 ```c
 // DoubleFree.c
@@ -352,19 +352,6 @@ scan-build: 17 bugs found.
 * 召回率 (Recall) = TP / (TP + FN)
 * F1-Score = 2 * (Precision * Recall) / (Precision + Recall)
 
-下面是各个测试的性能对比图：
-* DoubleFree.c:
-![](../image/basic_test_result/DoubleFree_detailed_comparison.png)
-* HeapOverFlow.c:
-![](../image/basic_test_result/HeapOverFlow_detailed_comparison.png)
-* MemoryLeak.c:
-![](../image/basic_test_result/MemoryLeak_detailed_comparison.png)
-* UseAfterFree.c:
-![](../image/basic_test_result/UseAfterFree_detailed_comparison.png)
-
-最后是总的性能对照图：
-![](../image/basic_test_result/summary_performance_comparison.png)
-
 从上表可以清晰地看出：
 
 - MIAYC 在我们自建的irtest测试集上表现完美，F1-Score达到1.0，意味着它不仅没有漏报任何一个我们设计的漏洞（召回率100%），也没有对任何一个安全的反例产生误报（精确率100%）。
@@ -608,7 +595,7 @@ if __name__ == "__main__":
 
 ```
 
-我们在脚本中添加了对Cppcheck XML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_cpp_check_report.py](../static/test/juliet-test/analysis_cpp_check_report.py)
+我们在脚本中添加了对Cppcheck XML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_cpp_check_report.py](/static/test/juliet-test/analysis_cpp_check_report.py)
 
 ```python
 # analysis_csa_report.py
@@ -640,7 +627,7 @@ if __name__ == "__main__":
 
 ```
 
-我们在脚本中添加了对CSA HTML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_csa_report.py](../static/test/juliet-test/analysis_csa_report.py)
+我们在脚本中添加了对CSA HTML报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_csa_report.py](/static/test/juliet-test/analysis_csa_report.py)
 
 ```python
 # analysis_miayc_report.py
@@ -683,7 +670,7 @@ if __name__ == "__main__":
 
 ```
 
-我们在脚本中添加了对MIAYC分析报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_miayc_report.py](../static/test/juliet-test/analysis_miayc_report.py)
+我们在脚本中添加了对MIAYC分析报告的解析、错误ID的提取和验证逻辑。脚本会输出每个测试用例的错误统计信息，并与预期结果进行对比，并统计各项参数。详细实现请参考[analysis_miayc_report.py](/static/test/juliet-test/analysis_miayc_report.py)
 
 4. **运行测试**: 使用修改后的脚本运行测试，并生成报告。我们额外编写了`run_test.py`脚本，来自动化进行测试。整体流程以CWE121为例，运行以下命令：
 
@@ -746,7 +733,7 @@ optional arguments:
   --skip-generation     Skip all file generation steps and proceed directly to analysis.
   --skip-miayc          Skip the MIAYC analysis step.
 ```
-具体脚本请参考[run_test.py](../static/test/juliet-test/run_test.py)
+具体脚本请参考[run_test.py](/static/test/juliet-test/run_test.py)
 
 根据不同测试集可能出现的不同错误类型，我们可以通过`--miayc-errors`,`--cppcheck-errors`,`--csa-bug-types`选项指定从各个分析器报告中摘取分析的错误类型。根据具体情况，我们运行了如下命令：
 
@@ -873,20 +860,9 @@ miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的
 
 我们测试了CWE121、CWE122、CWE401、CWE415和CWE416五个CWE漏洞类型的测试用例，以下是各个工具在Juliet Test Suite上的综合性能与准确性评估结果：
 
-* CWE121
-![](../image/metrics_test_result/CWE121_metrics_bar.png)
+![](/image/static_test_graphs/all_testsets_combined.png)
 
-* CWE122
-![](../image/metrics_test_result/CWE122_metrics_bar.png)
-
-* CWE401
-![](../image/metrics_test_result/CWE401_metrics_bar.png)
-
-* CWE415
-![](../image/metrics_test_result/CWE415_metrics_bar.png)
-
-* CWE416
-![](../image/metrics_test_result/CWE416_metrics_bar.png)
+![](/image/static_test_graphs/all_testsets_summary_combined.png)
 
 从以上结果可以看出：cppcheck虽然在性能表现上极好，但由于其为源代码级分析工具，很难分析复杂的漏洞场景，导致其召回率极低，漏报严重。Clang Static Analyzer在检测精度上表现较好，但性能欠佳，尤其在处理复杂漏洞时耗时较长，并且在CWE416(use-after-free)测试集中表现欠佳。MIAYC Static Analyzer在所有内存问题测试用例中表现极佳，虽然在L1精度模式下召回率略低于CSA，但在L2和L3模式下精度和召回率均超过CSA，且性能表现优异。
 
@@ -1188,37 +1164,37 @@ miayc的报告则包含三个层级的分析结果，分别对应L1、L2和L3的
 #### 4.4.1 分支深度测试结果
 
 
-![](../image/static_performance_plot/分支深度影响_performance.png)
-![](../image/static_performance_plot/分支深度影响_throughput.png)
+![](/image/static_performance_graphs/分支深度影响_performance.png)
+![](/image/static_performance_graphs/分支深度影响_throughput.png)
 
 **分析**：实验结果表明，控制流复杂度是影响MIAYC性能的关键因素。如图所示，MIAYC的CPU时间与内存消耗随着分支深度的增加呈现**指数级增长**，导致其吞吐量急剧下降。MIAYC在面对分支嵌套时，需要探索的路径空间（状态空间）发生组合爆炸。相比之下，CSA的性能表现出极高的稳定性，几乎不受分支深度的影响，这可能得益于其高效的路径剪枝、状态合并或路径不敏感的分析策略。Cppcheck的性能也相对稳定，符合其以模式匹配为主的轻量级分析特性。
 
 #### 4.4.2 函数数量测试结果
 
 
-![](../image/static_performance_plot/函数数量影响_cpu_performance.png)
-![](../image/static_performance_plot/函数数量影响_mem_performance.png)
-![](../image/static_performance_plot/函数数量影响_throughput.png)
+![](/image/static_performance_graphs/函数数量影响_cpu_performance.png)
+![](/image/static_performance_graphs/函数数量影响_mem_performance.png)
+![](/image/static_performance_graphs/函数数量影响_throughput.png)
 
 **分析**：在代码规模维度上，所有分析器均表现出良好的扩展性。MIAYC的CPU时间与内存消耗随函数数量的增加呈**近似线性增长**，表明其过程间分析的开销是可控的。其性能增长曲线斜率介于Cppcheck和CSA之间，整体性能表现稳健。热力图进一步验证，在固定的低分支深度下，函数数量的增加对MIAYC的性能影响是线性的，并未出现超线性增长。
 
 
-![](../image/static_performance_plot/函数数量影响_cputime_s_heatmap.png)
-![](../image/static_performance_plot/函数数量影响_maxmemory_mb_heatmap.png)
+![](/image/static_performance_graphs/函数数量影响_cputime_s_heatmap.png)
+![](/image/static_performance_graphs/函数数量影响_maxmemory_mb_heatmap.png)
 
 可以观察到各个因素对于MIAYC的影响力类似与Cppcheck，MIAYC对分支的敏感程度最高。CSA可能存在分支优化等各种各样的优化，导致其对各种环境的抗逆性较强。
 
 #### 4.4.3 指针别名数量测试结果
 
-![](../image/static_performance_plot/指针别名影响_cpu_performance.png)
-![](../image/static_performance_plot/指针别名影响_mem_performance.png)
-![](../image/static_performance_plot/指针别名影响_throughput.png)
+![](/image/static_performance_graphs/指针别名影响_cpu_performance.png)
+![](/image/static_performance_graphs/指针别名影响_mem_performance.png)
+![](/image/static_performance_graphs/指针别名影响_throughput.png)
 
 **分析**：数据流复杂度对不同工具的影响呈现显著分化。Cppcheck的性能对指针别名数量极为敏感，其CPU时间随别名数量增加而急剧上升。与之形成鲜明对比的是，MIAYC与CSA均表现出优异的**鲁棒性**，其性能曲线非常平缓。尤其是MIAYC，其CPU时间和内存消耗相比其他两个工具更低，这证明了MIAYC的内存模型和符号执行引擎能够高效地处理复杂的指针别名场景，而不会导致状态过度膨胀或分析效率下降。
 
 
-![](../image/static_performance_plot/指针别名影响_cputime_s_heatmap.png)
-![](../image/static_performance_plot/指针别名影响_maxmemory_mb_heatmap.png)
+![](/image/static_performance_graphs/指针别名影响_cputime_s_heatmap.png)
+![](/image/static_performance_graphs/指针别名影响_maxmemory_mb_heatmap.png)
 
 ### 4.5 结论 
 

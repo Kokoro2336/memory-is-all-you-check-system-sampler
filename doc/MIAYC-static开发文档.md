@@ -11,7 +11,7 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 项目的主要目标是实现高性能、高准确度的静态分析，并与动态分析部分无缝集成。其整体架构如下图所示：
 
-![静态架构](../image/静态架构.png)
+![静态架构](/image/静态架构.png)
 
 本文档将分别介绍图示五个模块的设计思路，并提供相关的代码实现和使用示例。
 
@@ -19,7 +19,7 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 大体工作流程如下：
 
-![工作流程](../image/WorkList流程图.png)
+![工作流程](/image/static_doc_graphs/WorkList流程图.png)
 
 核心算法为使用WorkList管理WorkItem，并使用BFS/DFS算法不断迭代分析每个WorkItem，再交由**每一层的具体代码**进行状态转移。当WorkItem被分析完后，进行错误分析(Analysis)，通过分析指令中的错误范式，为每个指令与函数生成特定的分析报告，并且在Metadata中插入标记位用于指导下游动态分析的插桩。
 
@@ -174,7 +174,7 @@ class WorkList {
 
 ### 5.1 SymExpr
 
-![SymExpr](../image/SymExpr类图.png)
+![SymExpr](/image/static_doc_graphs/SymExpr类图.png)
 `SymExpr`类的设计理念参考CSA中的`SVal`类，旨在提供一种灵活多变的运行时多态来表示程序中复杂多变的符号值。
 我们提供了以下几种类型：
 - `SymExpr`：表示一个符号值的抽象基类，所有符号值类型都继承自这个类。提供了基本的多态类型接口，和一些通用的虚函数如`getKind`，`KindToString`，`toString`等。
@@ -188,11 +188,11 @@ class WorkList {
 - `LocSymExpr`：继承自`SymExprBase`，用来表示一个指针/地址符号值。它包含一个指向`MemoryRegion`的指针。
 
 本项目的一切符号分析都是基于这个类族进行的。通过这种设计，我们可以在运行时根据实际需要动态地创建和使用不同类型的符号值，从而实现灵活的符号执行分析。
-详细代码请见[SymExpr.h](../static/include/SymExpr.h)和[SymExpr.cpp](../static/src/SymExpr.cpp)。
+详细代码请见[SymExpr.h](/static/include/SymExpr.h)和[SymExpr.cpp](/static/src/SymExpr.cpp)。
 
 除此之外，我们还提供了`SymExprFactory`类来管理和创建`SymExpr`对象。它提供了一个工厂方法来根据不同的类型创建相应的`SymExpr`对象。
 提供了简单的缓存机制与符号化简机制，提高性能减少内存开销。
-详细代码请见[SymExprFactory.h](../static/include/SymExprFactory.h)和[SymExprFactory.cpp](../static/src/SymExprFactory.cpp)。
+详细代码请见[SymExprFactory.h](/static/include/SymExprFactory.h)和[SymExprFactory.cpp](/static/src/SymExprFactory.cpp)。
 
 以下是`SymExprFactory`的主要代码片段：
 ```cpp
@@ -246,7 +246,7 @@ SymExprPtr BinarySimplify(const SymExprPtr& lhs, const SymExprPtr& rhs,
 ```
 
 ### 5.2 MemoryRegion
-![MemoryRegion](../image/MemoryRegion类图.png)
+![MemoryRegion](/image/static_doc_graphs/MemoryRegion类图.png)
 
 `MemoryRegion`类用于表示程序中的内存区域，它可以是一个变量的内存位置、数组或结构体甚至是一块函数代码段。它的设计理念是提供一种灵活的方式来表示和管理程序中的内存区域。我们同样使用了CRTP来减少派生类中的样板代码。
 
@@ -259,11 +259,11 @@ SymExprPtr BinarySimplify(const SymExprPtr& lhs, const SymExprPtr& rhs,
 - `ElementRegion`：继承自`MemoryRegionBase`，用来表示数组或结构体的子区域。其包含了一个`base`指针指向其父区域，以及一个`offset`符号表达式表示相对于父区域的偏移量。
 - `FunctionRegion`：继承自`MemoryRegionBase`，用来表示一个函数代码段的内存区域。
 
-详细代码请见[MemoryRegion.h](../static/include/MemoryRegion.h)。
+详细代码请见[MemoryRegion.h](/static/include/MemoryRegion.h)。
 
 除此之外，我们还提供了`MemoryRegionFactory`类来管理和创建`MemoryRegion`对象。它提供了一个工厂方法来根据不同的类型创建相应的`MemoryRegion`对象。
 
-详细代码请见[MemoryRegionFactory.h](../static/include/MemoryRegionFactory.h)
+详细代码请见[MemoryRegionFactory.h](/static/include/MemoryRegionFactory.h)
 
 ### 5.3 ProgramState
 
@@ -275,7 +275,7 @@ MIAYC提供了一种新颖且强大的内存模型机制来管理和表示程序
 
 #### 5.3.2 ProgramState设计
 
-![ProgramState](../image/ProgramState类图.png)
+![ProgramState](/image/static_doc_graphs/ProgramState类图.png)
 
 `ProgramState`类是符号执行引擎的核心，它代表了程序在特定执行路径上某一点的完整状态。这是一个**持久化**（或写时复制）的数据结构：对状态的修改（如添加约束）会返回一个新的`ProgramState`实例，而不是在原地修改，这对于探索程序的分支路径至关重要。
 
@@ -289,11 +289,11 @@ MIAYC提供了一种新颖且强大的内存模型机制来管理和表示程序
 
 通过管理这些组件，`ProgramState`为符号执行的状态转移类（`TransferVisitor`）与错误检测类(`Checker`)提供了所有必要的信息，以模拟指令执行并生成后继状态。
 
-详细代码请见[ProgramState.h](../static/include/ProgramState.h)。
+详细代码请见[ProgramState.h](/static/include/ProgramState.h)。
 
 ### 5.4 WorkItem
 
-![WorkItem](../image/WorkItem类图.png)
+![WorkItem](/image/static_doc_graphs/WorkItem类图.png)
 
 `WorkItem`类是符号执行分析的基本工作单元，由`WorkList`进行调度。它封装了在程序特定执行点继续分析所需的所有信息。
 
@@ -305,11 +305,11 @@ MIAYC提供了一种新颖且强大的内存模型机制来管理和表示程序
 
 通过这种设计，分析器可以通过创建新的`WorkItem`来探索不同的程序路径（例如，在遇到分支时，会为每个分支创建一个新的`WorkItem`），并有效地管理函数调用，实现过程间分析。
 
-详细代码请见[WorkItem.h](../static/include/WorkItem.h)。
+详细代码请见[WorkItem.h](/static/include/WorkItem.h)。
 
 ### 5.5 WorkList
 
-![WorkList](../image/WorkList类图.png)
+![WorkList](/image/static_doc_graphs/WorkList类图.png)
 
 `WorkList`是符号执行引擎的调度器，负责管理和调度所有的`WorkItem`。它采用深度优先搜索（DFS）策略（通过`std::stack`实现）或者广度优先搜索(BFS)策略(通过`std::queue`实现)来探索程序的执行路径。
 
@@ -324,7 +324,7 @@ MIAYC提供了一种新颖且强大的内存模型机制来管理和表示程序
 
 通过这种方式，`WorkList`驱动整个符号执行过程，系统地探索程序状态空间。
 
-详细代码请见[WorkList.h](../static/include/WorkList.h)和[WorkList.cpp](../static/src/WorkList.cpp)。
+详细代码请见[WorkList.h](/static/include/WorkList.h)和[WorkList.cpp](/static/src/WorkList.cpp)。
 
 以下为部分代码示例：
 ```cpp
@@ -352,7 +352,7 @@ void WorkList::processWorkItem(WorkItem& item) {
 
 ### 5.6 TransferVisitor
 
-![TransferVisitor](../image/TransferVisitor类图.png)
+![TransferVisitor](/image/static_doc_graphs/TransferVisitor类图.png)
 
 `TransferVisitor` 是符号执行引擎的状态转移核心。它继承自 LLVM 的 `InstVisitor`，利用访问者模式为每种 LLVM IR 指令提供一个专门的处理函数（`visitXxxInst`）。`WorkList` 在处理 `WorkItem` 时，会遍历基本块中的每条指令，并调用 `TransferVisitor::visitInst` 来分发处理。
 
@@ -417,11 +417,11 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
 }
 ```
 
-详细代码请见[TransferVisitor.h](../static/include/TransferVisitor.h)和[TransferVisitor.cpp](../static/src/TransferVisitor.cpp)。
+详细代码请见[TransferVisitor.h](/static/include/TransferVisitor.h)和[TransferVisitor.cpp](/static/src/TransferVisitor.cpp)。
 
 ### 5.7 Checker
 
-![Checker](../image/PtrChecker类图.png)
+![Checker](/image/static_doc_graphs/PtrChecker类图.png)
 
 `Checker`模块是静态分析引擎的错误检测核心。它负责在符号执行过程中，根据当前的程序状态（`ProgramState`）和路径约束，检查是否存在各种内存安全问题。`Checker`被设计为一个无状态的工具类（`PtrChecker`），提供一系列静态方法，供`TransferVisitor`在处理不同指令时调用。
 
@@ -476,7 +476,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 通过这种模块化的设计，`Checker`为MIAYC静态分析器提供了强大而灵活的内存错误检测能力。
 
-详细代码请参考[Checker.h](../static/include/Checker.h)和[Checker.cpp](../static/src/Checker.cpp)。
+详细代码请参考[Checker.h](/static/include/Checker.h)和[Checker.cpp](/static/src/Checker.cpp)。
 
 
 ## 6. Symbolic Execution Layer
@@ -491,7 +491,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 2.  **全局求解器与按需同步 (`Solver::synTo`)**: 整个分析过程共享一个`Solver`实例。当需要对某个`ProgramState`的路径进行可行性检查时，`WorkList`会调用`Solver::synTo`方法。该方法会高效地将求解器的内部状态与目标`ProgramState`的约束链同步。它通过查找当前求解器状态与目标约束链在约束树上的**最近公共祖先（LCA）**，只对差异部分进行`pop`和`push`操作，避免了从头构建整个约束集的开销。
 
-![Solver](../image/Solver类图.png)
+![Solver](/image/static_doc_graphs/Solver类图.png)
 
 #### 6.1.1 Solver
 
@@ -509,11 +509,11 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 `Solver`的`synTo`机制是性能的关键。下面的序列图展示了当`WorkList`在不同执行路径之间切换时，`Solver`如何高效地同步其状态。
 
-![Solver](../image/Solver工作流.png)
+![Solver](/image/static_doc_graphs/Solver工作流.png)
 
 这个流程清晰地展示了`Solver`如何通过`pop`回退到公共祖先（约束`C1`），再`push`新的分支约束（`C4`），而不是每次都从头开始构建。
 
-详细代码请参考[Solver.h](../static/include/Solver.h)、[Solver.cpp](../static/src/Solver.cpp)和[SymbolCache.h](../static/include/SymbolCache.h)。
+详细代码请参考[Solver.h](/static/include/Solver.h)、[Solver.cpp](/static/src/Solver.cpp)和[SymbolCache.h](/static/include/SymbolCache.h)。
 
 ## 7. Function Summary Layer
 
@@ -527,7 +527,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 ### 7.2 核心组件
 
-![FunctionModel](../image/FunctionModel类图.png)
+![FunctionModel](/image/static_doc_graphs/FunctionModel类图.png)
 
 -   **`FunctionModelManager`**: 一个单例类，作为所有函数模型的中心枢纽。它在初始化时会注册一系列标准库函数（如内存操作、字符串操作、I/O函数）的模型。当 `TransferVisitor` 遇到外部调用时，会请求 `FunctionModelManager` 来处理。
 -   **`FunctionModelHandler`**: 一个 `std::function` 类型，定义了所有函数模型处理器的统一接口。它接收当前的调用指令、程序状态和求解器作为参数，并直接修改程序状态以模拟函数的执行效果。
@@ -577,7 +577,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
 通过这种方式，Function Summary Layer 为处理复杂的标准库和外部依赖提供了一个高效且可维护的解决方案。
 
-详细代码请参考[LibFunc.h](../static/include/LibFunc.h)和[LibFunc.cpp](../static/src/LibFunc.cpp)。
+详细代码请参考[LibFunc.h](/static/include/LibFunc.h)和[LibFunc.cpp](/static/src/LibFunc.cpp)。
 
 
 ## 8. Error Collection & Report Layer
@@ -594,7 +594,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
 ### 8.2 核心组件
 
-![InstructionState](../image/Analyzer类图.png)
+![InstructionState](/image/Analyzer类图.png)
 
 -   **`InstructionState`**: 一个基础数据结构，用于存储单条指令的所有分析信息，包括总执行次数（`executionCount`）以及各种错误和警告的发生次数（`errorCounts`, `warningCounts`）。
 -   **`InstructionStateManager`**: 一个单例管理器，维护从`llvm::Instruction*`到其对应`InstructionState`的全局映射。在符号执行的任何阶段，都可以通过`RecordEXE`和`RecordResult`宏方便地记录指令的执行和检查结果。
@@ -644,7 +644,7 @@ Metadata generateMetadata(const InstructionState& state,
 ```
 这段逻辑清晰地体现了如何将原始的统计数据（执行次数、错误次数）通过可配置的业务规则，转化为对下游工具更具指导意义的风险等级。
 
-详细代码请参考[Analyzer.h](../static/include/Analyzer.h)、[Analyzer.cpp](../static/src/Analyzer.cpp)、[InstructionStateManager.h](../static/include/InstructionStateManager.h)和[InstructionState.h](../static/include/InstructionState.h)。
+详细代码请参考[Analyzer.h](/static/include/Analyzer.h)、[Analyzer.cpp](/static/src/Analyzer.cpp)、[InstructionStateManager.h](/static/include/InstructionStateManager.h)和[InstructionState.h](/static/include/InstructionState.h)。
 
 ## 9. 完成项与不足
 
