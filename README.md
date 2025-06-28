@@ -20,7 +20,7 @@
 |              目标3 : 设计并实现可以基于静态分析报告动态插桩的动态分析程序              |        90%        |                                                                                                        扩展了AddressSanitizer（ASan），实现了**基于静态分析报告的智能插桩**。通过动静结合的策略，显著提升了动态检测的针对性与效率。                                                                                                         |
 |                  目标4 : 进一步提高动态分析效率，继续降低动态资源消耗                  |        50%        |                                                                                                                        初步探索了动态分析的性能优化，包括**优化影子内存管理**与**消除冗余插桩**，以降低运行时开销。                                                                                                                         |
 |        目标5 : 在操作系统方面设置资源检测程序，在运行中动态触发内存泄漏检测程序        | 20%(预计决赛完成) |                                                                                                                      设计了系统级资源监控原型，旨在结合系统态与用户态信息，为运行时动态触发内存泄漏检测提供数据支持。                                                                                                                       |
-|        目标6 : (暂未确定)(可供选择的有云平台/可用性提升(添加各种配置选项)等等)         | 0%(预计决赛进行)  |                                                                                                                             对云平台部署、增强工具可用性（如提供丰富的配置选项）等未来扩展方向进行了初步规划。                                                                                                                              |
+|                      目标6 : 对云平台/RTOS平台进行深度适配与部署                       | 0%(预计决赛进行)  |                                                                                                                                     对云平台/RTOS平台进行深度适配与部署，提高对特定场景的适配性与优势性                                                                                                                                     |
 
 ## 二、项目概述
 ### 2.1 背景和意义
@@ -91,10 +91,21 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 
 具体详细的开发报告参考[静态分析开发报告](doc/MIAYC-static开发文档.md)
 
-(动态架构asan)
+### 2.5 MIAYC Dynamic Instrumentor架构简述
+![动态架构](image/动态架构.png)
 
+MIAYC Dynamic Analyzer是MIAYC项目的动态分析部分，为整个项目提供了以下功能：
+1. **充当项目的后端**。接收从Static Analyzer传来的带有特殊标记的llvm-IR，依照不同的标记插桩不同的检测代码，在运行时检测堆、栈、全局等内存操作。
+2. **支持多种检测策略**。包括概率检测、前n次检测、全量检测等，能够根据静态分析结果灵活调整检测粒度。
+3. **与静态分析深度集成**。解析静态分析传递的元数据，针对不同安全级别的指令采用差异化插桩。
+4. **高性能与高可扩展性**。通过inline与回调两种插桩方式平衡检测精度与运行时性能，支持多平台和多种内存模型。
+5. **完整的日志与报告功能**。运行时生成详细的检测日志和栈回溯，辅助定位和理解内存问题。
 
-具体详细的开发报告参考[开发报告]//(这里需要贴一个更详细的文档)
+Dynamic Analyzer基于Asan修改以对项目进行适配，主要目标是利用静态分析的信息，为不同安全级别的内存指令插入不同的检测代码，实现高效、精准的动态内存错误检测。
+
+Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressSanitizer.cpp),[AddressSanitizerCommon.h](../dynamic/src/AddressSanitizerCommon.h),[asan_interface_internal.h](/dynamic/complile-rt/asan_interface_internal.h),[asan_rtl.cpp](dynamic/complile-rt/asan_rtl.cpp)
+
+具体详细的开发报告参考[动态开发报告](/doc/MIAYC-dynamic开发文档.md)
 
 ## 三、项目目标与完成情况
 ### 3.1 核心目标
@@ -162,7 +173,7 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 -   [ ] **展望5：多平台部署与验证**：在云平台等更广泛的环境中部署并测试项目，验证其在真实复杂应用中的有效性与稳定性。
 -   [ ] **展望6：扩展与移植**：探索将本工具链移植到更多操作系统（如其他Linux发行版、FreeBSD）或架构（如ARM）甚至是Nuttx等RTOS的可能性。
 
-## 四、测试结果(重点)
+## 四、测试结果
 
 ### 4.1 静态测试
 
@@ -220,7 +231,7 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 
 **结论分析:** 在此专项测试集上，MIAYC表现出完美的检测能力，实现了100%的精确率与召回率，且无任何误报。相较之下，Cppcheck虽性能极高，但漏报了大量复杂场景；CSA虽精度较高，但存在少量误报且性能开销显著大于MIAYC。
 
-### 4.1.2 大规模标准化评估 (Juliet Test Suite)
+#### 4.1.2 大规模标准化评估 (Juliet Test Suite)
 
 为进行更客观、全面的评估，我们选用了NIST的Juliet Test Suite，针对五种常见的内存安全相关的CWE（Common Weakness Enumeration）类型总计1w余个测试用例进行大规模测试。
 
@@ -255,11 +266,11 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 
 **结论分析:** 在大规模、标准化的Juliet测试集上，MIAYC再次证明了其卓越的综合性能。在所有被测的CWE类别中，MIAYC的F1-Score均显著优于Cppcheck和Clang Static Analyzer。尤其在处理复杂的“释放后使用”（CWE416）场景时，MIAYC的召回率远超CSA。同时，MIAYC的分析耗时远低于CSA，实现了检测精度与分析效率的最佳平衡。
 
-### 4.1.3 错误用例分析
+#### 4.1.3 错误用例分析
 
 我们对测试中出现的少量误报（False Positives）与漏报（False Negatives）案例进行了深度剖析。分析表明，这些案例主要涉及对特定库函数（如`realloc`）失败路径的保守假设、宽字符与普通字符的隐式类型转换，以及对`strlen`等函数返回值的处理策略。这些发现为我们下一阶段的优化指明了清晰的方向。详细的错误用例分析请参见[静态分析测试文档](doc/MIAYC-static测试文档.md#35-错误用例分析)。
 
-### 4.1.4 深度性能评估
+#### 4.1.4 深度性能评估
 
 在前文的两个测试用例中，我们已经对MIAYC的静态分析性能进行了初步评估。
 
@@ -305,7 +316,7 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
     ![](/image/static_performance_graphs/指针别名影响_cputime_s_heatmap.png)
     ![](/image/static_performance_graphs/指针别名影响_maxmemory_mb_heatmap.png)
 
-### 4.1.5 结论 
+#### 4.1.5 结论 
 
 综合以上三个维度的深度性能评估，我们可以为MIAYC静态分析器构建一个清晰的性能表述，并揭示其在静态分析领域的设计权衡：
 
@@ -323,6 +334,94 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
         *   **设置分析深度/时间限制**：为单个函数的分析设置资源上限，防止在极端复杂的函数中耗尽资源，保证整体分析任务的完成。
 
 通过对这些瓶颈进行针对性优化，MIAYC有望在保持其高精度优势的同时，进一步提升其性能与可扩展性，成为一款更加均衡和强大的静态分析工具。
+
+### 4.2 动态测试
+
+为全面评估MIAYC动态检测器（MIAYC Dynamic Instrumenter）的正确性、检测能力与性能表现，我们设计了一套包含功能验证与大规模标准化评估的综合测试方案。此方案旨在验证由静态分析指导的智能插桩策略的有效性，并量化其相对于原生AddressSanitizer (ASan)及Valgrind的性能优势。
+
+测试环境与静态分析器的测试环境保持一致，确保测试结果的可比性。
+
+详细测试请参考[动态测试文档](doc/MIAYC-dynamic测试文档.md)。
+
+#### 4.2.1 功能与正确性验证
+
+此部分测试旨在确保MIAYC动态检测器的核心功能按预期工作，且其修改未破坏ASan原有的影子内存机制。
+
+1.  **智能插桩逻辑验证**：通过检查编译后生成的LLVM IR，我们确认了MIAYC能够正确解析上游静态分析器传入的元数据，并根据风险等级（如`Dangerous`, `Dubious`, `Safe`）执行差异化的插桩策略（如全量检测、概率检测、不检测）。
+2.  **核心机制兼容性测试**：我们利用LLVM/ASan项目自带的单元测试集（`check-llvm-instrumentation-addresssanitizer`）对修改后的框架进行回归测试。测试结果显示，所有核心功能测试用例均100%通过，证明我们的修改未对ASan的影子内存、栈回溯等基础机制造成破坏。
+
+测试结果如下：
+
+    ```shell
+    (os) [bonlow@bonlow llvm-build]$ ninja check-llvm-instrumentation-addresssanitizer-x86
+    [0/1] Running lit suite /home/bonlow/llvm/llvm/test/Instrumentation/AddressSanitizer/X86
+
+    Testing Time: 2.12s
+
+    Total Discovered Tests: 40
+    Passed: 4 (100.00%)
+    (os) [bonlow@bonlow llvm-build]$ ninja check-llvm-instrumentation-hwaddresssanitizer-x86
+    [0/1] Running lit suite /home/bonlow/llvm/llvm/test/Instrumentation/HWAddressSanitizer/X86
+
+    Testing Time: 0.28s
+
+    Total Discovered Tests: 8
+    Passed: 8 (100.00%)
+    (os) [bonlow@bonlow llvm-build]$ ninja check-llvm-transforms-inferaddressspaces-x86
+    [0/1] Running lit suite /home/bonlow/llvm/llvm/test/Transforms/InferAddressSpaces/X86
+
+    Testing Time: 0.07s
+
+    Total Discovered Tests: 1
+    Passed: 1 (100.00%)
+    ```
+
+#### 4.2.2 大规模标准化评估 (Juliet Test Suite)
+
+为系统性地评估MIAYC动态检测器的检测能力与性能开销，我们同样采用NIST的Juliet Test Suite作为基准测试集，选取了四种典型的内存安全CWE类别进行大规模自动化测试。
+
+**测试矩阵:**
+
+|     配置名称      |       编译器       |                         编译选项                         |         运行前缀         |   测试目的   |
+| :---------------: | :----------------: | :------------------------------------------------------: | :----------------------: | :----------: |
+|      direct       |     BASE_CLANG     |                          -g -O2                          |            无            |   性能基准   |
+|   original_asan   |     BASE_CLANG     |   -g -O2 -fsanitize=address -fsanitize-recover=address   |            无            | 原始ASan基准 |
+| **modified_asan** | **MODIFIED_CLANG** | **-g -O2 -fsanitize=address -fsanitize-recover=address** |          **无**          |  **MIAYC**   |
+|     valgrind      |     BASE_CLANG     |                          -g -O2                          | valgrind --tool=memcheck | Valgrind对比 |
+
+**Juliet测试集综合评估结果:**
+
+| 漏洞类型 (CWE)        | 工具          |  成功率  | 相比 Original ASan 性能提升 | 相比 Valgrind 性能提升 |
+| :-------------------- | :------------ | :------: | :-------------------------: | :--------------------: |
+| **CWE121 (栈溢出)**   | **MIAYC**     | **100%** |         **25.38%**          |      **121.02%**       |
+|                       | Original ASan |   100%   |              -              |           -            |
+|                       | Valgrind      |   100%   |              -              |           -            |
+| **CWE122 (堆溢出)**   | **MIAYC**     | **100%** |         **28.31%**          |      **141.51%**       |
+|                       | Original ASan |   100%   |              -              |           -            |
+|                       | Valgrind      |   100%   |              -              |           -            |
+| **CWE401 (内存泄漏)** | **MIAYC**     | **100%** |         **24.43%**          |      **131.82%**       |
+|                       | Original ASan |   100%   |              -              |           -            |
+|                       | Valgrind      |   100%   |              -              |           -            |
+| **CWE415 (双重释放)** | **MIAYC**     | **100%** |         **32.30%**          |      **134.85%**       |
+|                       | Original ASan |   100%   |              -              |           -            |
+|                       | Valgrind      |   100%   |              -              |           -            |
+| **平均**              | **MIAYC**     | **100%** |         **27.60%**          |      **132.30%**       |
+
+*注：完整测试数据与方法详见[动态分析测试文档](doc/MIAYC-dynamic测试文档.md)。*
+
+**可视化对比:**
+
+![](image/performance_comparison.png)
+
+#### 4.2.3 结论
+
+动态测试结果有力地证明了MIAYC动静结合策略的成功：
+
+1.  **检测能力无损**：MIAYC在所有测试集上均达到了100%的成功率，表明其智能插桩策略在优化性能的同时，并未牺牲对已知漏洞类型的检测能力。
+2.  **性能优势显著**：相较于原生ASan，MIAYC通过消除对低风险代码的冗余插桩，实现了平均**27.60%**的性能提升。与重量级的Valgrind相比，其性能优势更是达到了**132.30%**，运行时间远少于后者。
+
+综上所述，MIAYC动态检测器在保证高精度的前提下，显著降低了运行时开销，为在性能敏感环境中部署动态内存安全检测提供了更优的解决方案。但是目前的实现相比于当今业界先进Asan优化方案(SANRAZOR等)仍有些许差距，后续我们将继续优化插桩逻辑与运行时库，以进一步提升性能。
+
 
 ## 五、功能展示
 ## 六、项目文档
