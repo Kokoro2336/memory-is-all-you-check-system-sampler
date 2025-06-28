@@ -93,6 +93,16 @@ class ValgrindConfig(TestConfig):
             run_prefix=[VALGRIND_PATH, "--tool=memcheck", "--leak-check=full", "--error-exitcode=1"]
         )
 
+# 添加 Electric Fence (efence) 测试配置
+@dataclass
+class EfenceConfig(TestConfig):
+    """Electric Fence配置"""
+    def __init__(self):
+        super().__init__(
+            name="efence",
+            compile_flags=["-O1", "-g", "-lefence"]  # 需要链接efence库
+        )
+
 # ===================== 核心测试函数 =====================
 def compile_ir(ir_path: str, output_exec: str, config: TestConfig, clang_path: str) -> Tuple[bool, str]:
     """编译IR文件"""
@@ -233,7 +243,8 @@ def test_one_case(ir_path: str, configs: List[TestConfig], temp_dir: str) -> Dic
         "direct": BASE_CLANG,
         "original_asan": BASE_CLANG,
         "modified_asan": MODIFIED_CLANG,
-        "valgrind": BASE_CLANG  # Valgrind使用原始Clang编译
+        "valgrind": BASE_CLANG,  # Valgrind使用原始Clang编译
+        "efence": BASE_CLANG    # Electric Fence使用原始Clang编译
     }
     
     for config in configs:
@@ -260,6 +271,10 @@ def calculate_metrics(results: List[Dict]) -> None:
         if res.get("direct_time") and res.get("valgrind_time"):
             res["valgrind_time_overhead"] = (res["valgrind_time"] / res["direct_time"] - 1) * 100
         
+        # 添加efence时间开销计算
+        if res.get("direct_time") and res.get("efence_time"):
+            res["efence_time_overhead"] = (res["efence_time"] / res["direct_time"] - 1) * 100
+        
         # 内存开销
         if res.get("direct_memory") and res.get("original_asan_memory"):
             res["original_memory_overhead"] = (res["original_asan_memory"] / res["direct_memory"] - 1) * 100
@@ -273,6 +288,10 @@ def calculate_metrics(results: List[Dict]) -> None:
         if res.get("direct_memory") and res.get("valgrind_memory"):
             res["valgrind_memory_overhead"] = (res["valgrind_memory"] / res["direct_memory"] - 1) * 100
         
+        # 添加efence内存开销计算
+        if res.get("direct_memory") and res.get("efence_memory"):
+            res["efence_memory_overhead"] = (res["efence_memory"] / res["direct_memory"] - 1) * 100
+        
         # 二进制大小开销
         if res.get("direct_size") and res.get("original_asan_size"):
             res["original_size_overhead"] = (res["original_asan_size"] / res["direct_size"] - 1) * 100
@@ -285,6 +304,10 @@ def calculate_metrics(results: List[Dict]) -> None:
         
         if res.get("direct_size") and res.get("valgrind_size"):
             res["valgrind_size_overhead"] = (res["valgrind_size"] / res["direct_size"] - 1) * 100
+        
+        # 添加efence大小开销计算
+        if res.get("direct_size") and res.get("efence_size"):
+            res["efence_size_overhead"] = (res["efence_size"] / res["direct_size"] - 1) * 100
 
 def save_results(results: List[Dict], output_csv: str) -> None:
     """保存结果到CSV"""
@@ -302,14 +325,18 @@ def save_results(results: List[Dict], output_csv: str) -> None:
         "direct_time", "direct_memory", "direct_size",
         "original_asan_time", "original_asan_memory", "original_asan_size",
         "modified_asan_time", "modified_asan_memory", "modified_asan_size",
-        "valgrind_time", "valgrind_memory", "valgrind_size"
+        "valgrind_time", "valgrind_memory", "valgrind_size",
+        "efence_time", "efence_memory", "efence_size"  # 添加efence字段
     ]
     
     # 添加计算的开销字段
     overhead_fields = [
         "original_time_overhead", "modified_time_overhead", "asan_time_difference", "valgrind_time_overhead",
+        "efence_time_overhead",  # efence时间开销
         "original_memory_overhead", "modified_memory_overhead", "asan_memory_difference", "valgrind_memory_overhead",
-        "original_size_overhead", "modified_size_overhead", "asan_size_difference", "valgrind_size_overhead"
+        "efence_memory_overhead",  # efence内存开销
+        "original_size_overhead", "modified_size_overhead", "asan_size_difference", "valgrind_size_overhead",
+        "efence_size_overhead"   # efence大小开销
     ]
     
     # 错误字段
@@ -335,6 +362,7 @@ def print_summary(results: List[Dict]) -> None:
         "original_success": sum(1 for r in results if r.get("original_asan_time") is not None),
         "modified_success": sum(1 for r in results if r.get("modified_asan_time") is not None),
         "valgrind_success": sum(1 for r in results if r.get("valgrind_time") is not None),
+        "efence_success": sum(1 for r in results if r.get("efence_time") is not None),  # efence成功率
     }
     
     # 计算平均开销
@@ -347,14 +375,17 @@ def print_summary(results: List[Dict]) -> None:
         "修改ASan时间开销": calc_avg_overhead("modified_time_overhead"),
         "ASan时间差异": calc_avg_overhead("asan_time_difference"),
         "Valgrind时间开销": calc_avg_overhead("valgrind_time_overhead"),
+        "Electric Fence时间开销": calc_avg_overhead("efence_time_overhead"),  # efence时间开销
         "原始ASan内存开销": calc_avg_overhead("original_memory_overhead"),
         "修改ASan内存开销": calc_avg_overhead("modified_memory_overhead"),
         "ASan内存差异": calc_avg_overhead("asan_memory_difference"),
         "Valgrind内存开销": calc_avg_overhead("valgrind_memory_overhead"),
+        "Electric Fence内存开销": calc_avg_overhead("efence_memory_overhead"),  # efence内存开销
         "原始ASan大小开销": calc_avg_overhead("original_size_overhead"),
         "修改ASan大小开销": calc_avg_overhead("modified_size_overhead"),
         "ASan大小差异": calc_avg_overhead("asan_size_difference"),
-        "Valgrind大小开销": calc_avg_overhead("valgrind_size_overhead")
+        "Valgrind大小开销": calc_avg_overhead("valgrind_size_overhead"),
+        "Electric Fence大小开销": calc_avg_overhead("efence_size_overhead")  # efence大小开销
     }
     
     # 计算平均二进制大小
@@ -366,7 +397,8 @@ def print_summary(results: List[Dict]) -> None:
         "直接编译平均大小": calc_avg_size("direct"),
         "原始ASan平均大小": calc_avg_size("original_asan"),
         "修改ASan平均大小": calc_avg_size("modified_asan"),
-        "Valgrind平均大小": calc_avg_size("valgrind")
+        "Valgrind平均大小": calc_avg_size("valgrind"),
+        "Electric Fence平均大小": calc_avg_size("efence")  # efence平均大小
     }
     
     print("\n📊 测试摘要:")
@@ -375,6 +407,7 @@ def print_summary(results: List[Dict]) -> None:
     print(f"原始ASan成功: {stats['original_success']}/{stats['total']} ({stats['original_success']/stats['total']:.1%})")
     print(f"修改ASan成功: {stats['modified_success']}/{stats['total']} ({stats['modified_success']/stats['total']:.1%})")
     print(f"Valgrind成功: {stats['valgrind_success']}/{stats['total']} ({stats['valgrind_success']/stats['total']:.1%})")
+    print(f"Electric Fence成功: {stats['efence_success']}/{stats['total']} ({stats['efence_success']/stats['total']:.1%})")
     
     print("\n⏱️ 时间开销:")
     for name, value in metrics.items():
@@ -420,12 +453,13 @@ def main():
     # 创建临时目录
     os.makedirs(TEMP_DIR, exist_ok=True)
     
-    # 准备测试配置
+    # 准备测试配置 - 添加EfenceConfig
     configs = [
         DirectCompileConfig(),
         OriginalAsanConfig(),
         ModifiedAsanConfig(),
-        ValgrindConfig()
+        ValgrindConfig(),
+        EfenceConfig()  # 添加Electric Fence测试
     ]
     
     # 收集所有测试用例
@@ -458,7 +492,8 @@ def main():
                 result.get("direct_time") is not None,
                 result.get("original_asan_time") is not None,
                 result.get("modified_asan_time") is not None,
-                result.get("valgrind_time") is not None
+                result.get("valgrind_time") is not None,
+                result.get("efence_time") is not None  # 添加efence状态
             ]
             
             status = "✅" if all(success_flags) else "⚠️"
