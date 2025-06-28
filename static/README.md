@@ -33,6 +33,7 @@
 │   └── UseAfterFree.c
 ├── main.cpp # 主程序入口文件
 ├── README.md
+├── example.toml # 示例配置文件
 ├── src  # 源代码目录
 │   ├── Analyzer.cpp
 │   ├── Checker.cpp

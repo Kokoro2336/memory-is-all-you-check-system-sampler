@@ -1,0 +1,14 @@
+# Optional: Specify a preset level.
+# If commented out, or not present, only C++ defaults and specific overrides below will apply.
+preset_level = "L1"
+
+# Optional: Override specific settings from the preset or C++ defaults.
+# These sections and keys directly map to the structs and their members.
+
+[metadata_rule_config]
+# error_dangerous_threshold_ratio = 0.15 # Example: Overrides L1's 0.1
+warning_dubious_first_n_times = 2      # Example: Overrides L1's 1
+
+[program_config]
+max_loop_times = 7 # Example: Overrides L1's 5
+log_path = "logs/my_custom_app.log" # Example: Overrides L1's log_path

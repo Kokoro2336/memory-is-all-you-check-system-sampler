@@ -173,6 +173,16 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 -   [ ] **展望5：多平台部署与验证**：在云平台等更广泛的环境中部署并测试项目，验证其在真实复杂应用中的有效性与稳定性。
 -   [ ] **展望6：扩展与移植**：探索将本工具链移植到更多操作系统（如其他Linux发行版、FreeBSD）或架构（如ARM）甚至是Nuttx等RTOS的可能性。
 
+### 3.5 项目分工
+
+| **成员** | **主要分工**                                                         |
+| -------- | -------------------------------------------------------------------- |
+| 李紫剑   | 负责设计项目框架，实现静态检测器，优化动态检测器，编写测试，编写文档 |
+| 冯锦坤   | 负责设计与实现动态检测器，编写文档                                   |
+| 郑旭辉   | 协助设计与实现动态检测器，编写文档，编写测试                         |
+
+详细分工情况请参考[项目分工](doc/项目分工.md)
+
 ## 四、测试结果
 
 ### 4.1 静态测试
@@ -438,10 +448,7 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 *  [2.4 动态开发文档](doc/MIAYC-dynamic开发文档.md) - 动态检测器的设计与实现
 *  [2.5 动态测试文档](doc/MIAYC-dynamic测试文档.md) - 动态检测器的测试与评估
 *  [2.6 环境配置](doc/环境配置.md) - 开发环境与依赖配置
-
-
-* ****
-
+*  [2.7 项目分工](doc/项目分工.md) - 团队成员分工与职责
 
 ## 七、目录索引
 
@@ -452,13 +459,14 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 │   ├── 调研概要.md
 │   ├── 环境配置.md
 │   ├── MIAYC-dynamic开发文档.md
+│   ├── MIAYC-dynamic测试文档.md
 │   ├── MIAYC-static测试文档.md
 │   └── MIAYC-static开发文档.md
 ├── dynamic # 动态分析模块目录
-│   ├── complile-rt
-│   ├── README.md
-│   ├── src
-│   └── test
+│   ├── complile-rt # 动态分析运行时库
+│   ├── README.md # 动态分析模块说明文件
+│   ├── src # 动态分析核心代码目录
+│   └── test # 动态分析测试目录
 ├── external # 外部依赖目录
 │   ├── cxxopts
 │   ├── README.md
@@ -476,13 +484,13 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 ├── README.md # 项目说明文件
 ├── static # 静态分析模块目录 
 │   ├── CMakeLists.txt
-│   ├── include
-│   ├── irtest
-│   ├── main.cpp
+│   ├── include # 静态分析头文件目录
+│   ├── irtest # 静态分析测试用例目录
+│   ├── main.cpp # 静态分析入口文件
 │   ├── README.md
-│   ├── src
-│   ├── test
-│   └── utils
+│   ├── src # 静态分析核心代码目录
+│   ├── test # 静态分析测试目录
+│   └── utils # 静态分析工具类目录
 └── system # 系统采样模块目录
     └── README.md
 ```

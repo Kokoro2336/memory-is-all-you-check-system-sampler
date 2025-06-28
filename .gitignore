@@ -10,7 +10,6 @@ OSProject248
 miayc
 logs
 *.log
-*.toml
 psw
 *.xml
 *.csv
