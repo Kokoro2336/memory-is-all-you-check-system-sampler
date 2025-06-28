@@ -248,23 +248,10 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 
 **可视化对比:**
 
-* **CWE121(栈溢出)**
-![](image/metrics_test_result/CWE121_metrics_bar.png)
+![](image/static_test_graphs/all_testsets_combined.png)
 
-* **CWE122(堆溢出)**
-![](image/metrics_test_result/CWE122_metrics_bar.png)
+![](image/static_test_graphs/all_testsets_summary_combined.png)
 
-* **CWE401(内存泄漏)**
-![](image/metrics_test_result/CWE401_metrics_bar.png)
-
-* **CWE415(二次释放)**
-![](image/metrics_test_result/CWE415_metrics_bar.png)
-
-* **CWE416(释放后使用)**
-![](image/metrics_test_result/CWE416_metrics_bar.png)
-
-* **总体对比**
-![](image/metrics_test_result/alltest_metrics_bar.png)
 
 **结论分析:** 在大规模、标准化的Juliet测试集上，MIAYC再次证明了其卓越的综合性能。在所有被测的CWE类别中，MIAYC的F1-Score均显著优于Cppcheck和Clang Static Analyzer。尤其在处理复杂的“释放后使用”（CWE416）场景时，MIAYC的召回率远超CSA。同时，MIAYC的分析耗时远低于CSA，实现了检测精度与分析效率的最佳平衡。
 
@@ -360,12 +347,12 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 ```bash
 .
 ├── CMakeLists.txt # 项目根CMake配置文件
-├── doc #  文档目录
+├── doc # 文档目录
 │   ├── 调研概要.md
 │   ├── 环境配置.md
+│   ├── MIAYC-dynamic开发文档.md
 │   ├── MIAYC-static测试文档.md
-│   ├── MIAYC-static开发文档.md
-│   └── MIRYC Dynamic Analyzer开发文档.md
+│   └── MIAYC-static开发文档.md
 ├── dynamic # 动态分析模块目录
 │   ├── complile-rt
 │   ├── README.md
@@ -378,13 +365,15 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 ├── image # 图片目录
 │   ├── 0.学校logo.png
 │   ├── 动态架构.png
-│   ├── 分析层面对比.png
 │   ├── 静态架构.png
 │   ├── 整体架构.png
-│   └── ...
-├── LICENSE # 项目证书
-├── README.md
-├── static  # 静态分析模块目录
+│   ├── src # 图片源文件
+│   ├── static_doc_graphs # 静态开发文档图片
+│   ├── static_performance_graphs # 静态性能测试图片
+│   └── static_test_graphs # 静态测试图片
+├── LICENSE # 许可证文件
+├── README.md # 项目说明文件
+├── static # 静态分析模块目录 
 │   ├── CMakeLists.txt
 │   ├── include
 │   ├── irtest
@@ -393,6 +382,6 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 │   ├── src
 │   ├── test
 │   └── utils
-└── system # 系统采样模块目录(预计决赛完成)
+└── system # 系统采样模块目录
     └── README.md
 ```
