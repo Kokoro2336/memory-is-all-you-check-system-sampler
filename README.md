@@ -280,28 +280,30 @@ MIAYC静态分析器的核心架构如上图所示，采用分层设计，确保
 **2. 测试结果概览**
 
 -  **分支深度测试结果**
-    ![](image/static_performance_plot/分支深度影响_performance.png)
-    ![](image/static_performance_plot/分支深度影响_throughput.png)
-    **分析**：实验结果表明，控制流复杂度是影响MIAYC性能的关键因素。如图所示，MIAYC的CPU时间与内存消耗随着分支深度的增加呈现**指数级增长**，导致其吞吐量急剧下降。MIAYC在面对分支嵌套时，需要探索的路径空间（状态空间）发生组合爆炸。相比之下，CSA的性能表现出极高的稳定性，几乎不受分支深度的影响，这可能得益于其高效的路径剪枝、状态合并或路径不敏感的分析策略。Cppcheck的性能也相对稳定，符合其以模式匹配为主的轻量级分析特性。
+    ![](/image/static_performance_graphs/分支深度影响_performance.png)
+    ![](/image/static_performance_graphs/分支深度影响_throughput.png)
 
+    **分析**：实验结果表明，控制流复杂度是影响MIAYC性能的关键因素。如图所示，MIAYC的CPU时间与内存消耗随着分支深度的增加呈现**指数级增长**，导致其吞吐量急剧下降。MIAYC在面对分支嵌套时，需要探索的路径空间（状态空间）发生组合爆炸。相比之下，CSA的性能表现出极高的稳定性，几乎不受分支深度的影响，这可能得益于其高效的路径剪枝、状态合并或路径不敏感的分析策略。Cppcheck的性能也相对稳定，符合其以模式匹配为主的轻量级分析特性。
 -  **函数数量测试结果**
-    ![](image/static_performance_plot/函数数量影响_cpu_performance.png) 
-    ![](image/static_performance_plot/函数数量影响_mem_performance.png)
-    ![](image/static_performance_plot/函数数量影响_throughput.png)
+    ![](/image/static_performance_graphs/函数数量影响_cpu_performance.png)
+    ![](/image/static_performance_graphs/函数数量影响_mem_performance.png)
+    ![](/image/static_performance_graphs/函数数量影响_throughput.png)
+
     **分析**：在代码规模维度上，所有分析器均表现出良好的扩展性。MIAYC的CPU时间与内存消耗随函数数量的增加呈**近似线性增长**，表明其过程间分析的开销是可控的。其性能增长曲线斜率介于Cppcheck和CSA之间，整体性能表现稳健。热力图进一步验证，在固定的低分支深度下，函数数量的增加对MIAYC的性能影响是线性的，并未出现超线性增长。
 
-    ![](image/static_performance_plot/函数数量影响_cputime_s_heatmap.png)
-    ![](image/static_performance_plot/函数数量影响_maxmemory_mb_heatmap.png)
+    ![](/image/static_performance_graphs/函数数量影响_cputime_s_heatmap.png)
+    ![](/image/static_performance_graphs/函数数量影响_maxmemory_mb_heatmap.png)
 
 -  **指针别名数量测试结果**
-    ![](image/static_performance_plot/指针别名影响_cpu_performance.png)
-    ![](image/static_performance_plot/指针别名影响_mem_performance.png)
-    ![](image/static_performance_plot/指针别名影响_throughput.png)
+    ![](/image/static_performance_graphs/指针别名影响_cpu_performance.png)
+    ![](/image/static_performance_graphs/指针别名影响_mem_performance.png)
+    ![](/image/static_performance_graphs/指针别名影响_throughput.png)
+
     **分析**：数据流复杂度对不同工具的影响呈现显著分化。Cppcheck的性能对指针别名数量极为敏感，其CPU时间随别名数量增加而急剧上升。与之形成鲜明对比的是，MIAYC与CSA均表现出优异的**鲁棒性**，其性能曲线非常平缓。尤其是MIAYC，其CPU时间和内存消耗相比其他两个工具更低，这证明了MIAYC的内存模型和符号执行引擎能够高效地处理复杂的指针别名场景，而不会导致状态过度膨胀或分析效率下降。
 
 
-    ![](image/static_performance_plot/指针别名影响_cputime_s_heatmap.png)
-    ![](image/static_performance_plot/指针别名影响_maxmemory_mb_heatmap.png)
+    ![](/image/static_performance_graphs/指针别名影响_cputime_s_heatmap.png)
+    ![](/image/static_performance_graphs/指针别名影响_maxmemory_mb_heatmap.png)
 
 ### 4.1.5 结论 
 

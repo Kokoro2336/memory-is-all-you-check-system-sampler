@@ -594,7 +594,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
 ### 8.2 核心组件
 
-![InstructionState](/image/Analyzer类图.png)
+![InstructionState](/image/static_doc_graphs/Analyzer类图.png)
 
 -   **`InstructionState`**: 一个基础数据结构，用于存储单条指令的所有分析信息，包括总执行次数（`executionCount`）以及各种错误和警告的发生次数（`errorCounts`, `warningCounts`）。
 -   **`InstructionStateManager`**: 一个单例管理器，维护从`llvm::Instruction*`到其对应`InstructionState`的全局映射。在符号执行的任何阶段，都可以通过`RecordEXE`和`RecordResult`宏方便地记录指令的执行和检查结果。
