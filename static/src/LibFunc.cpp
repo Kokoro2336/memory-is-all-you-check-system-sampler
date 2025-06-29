@@ -185,6 +185,9 @@ void handleSnprintf(llvm::CallInst* callInst,
     auto buffer_expr = ps_->envLookup(buffer);
     auto size_expr = ps_->value2SymExpr(size);
 
+    LOG_INFO("Handle snprintf: buffer={}, size={}",
+             getInstructionWithDebugInfo(callInst), size_expr->toString());
+
     // snprintf可以类似于往buffer中写入accessSize = size_expr的内容
     // 直接使用Store来检查即可
     if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, solver, buffer_expr, callInst,
@@ -257,8 +260,12 @@ bool FunctionModelManager::handleCall(llvm::CallInst* call,
         LOG_DEBUG("Indirect call, conservative handling");
         return false;
     }
-
     std::string func_name = call->getCalledFunction()->getName().str();
+    auto it = modelHandlers_.find(func_name);
+    if (it != modelHandlers_.end()) {
+        it->second(call, state, solver);
+        return true;
+    }
     for (const auto& [key, handler] : modelHandlers_) {
         if (func_name.find(key) != std::string::npos) {
             handler(call, state, solver);

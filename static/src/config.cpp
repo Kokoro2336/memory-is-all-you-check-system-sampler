@@ -24,7 +24,7 @@ void Config::apply_preset(const std::string& preset_name) {
 
         // ProgramConfig - L1
         program_config.treat_warnings_as_errors = true;
-        program_config.max_loop_times = 5;
+        program_config.max_loop_times = 11;
         program_config.max_function_depth = 3;
         program_config.log_path =
             "logs/app_L1.log";  // Example: preset specific log path
@@ -40,7 +40,7 @@ void Config::apply_preset(const std::string& preset_name) {
 
         // ProgramConfig - L2
         program_config.treat_warnings_as_errors = false;
-        program_config.max_loop_times = 10;
+        program_config.max_loop_times = 51;
         program_config.max_function_depth = 5;
         program_config.log_path = "logs/app_L2.log";
     } else if (preset_name == "L3") {  // Permissive/Deep Analysis
@@ -53,7 +53,7 @@ void Config::apply_preset(const std::string& preset_name) {
 
         // ProgramConfig - L3
         program_config.treat_warnings_as_errors = false;
-        program_config.max_loop_times = 20;
+        program_config.max_loop_times = 101;
         program_config.max_function_depth = 8;
         program_config.log_path = "logs/app_L3.log";
     } else {
