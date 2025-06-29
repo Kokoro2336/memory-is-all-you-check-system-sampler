@@ -8,9 +8,6 @@ import sys
 
 
 def parse_report_for_rerun(report_path):
-    """
-    解析一个旧的报告文件，提取出所有 FP 和 FN 文件的相对路径。
-    """
     files_to_rerun = []
     in_fp_section = False
     in_fn_section = False

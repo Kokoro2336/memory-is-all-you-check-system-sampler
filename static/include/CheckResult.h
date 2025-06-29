@@ -1,3 +1,8 @@
+/**
+ * @brief 
+ * CheckerResult类用于表示内存安全检查的结果，包括状态和错误类型。
+ */
+
 #pragma once
 #include <string>
 enum class CheckerStatus {

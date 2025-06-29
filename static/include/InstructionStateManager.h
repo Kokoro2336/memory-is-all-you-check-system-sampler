@@ -1,3 +1,13 @@
+/**
+ * @file InstructionStateManager.h
+ * @brief 
+ * InstructionStateManager类用于管理LLVM IR指令的执行状态和结果记录。
+ * 
+ * 主要功能包括：
+ * - 记录指令的执行次数和结果。
+ * - 提供对特定指令状态的查询接口。
+ */
+
 #pragma once
 
 #include <llvm/IR/Instruction.h>
@@ -13,27 +23,22 @@ class InstructionStateManager {
         return instance;
     }
 
-    // Deleted copy constructor and assignment operator to prevent copies
     InstructionStateManager(const InstructionStateManager&) = delete;
     InstructionStateManager& operator=(const InstructionStateManager&) = delete;
 
-    // Records that an instruction has been executed
     void recordInstructionExecution(const llvm::Instruction* inst) {
         if (!inst)
             return;
 
-        // std::lock_guard<std::mutex> lock(mutex_);
         InstructionState& state = getOrCreateInstructionState(inst);
         state.recordExecution();
     }
 
-    // Records a checker result (error or warning) for an instruction
     void recordInstructionResult(const llvm::Instruction* inst,
                                  const CheckerResult& result) {
         if (!inst)
             return;
 
-        // std::lock_guard<std::mutex> lock(mutex_);
         InstructionState& state = getOrCreateInstructionState(inst);
         // 打印一下(调试)
         CLOG_ERROR("{} : {}", result.toString(),
@@ -41,11 +46,7 @@ class InstructionStateManager {
         state.recordResult(result);
     }
 
-    // Clears all recorded states (e.g., for a new analysis run)
-    void resetStates() {
-        // std::lock_guard<std::mutex> lock(mutex_);
-        instructionStates_.clear();
-    }
+    void resetStates() { instructionStates_.clear(); }
 
     std::optional<InstructionState*> getInstructionState(
         const llvm::Instruction* inst) {
@@ -57,12 +58,9 @@ class InstructionStateManager {
     }
 
    private:
-    // Private constructor for singleton
     InstructionStateManager() = default;
-    // Private destructor (optional, as it's a global singleton)
     ~InstructionStateManager() = default;
 
-    // Internal helper to get or create InstructionState
     InstructionState& getOrCreateInstructionState(
         const llvm::Instruction* inst) {
         auto it = instructionStates_.find(inst);
@@ -74,8 +72,6 @@ class InstructionStateManager {
 
     std::unordered_map<const llvm::Instruction*, InstructionState>
         instructionStates_;
-    // mutable std::mutex
-    //     mutex_;  // mutable to allow locking in const printSummary
 };
 
 #define RecordEXE(inst) \

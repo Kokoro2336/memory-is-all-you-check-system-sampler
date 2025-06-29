@@ -4,11 +4,6 @@ import sys
 
 
 class CCodeGenerator:
-    """
-    一个用于生成具有可控复杂度的C语言基准测试代码的类。
-    指针别名等数据流复杂度集成在普通函数中。
-    嵌套分支等控制流复杂度被限制在顶层main函数中生成。
-    """
 
     def __init__(self, **kwargs):
         self.config = kwargs
@@ -20,19 +15,14 @@ class CCodeGenerator:
         self.global_pointers_to_free = []
 
     def _get_unique_var(self, prefix="var"):
-        """生成一个唯一的变量/函数名"""
         name = f"{prefix}_{self.var_counter}"
         self.var_counter += 1
         return name
 
     def _add_line(self, line, indent=0):
-        """添加一行带缩进的代码"""
         self.code_lines.append("    " * indent + line)
 
     def _generate_workload_unit(self, indent):
-        """
-        生成一个工作单元，可能包含算术、数组、内存或指针别名操作。
-        """
         # 增加指针别名在工作负载中的出现概率
         choices = ["arithmetic", "array", "memory", "alias"]
         workload_type = random.choice(choices)
@@ -97,7 +87,6 @@ class CCodeGenerator:
                 self.generate_pointer_aliases(indent, num_aliases)
 
     def generate_headers(self):
-        """生成必要的头文件和全局变量"""
         self._add_line("#include <stdio.h>")
         self._add_line("#include <stdlib.h>")
         self._add_line("#include <string.h>")
@@ -117,7 +106,6 @@ class CCodeGenerator:
         self._add_line("")
 
     def generate_nested_branches(self, indent, depth):
-        """递归生成嵌套的if-else分支，其叶子节点将包含简单的工作负载。"""
         if depth <= 0:
             self._generate_workload_unit(indent)
             return
@@ -131,7 +119,6 @@ class CCodeGenerator:
         self._add_line("}", indent)
 
     def generate_pointer_aliases(self, indent, num_aliases):
-        """生成指针别名场景，作为工作负载的一部分。"""
         target_var = self._get_unique_var("target")
         self._add_line(f"int {target_var} = rand() % 50;", indent)
 
@@ -147,7 +134,6 @@ class CCodeGenerator:
         self._add_line(f"{self.global_sink_var} += *{random.choice(pointers)};", indent)
 
     def generate_function_with_workload(self, func_name, workload_per_func):
-        """生成一个包含多种工作负载（包括指针别名）的函数。"""
         self._add_line(f"void {func_name}() {{")
         for _ in range(workload_per_func):
             self._generate_workload_unit(1)

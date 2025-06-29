@@ -1,4 +1,14 @@
-// 分析InstructionStateManager , 给出相应报告
+/**
+ * @brief
+ * Analyzer类用于对LLVM IR模块中的函数和指令进行内存安全静态分析与报告生成。
+ *
+ * 主要功能包括：
+ * - 遍历模块、函数和指令，检测并统计内存相关的潜在错误，输出详细分析报告（支持文件或控制台输出）。
+ * - 支持为指令批量添加静态分析元数据（如安全等级），便于后续插桩或动态检测。
+ * - 提供关心错误类型的筛选功能，实现有针对性的分析。
+ * - 适用于LLVM IR代码的自动化内存安全分析与结果输出。
+ */
+
 #pragma once
 
 #include <llvm/IR/Function.h>
@@ -11,7 +21,6 @@
 #include <string>    // 新增: 用于文件路径
 
 #define StateManager InstructionStateManager::getInstance()
-// Forward declarations
 namespace llvm {
 class Instruction;
 class Function;
@@ -28,8 +37,6 @@ enum class MetadataType {
 
 class Analyzer {
    public:
-    // Constructor: if output_filepath is empty, output to std::cout.
-    // Otherwise, output to the specified file.
     explicit Analyzer(const std::string& output_filepath = "")
         : output_filepath_(output_filepath),
           out_ptr_(&std::cout) {  // 默认指向 std::cout
@@ -41,24 +48,16 @@ class Analyzer {
         }
     }
 
-    // Destructor to close the file stream if it was opened
     ~Analyzer() {
         if (owned_fout_.is_open()) {
             owned_fout_.close();
         }
     }
 
-    // Generates a report for a single instruction, focusing on memory-related aspects if applicable.
-    // 注意: 此方法的实现 (在 .cpp 文件中) 需要修改为使用 *out_ptr_ 进行输出。
     static std::string generateInstructionReport(const llvm::Instruction* I);
 
-    // Generates a detailed report for a specific LLVM Function.
-    // It will iterate through all instructions in the function and report their states.
-    // will change the instuctions in function (add metadata)
     bool generateFunctionReport(const llvm::Function* F);
 
-    // Iterates through all functions and instructions in a module,
-    // reporting on instructions that are deemed "memory instructions".
     void generateMemoryInstructionsReport(const llvm::Module& M) {
         int total_errors = 0;
         for (const auto& f : M) {

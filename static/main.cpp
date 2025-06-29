@@ -9,9 +9,8 @@
 #include "Log.h"
 #include "WorkList.h"
 #include "config.h"
-#include "cxxopts.hpp"  // 确保 cxxopts.hpp 在您的包含路径中
+#include "cxxopts.hpp"
 
-// 假设您的主要处理逻辑在这个函数中
 namespace {
 int run_analysis(
     const std::string& ir_file,
@@ -138,8 +137,6 @@ int main(int argc, char* argv[]) {
         std::cout << options.help() << std::endl;
         return 0;
     }
-
-    // --- 验证和提取参数 ---
 
     // 1. IR 文件 (位置参数, 必需)
     if (!static_cast<bool>(result.count("ir-file"))) {

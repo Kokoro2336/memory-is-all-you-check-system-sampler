@@ -111,6 +111,7 @@ class ElementRegion
 };
 using ElementRegionPtr = std::shared_ptr<ElementRegion>;
 
+// 函数区域
 class FunctionRegion
     : public MemoryRegionBase<FunctionRegion, MemoryRegion::Kind::Function> {
    public:

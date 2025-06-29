@@ -190,7 +190,6 @@ class CompareSymExpr
 };
 using CompareSymExprPtr = std::shared_ptr<CompareSymExpr>;
 // 范围表达式
-// 范围表达式 (修正了继承关系)
 class RangeSymExpr : public SymExprBase<RangeSymExpr, SymExpr::Kind::Range> {
    public:
     std::string toString() const override {
@@ -218,7 +217,6 @@ using RangeSymExprPtr = std::shared_ptr<RangeSymExpr>;
 using RangeSymExprPtr = std::shared_ptr<RangeSymExpr>;
 
 // 指针表达式
-// 指针表达式 (修正了继承关系)
 class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {
    public:
     std::string toString() const override;

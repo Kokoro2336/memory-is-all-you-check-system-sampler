@@ -1,3 +1,9 @@
+/**
+ * @file InstructionState.h
+ * @brief 
+ * InstructionState类用于表示LLVM IR指令的状态，包括执行次数和错误统计。 
+ */
+
 #pragma once
 
 #include <llvm/IR/Instruction.h>
@@ -34,11 +40,6 @@ struct InstructionState {
         } else {
             instStr = "Unknown Instruction";
         }
-        // 可以在这里预初始化map，如果Error的范围是固定的
-        // for (int i = 0; i < static_cast<int>(Error::MaxErrorType); ++i) {
-        //    errorCounts[static_cast<Error>(i)] = 0;
-        //    warningCounts[static_cast<Error>(i)] = 0;
-        // }
     }
 
     // 记录一次执行

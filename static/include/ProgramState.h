@@ -11,8 +11,6 @@
 #include "Solver.h"
 #include "SymExpr.h"
 
-class WorkList;
-class MemoryManager;
 using MemoryRegionSet = std::unordered_set<MemoryRegionPtr>;
 
 class ProgramState {

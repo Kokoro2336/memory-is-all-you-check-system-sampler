@@ -1,4 +1,10 @@
-// FunctionModels.h
+/**
+ * @file LibFunc.h
+ * @brief 
+ * FunctionModelManager类用于管理LLVM IR函数模型处理器。可以注册函数并且通过统一接口分发 
+ * 
+ */
+
 #pragma once
 #include <llvm/IR/Instructions.h>
 #include <functional>
