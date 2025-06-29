@@ -19,7 +19,7 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 大体工作流程如下：
 
-![工作流程](/image/static_doc_graphs/WorkList流程图.png)
+![工作流程](/image/static_flowchart/WorkList流程图.png)
 
 核心算法为使用WorkList管理WorkItem，并使用BFS/DFS算法不断迭代分析每个WorkItem，再交由**每一层的具体代码**进行状态转移。当WorkItem被分析完后，进行错误分析(Analysis)，通过分析指令中的错误范式，为每个指令与函数生成特定的分析报告，并且在Metadata中插入标记位用于指导下游动态分析的插桩。
 
@@ -82,6 +82,8 @@ MIAYC Static Analyzer是MIAYC项目的静态分析部分，为整个项目提供
 
 
 ## 4. IR Module Reader Layer
+
+![](/image/static_flowchart/ReaderLayer流程图.png)
 
 这一层是静态分析的前端，用于读入用户输入的IR与命令IR行或配置文件。我们将IR Module组织成Basic Block的CFG(Control Flow Graph)后续的所有分析均基于CFG进行。同时分析得到模块中的CG(Call Graph)用于分析函数调用，分析Dominator Tree以及LoopInfo得到Basic Block的支配关系和循环关系用于针对循环和常见的程序范式执行进一步的优化与分析。
 
@@ -517,6 +519,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 ## 7. Function Summary Layer
 
+![](/image/static_flowchart/SummaryLayer流程图.png)
+
 在进行全程序分析时，符号执行引擎不可避免地会遇到对库函数（如 `malloc`, `strcpy`）或外部函数的调用，这些函数的源码通常是不可见的。Function Summary Layer 的核心任务就是解决这个问题。它通过提供一系列预定义的“函数模型”（Function Models）来模拟这些外部调用的行为，而不是尝试对它们进行深度分析（内联）。这种方法极大地提高了分析的效率和可扩展性，使得分析器能够专注于用户代码本身。
 
 ### 7.1 设计理念
@@ -527,12 +531,12 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 
 ### 7.2 核心组件
 
-![FunctionModel](/image/static_doc_graphs/FunctionModel类图.png)
-
 -   **`FunctionModelManager`**: 一个单例类，作为所有函数模型的中心枢纽。它在初始化时会注册一系列标准库函数（如内存操作、字符串操作、I/O函数）的模型。当 `TransferVisitor` 遇到外部调用时，会请求 `FunctionModelManager` 来处理。
 -   **`FunctionModelHandler`**: 一个 `std::function` 类型，定义了所有函数模型处理器的统一接口。它接收当前的调用指令、程序状态和求解器作为参数，并直接修改程序状态以模拟函数的执行效果。
 
 ### 7.3 工作流程
+
+![FunctionModel](/image/static_doc_graphs/FunctionModel类图.png)
 
 1.  `TransferVisitor` 在处理 `visitCallInst` 时，判断被调用的函数是否为外部函数（即只有声明，没有函数体）。
 2.  如果是外部函数，`TransferVisitor` 会调用 `FunctionModelManager::getInstance().handleCall()`。
@@ -601,6 +605,8 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 -   **`Analyzer`**: 负责最终分析和输出的类。它从`InstructionStateManager`获取数据，然后根据内置逻辑生成人类可读的报告，并根据`MetadataRuleConfig`中的规则为指令添加机器可读的元数据。
 
 ### 8.3 工作流程
+
+![](/image/static_flowchart/AnalysisLayer流程图.png)
 
 1.  **数据收集**：在`WorkList`驱动的符号执行过程中，`TransferVisitor`和`Checker`在处理指令或发现问题时，会调用`InstructionStateManager`的`recordInstructionExecution`和`recordInstructionResult`方法。这些调用被封装在`RecordEXE`和`RecordResult`宏中，用于更新对应指令的`InstructionState`。
 2.  **报告生成**：符号执行结束后，主程序会创建一个`Analyzer`实例。调用`analyzer.generateMemoryInstructionsReport()`会遍历模块中的所有函数和指令，对那些有错误/警告记录的指令，生成格式化的文本报告，并输出到控制台或指定文件。

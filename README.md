@@ -282,7 +282,7 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 ![](image/static_test_graphs/all_testsets_summary_combined.png)
 
 
-**结论分析:** 在大规模、标准化的Juliet测试集上，MIAYC再次证明了其卓越的综合性能。在所有被测的CWE类别中，MIAYC的F1-Score均显著优于Cppcheck和Clang Static Analyzer，相比于CSA，MIAYC达到了平均精确度提升**12%**，平均性能提升**75%**的好成绩。尤其在处理复杂的“释放后使用”（CWE416）场景时，MIAYC的召回率远超CSA。同时，MIAYC的分析耗时远低于CSA，实现了检测精度与分析效率的最佳平衡。
+**结论分析:** 在大规模、标准化的Juliet测试集上，MIAYC再次证明了其卓越的综合性能。在所有被测的CWE类别中，MIAYC的F1-Score均显著优于Cppcheck和Clang Static Analyzer，相比于CSA，MIAYC达到了平均精确度提升**12%**，平均性能提升80%的好成绩。尤其在处理复杂的“释放后使用”（CWE416）场景时，MIAYC的召回率远超CSA。同时，MIAYC的分析耗时远低于CSA，实现了检测精度与分析效率的最佳平衡。
 
 #### 4.1.3 错误用例分析
 
@@ -304,7 +304,7 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 | **代码规模**     | **函数数量** (`num_functions`)    | **峰值内存 (MB)**: 进程占用的最大物理内存 |
 | **数据流复杂度** | **指针别名数量** (`num_aliases`)  | **吞吐量 (行/s)**: 每秒分析的代码行数     |
 
-为确保测试的科学性、可重复性与高效性，我们构建了一套由代码生成、测试执行、性能度量和结果聚合组成的闭环自动化测试流程。详细代码请参考[static/test/CGener](static/test/CGener)。
+为确保测试的科学性、可重复性与高效性，我们构建了一套由代码生成、测试执行、性能度量和结果聚合组成的自动化测试流程。详细代码请参考[static/test/CGener](static/test/CGener)。
 
 **2. 测试结果概览**
 

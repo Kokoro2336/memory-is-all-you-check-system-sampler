@@ -1,0 +1,8 @@
+flowchart TD
+    A[输入 LLVM IR] --> B[IR 规范化<br/>normalizeIR]
+    B --> C[死代码消除<br/>eliminateDeadCode]
+    C --> D[常量传播<br/>propagateConstants]
+    D --> E[基本块合并<br/>mergeBasicBlocks]
+    E --> F[函数内联展开<br/>inlineFunctions]
+    F --> G[类型修正<br/>fixTypes]
+    G --> H[输出预处理后的 IR]

@@ -1,0 +1,9 @@
+flowchart TD
+    A[TransferVisitor/Checker<br>处理指令] -->|RecordEXE/RecordResult| B[InstructionStateManager<br>记录执行/结果]
+    B --> C[聚合所有指令<br>执行与错误统计]
+    C --> D[Analyzer<br>生成报告]
+    D -->|generateMemoryInstructionsReport| E[输出分析报告(.txt)]
+    D -->|addMetadata| F[遍历指令]
+    F --> G[generateMetadata<br>根据规则评估风险]
+    G --> H[嵌入元数据<br>到LLVM IR]
+    H --> I[输出新IR文件(.ll)]

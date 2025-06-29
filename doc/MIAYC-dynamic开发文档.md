@@ -21,6 +21,8 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 
 ## 2. 工作流程
 
+![1](/image/dynamic_flowchart/整体流程图.png)
+
 大体工作流程如下：
 
 1. 读取静态分析输出的带标记IR，初始化插桩环境。
@@ -50,6 +52,8 @@ dynamic
 
 ## 4. IR预处理层（IR Preprocess Layer）
 
+![](/image/dynamic_flowchart/PreprocessLayer.png)
+
 该层是动态分析的前端，负责读取静态分析输出的带有特殊标记的llvm-IR，初始化插桩流程。主要任务包括：
 - 检查Module是否具有sanitizer_address标记。
 - 遍历Module内所有Function，调用instrumentFunction分发插桩任务。
@@ -61,6 +65,8 @@ dynamic
 - `instrumentFunction`：遍历函数内所有内存操作，收集并分发插桩任务。
 
 ## 5. 插桩顶层（Instrumentation Top Layer）
+
+![](/image/dynamic_flowchart/InstrumentLayer.png)
 
 该层是插桩流程的调度核心，负责根据静态分析和IR传递的信息，决定每条内存操作的插桩策略。
 
@@ -155,6 +161,8 @@ void InstrumentAddress(Instruction* inst, ...) {
 
 ## 6. Inline插桩层（Inline Instrument Layer）
 
+![](/image/dynamic_flowchart/InlineInstrumentLayer.png)
+
 该层负责在IR中直接插入检测代码，提升检测性能。适用于内存操作数量较少的函数，直接在指令前后插入检测逻辑，避免运行时回调带来的性能损耗。
 
 ### 设计理念
@@ -219,6 +227,8 @@ void instrumentAddressTime(Instruction* inst, ...) {
 
 ## 7. 栈/全局变量插桩层（Stack/Global Instrumentation Layer）
 
+![](/image/dynamic_flowchart/GlobalnstrumentLayer.png)
+
 该层负责对栈变量和全局变量的插桩与元数据管理。通过在变量周围插入redzone、poison等机制，实现对栈/全局溢出、越界的检测。
 
 ### 设计理念
@@ -282,6 +292,8 @@ bool isInterestingAlloca(AllocaInst* AI) {
 
 ## 8. 运行时回调/Callback层（Runtime Call/Callback Layer）
 
+![](/image/dynamic_flowchart/RuntimeCallLayer.png)
+
 该层负责将检测逻辑转化为运行时库函数调用，减少IR膨胀。适用于内存操作数量较多的函数，采用回调方式插桩，调用动态库中的检测函数。
 
 ### 设计理念
@@ -330,6 +342,8 @@ void instrumentMemIntrinsic(MemIntrinsic* MI) {
 ---
 
 ## 9. 配置和优化层（Config & Optimization Layer）
+
+![](/image/dynamic_flowchart/ConfigLayer.png)
 
 该层负责插桩参数、检测粒度、性能优化等配置。通过命令行参数和内部策略，灵活调整插桩行为。
 - 支持多平台shadow memory映射、检测粒度、回调阈值等参数配置。

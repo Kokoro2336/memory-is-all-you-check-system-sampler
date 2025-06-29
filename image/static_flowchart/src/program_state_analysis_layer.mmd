@@ -1,0 +1,14 @@
+flowchart TD
+    A[分析器启动] --> B[初始化全局状态<br/>WorkList::initializeGlobals]
+    B --> C[主循环调度<br/>WorkList::run]
+    C --> D{取出WorkItem}
+    D -->|有WorkItem| E[遍历基本块指令]
+    E --> F[TransferVisitor::visitInst]
+    F --> G[状态转移<br/>ProgramState更新]
+    G --> H{遇到分支/函数调用?}
+    H -- 是 --> I[路径分裂/新建WorkItem<br/>入WorkList]
+    H -- 否 --> J[继续当前路径]
+    F --> K[Checker检测内存/符号错误]
+    K --> L[记录分析结果]
+    I & J --> D
+    D -->|无WorkItem| M[分析结束，输出报告]
