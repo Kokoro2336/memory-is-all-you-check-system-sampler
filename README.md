@@ -14,7 +14,7 @@
 
 ### 1.2 摘要
 
-**MIAYC项目是一个面向前沿技术、追求极致性能的轻量级高效堆内存异常检测工具，MIAYC专注与内存安全检测，旨在与解决业界静态检测器检测率低，动态检测器性能开销大，无法在生产环境中常态化部署的问题。MIAYC创造性地将静态程序分析、动态智能插桩与操作系统级资源监控三者深度融合，使用静态检测元数据指导动态插桩，在系统处设置监控程序管理动态检测，为生产环境中的内存异常分析提供了一套完整的解决方案与创新思路。**
+**MIAYC项目是一个面向前沿技术、追求极致性能的轻量级高效堆内存异常检测工具，其专注于内存安全检测，旨在与解决业界静态检测器检测率低，动态检测器性能开销大，无法在生产环境中常态化部署的问题。MIAYC创造性地将静态程序分析、动态智能插桩与操作系统级资源监控三者深度融合，静态分析工具采用符号执行的Worklist算法，动态检测器基于Asan进行深度扩展通过静态分析报告实现智能插桩以及影子内存的优化，内存采样器基于eBPF技术开发监控内核资源指导动态检测器在合适时机检测内存泄漏问题。**
 
 截至初赛完成时，MIAYC静态检测模块在Juliet Test Suite的内存错误测试集(CWE121,CWE122,CWE401,CWE415,CWE416)上对于同类型的Clang Static Analyzer达到了平均准确率提升**12%**，性能提升可达**80%**，并且在个别测试集上准确率提升能达到**50%**甚至更高。MIAYC的动态检测模块相比原有Asan平均性能提升可以达到**27%**，基本完成初赛预期目标。
 
@@ -442,11 +442,21 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 
 
 ## 五、功能展示
+
+由于功能展示视频较大，只能在此展示压缩过码率与分辨率的视频：(可能需要加载一会)
+<video src="video/MIAYC功能展示_Compressed.mp4"></video>
+
+原版未压缩视频请通过以下链接下载：[MIAYC功能展示原版](https://pan.baidu.com/s/11_MBVqtxuLe43N5usxv3bg?pwd=1145)
 ## 六、项目文档
 
 ### 1. **初赛文档PDF**
 
-[MIAYC初赛文档](XXX)
+[MIAYC初赛文档](MIAYC设计开发文档.pdf)
+
+### 2. **初赛PPT**
+
+由于初赛PPT较大，无法直接上传至仓库，请通过以下链接下载：
+[MIAYC初赛PPT](https://pan.baidu.com/s/1VhON-l3BmkzMUSZt2RLepg?pwd=1145)
 
 ### 2. **项目内容**
 
@@ -457,6 +467,11 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 *  [2.5 动态测试文档](doc/MIAYC-dynamic测试文档.md) - 动态检测器的测试与评估
 *  [2.6 环境配置](doc/环境配置.md) - 开发环境与依赖配置
 *  [2.7 项目分工](doc/项目分工.md) - 团队成员分工与职责
+*  [2.8 进度同步](doc/进度同步.md) - 项目进度与迭代记录
+
+### 3. **引用文档**
+
+引用文档请见[Reference](Reference/README.md)。
 
 ## 七、目录索引
 
@@ -488,6 +503,7 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 │   ├── static_doc_graphs # 静态开发文档图片
 │   ├── static_performance_graphs # 静态性能测试图片
 │   └── static_test_graphs # 静态测试图片
+├── Reference # 参考文献与引用
 ├── LICENSE # 许可证文件
 ├── README.md # 项目说明文件
 ├── static # 静态分析模块目录 
