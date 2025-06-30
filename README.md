@@ -460,6 +460,8 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 
 ### 2. **项目内容**
 
+以下为更多本文档未覆盖的项目细节，请参考对应的Markdown文档：
+
 *  [2.1 调研概要](doc/调研概要.md) - 项目背景与技术调研
 *  [2.2 静态开发文档](doc/MIAYC-static开发文档.md) - 静态分析器的设计与实现
 *  [2.3 静态测试文档](doc/MIAYC-static测试文档.md) - 静态分析器的测试与评估
@@ -467,7 +469,9 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 *  [2.5 动态测试文档](doc/MIAYC-dynamic测试文档.md) - 动态检测器的测试与评估
 *  [2.6 环境配置](doc/环境配置.md) - 开发环境与依赖配置
 *  [2.7 项目分工](doc/项目分工.md) - 团队成员分工与职责
-*  [2.8 进度同步](doc/进度同步.md) - 项目进度与迭代记录
+*  [2.8 进度同步](doc/进度同步.md) - 项目进度与分工记录
+*  [2.9 项目遇到的困难](doc/项目遇到的困难.md) - 项目开发中的挑战与解决方案
+*  [2.10 项目收获](doc/项目收获.md) - 团队成员的学习与成长
 
 ### 3. **引用文档**
 
@@ -481,6 +485,10 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 ├── doc # 文档目录
 │   ├── 调研概要.md
 │   ├── 环境配置.md
+│   ├── 进度同步.md
+│   ├── 项目分工.md
+│   ├── 项目遇到的困难.md
+│   ├── 项目收获.md
 │   ├── MIAYC-dynamic开发文档.md
 │   ├── MIAYC-dynamic测试文档.md
 │   ├── MIAYC-static测试文档.md
@@ -503,8 +511,10 @@ Dynamic Analyzer的源码均位于[AddressSanitizer.cpp](../dynamic/src/AddressS
 │   ├── static_doc_graphs # 静态开发文档图片
 │   ├── static_performance_graphs # 静态性能测试图片
 │   └── static_test_graphs # 静态测试图片
+├── video # 视频目录
 ├── Reference # 参考文献与引用
 ├── LICENSE # 许可证文件
+├── MIAYC设计开发文档.pdf # 初赛文档
 ├── README.md # 项目说明文件
 ├── static # 静态分析模块目录 
 │   ├── CMakeLists.txt
