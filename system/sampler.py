@@ -5,7 +5,9 @@ import time
 from datetime import datetime
 import threading
 
+# stop signal for threads
 stop_signal = threading.Event()
+# lock for bpf
 bpf_lock = threading.Lock()
 
 # polling the fifo to manage target processes:
@@ -93,15 +95,12 @@ if __name__ == "__main__":
 
     # attach probes for alloc and free functions
     ## attach alloc functions
-    bpf.attach_kprobe(event="__kmalloc", fn_name="kalloc_ret")
-    bpf.attach_kprobe(event="kmem_cache_alloc", fn_name="kalloc_ret")
-    bpf.attach_kprobe(event="alloc_pages", fn_name="alloc_pages_ret")
-    bpf.attach_kprobe(event="__vmalloc", fn_name="vmalloc_ret")
+    bpf.attach_kretprobe(event="kmem_cache_alloc", fn_name="kmem_cache_alloc_ret")
+    bpf.attach_kretprobe(event="__vmalloc", fn_name="vmalloc_ret")
 
     ## attach free functions
-    bpf.attach_kprobe(event="kfree", fn_name="free_enter")
-    bpf.attach_kprobe(event="__free_pages", fn_name="free_enter")
-    bpf.attach_kprobe(event="vfree", fn_name="free_enter")
+    bpf.attach_kprobe(event="kmem_cache_free", fn_name="kmem_cache_free_enter")
+    bpf.attach_kprobe(event="vfree", fn_name="vfree_enter")
 
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_fifo, args=(bpf,))
