@@ -1,9 +1,39 @@
 from bcc import BPF
+import ctypes
+import bcc
 import os
 import sys
 import time
 from datetime import datetime
 import threading
+
+# auto finding libc path
+def find_libc_path(pid=None):
+    """自动检测 libc 路径"""
+    if pid is None:
+        # 尝试常见默认路径
+        default_paths = [
+            "/lib/x86_64-linux-gnu/libc.so.6",
+            "/lib64/libc.so.6",
+            "/lib/libc.so.6",
+            "/usr/lib/libc.so"
+        ]
+        for path in default_paths:
+            if os.path.exists(path):
+                return path
+        return None
+    
+    # 从目标进程的 maps 文件中查找 libc
+    try:
+        with open(f"/proc/{pid}/maps", "r") as f:
+            for line in f:
+                if "libc-" in line and ".so" in line and "r-xp" in line:
+                    parts = line.split()
+                    if len(parts) > 5:
+                        return parts[5]
+    except Exception:
+        pass
+    return None
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -11,78 +41,106 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 
 # polling the fifo to manage target processes:
-def polling_fifo(bpf):
-    fifo_path = "/tmp/new_added_list_fifo"
-    if not os.path.exists(fifo_path):
-        os.mkfifo(fifo_path)
-
-    while not stop_signal.is_set():
+def polling_target(bpf):
+    try:
         new_added_list = []
-        with open(fifo_path, "ra") as fifo:
-            lines = fifo.readlines()
-            for line in lines:
-                line = fifo.readline().strip()
-                if line:
-                    properties = line.split(' ')
-                    try:
-                        if properties[1] == "0":
-                            # get the PID from the FIFO
-                            pid = int(properties[0])
+        while not stop_signal.is_set():
+            with bpf_lock:
+                target_processes = bpf.get_table("target_processes")
+                for process in target_processes.keys():
+                    if process.value not in new_added_list:
+                        new_added_list.append(process.value)
+                        print(f"New target process added: PID = {process.value}")
 
-                            with bpf_lock:
-                                # Store the target process PID in BPF array
-                                bpf["target_process"].append(pid)
+            time.sleep(1)  # sleep for 1s before polling again
 
-                            print(f"Target process PID {pid} added for monitoring.")
-                            # set connect_success as value 1, and write back to FIFO
-                            properties[1] = "1"
-
-                        # send back message to FIFO.even if the processes is added before, we should write back.
-                        message = ' '.join(properties) + '\n'
-                        new_added_list.append(message)
-
-                    except ValueError:
-                        print(f"Invalid PID received: {line}")
-            
-            # send back new added processes to FIFO
-            for message in new_added_list:
-                fifo.write(message)
-
-        # sleep for 1s before polling again
-        time.sleep(1)
+    except Exception as e:
+        print(f"Error in polling_fifo: {e}")
+        stop_signal.set()
 
     exit(0)
 
+
+def mount_bpf_filesystem():
+    """确保 BPF 文件系统已挂载"""
+    mount_point = "/sys/fs/bpf"
+    if not os.path.exists(mount_point):
+        os.makedirs(mount_point, exist_ok=True)
     
+    # 检查是否已挂载
+    if not os.path.ismount(mount_point):
+        os.system(f"sudo mount -t bpf bpf {mount_point}")
+
+def create_and_pin_map(bpf):
+    """创建并固定 target_processes map"""
+    map_path = "/sys/fs/bpf/target_processes"
+    
+    # 如果 map 已存在，直接返回
+    if os.path.exists(map_path):
+        print(f"Map already exists at {map_path}")
+        return
+    
+    # 获取 map 的文件描述符
+    try:
+        # 从 BCC 获取 map 对象
+        target_map = bpf["target_processes"]
+        map_fd = target_map.map_fd
+        
+        # 固定 map 到文件系统
+        ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
+        if ret != 0:
+            raise RuntimeError(f"Failed to pin map: {ctypes.get_errno()}")
+        
+        print(f"Successfully pinned map at {map_path}")
+        
+        # 设置权限
+        os.chmod(map_path, 0o666)
+        
+    except Exception as e:
+        print(f"Error creating/pinning map: {str(e)}")
+        # 回退到使用 bpftool
+        os.system("sudo bpftool map create /sys/fs/bpf/target_processes " +
+                  "type hash key 8 value 4 entries 64 name target_processes")
+        os.system("sudo chmod 666 /sys/fs/bpf/target_processes")
 
 # trace the allocation events
 def trace_alloc_events(bpf):
+    alloc_types = [
+        "MALLOC",
+        "FREE",
+        "OTHER"
+    ]
+
     try:
         print("Start tracing and analyzing allocation events...\n")
         printed_alloc_events_keys = []
 
         # main loop, print the tracing info and analyze the allocation events
         while not stop_signal.is_set():
-            with bpf_lock:
-                alloc_events = bpf.get_table("alloc_events")
-                for key, alloc_data in alloc_events.items():
-                    if key not in printed_alloc_events_keys:
-                        print(f"PID: {alloc_data.pid}, Type: {alloc_data.alloc_type}, Size: {alloc_data.size}, Address: {alloc_data.addr}")
-                        printed_alloc_events_keys.append(key)
+            # TODO: machine learning analysis, maybe another new thread
 
-                # TODO: machine learning analysis, maybe another new thread
+            time.sleep(1)  # sleep for 1s before polling again
 
         # store the allocation events and the analysis results in a file
         print("Stop tracing! Collecting data...\n")
         with bpf_lock:
             # get trace table
             alloc_events = bpf.get_table("alloc_events")
+            sorted_alloc_events = sorted(alloc_events.values(), key=lambda x: x.timestamp)
 
             path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
             filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
             with open(path + filename, "w") as f:
-                for alloc_data in alloc_events.values():
-                    f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_data.alloc_type}, Size: {alloc_data.size}, Address: {alloc_data.addr}, GFP Flags: {alloc_data.gfp_flags}\n")
+                try:
+                    for alloc_data in sorted_alloc_events:
+                        f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
+                except Exception as e:
+                    print(f"Error writing to file: {e}")
+
+                    if os.path.exists(path + filename):
+                        os.remove(path + filename)
+
+                    exit(0)
 
         print(f"Data collected and saved to {filename}\n")
 
@@ -90,28 +148,48 @@ def trace_alloc_events(bpf):
         print(f"Error: {e}")
         exit(0)
 
+    exit(0)
+
 if __name__ == "__main__":
+    # ensure BPF filesystem is mounted and create/pin the map
+    mount_bpf_filesystem()
+
     bpf = BPF(src_file="sampler.bpf.c")
 
-    # attach probes for alloc and free functions
-    ## attach alloc functions
-    bpf.attach_kretprobe(event="kmem_cache_alloc", fn_name="kmem_cache_alloc_ret")
-    bpf.attach_kretprobe(event="__vmalloc", fn_name="vmalloc_ret")
+    create_and_pin_map(bpf)
 
-    ## attach free functions
-    bpf.attach_kprobe(event="kmem_cache_free", fn_name="kmem_cache_free_enter")
-    bpf.attach_kprobe(event="vfree", fn_name="vfree_enter")
+    # 获取默认 libc 路径
+    libc_path = find_libc_path()
+    
+    # attach probes for alloc and free function
+    if libc_path:
+        print(f"Using libc at: {libc_path}")
+        try:
+            # 附加 malloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="malloc", fn_name="malloc_entry")
+            # 附加 malloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="malloc", fn_name="malloc_ret")
+            # 附加 free uprobe
+            bpf.attach_uprobe(name=libc_path, sym="free", fn_name="free_enter")
+        except Exception as e:
+            print(f"Error attaching probes: {e}")
+            sys.exit(1)
+    else:
+        print("Failed to find libc library. Exiting.")
+        sys.exit(1)
 
     # create threads for polling and tracing
-    t1 = threading.Thread(target=polling_fifo, args=(bpf,))
+    t1 = threading.Thread(target=polling_target, args=(bpf,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+    # t3 = threading.Thread(target=check_target_process, args=(bpf,))
 
     try:
         # start the threads
         t1.start()
         t2.start()
+        # t3.start()
 
-        while True:
+        while not stop_signal.is_set():
             time.sleep(1)
 
     except KeyboardInterrupt:
@@ -119,7 +197,12 @@ if __name__ == "__main__":
         stop_signal.set()
         print("Stopping tracing...")
 
-        # wait for the threads to finish
-        t1.join()
-        t2.join()
-        print("Tracing terminated.")
+    # wait for the threads to finish
+    t1.join()
+    t2.join()
+
+    if os.path.exists("/sys/fs/bpf/target_processes"):
+        os.remove("/sys/fs/bpf/target_processes")
+        print("Removed pinned map /sys/fs/bpf/target_processes")
+    # t3.join()
+    print("Tracing terminated.")
