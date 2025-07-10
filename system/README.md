@@ -1,3 +1,2 @@
-MIAYC系统采样器
+# MIAYC System Sampler
 
-预计决赛完成

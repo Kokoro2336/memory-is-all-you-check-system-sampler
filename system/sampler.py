@@ -7,6 +7,11 @@ import time
 from datetime import datetime
 import threading
 
+# stop signal for threads
+stop_signal = threading.Event()
+# lock for bpf
+bpf_lock = threading.Lock()
+
 # auto finding libc path
 def find_libc_path(pid=None):
     """自动检测 libc 路径"""
@@ -34,11 +39,6 @@ def find_libc_path(pid=None):
     except Exception:
         pass
     return None
-
-# stop signal for threads
-stop_signal = threading.Event()
-# lock for bpf
-bpf_lock = threading.Lock()
 
 # polling the fifo to manage target processes:
 def polling_target(bpf):
@@ -181,7 +181,6 @@ if __name__ == "__main__":
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
-    # t3 = threading.Thread(target=check_target_process, args=(bpf,))
 
     try:
         # start the threads
@@ -204,5 +203,5 @@ if __name__ == "__main__":
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
         print("Removed pinned map /sys/fs/bpf/target_processes")
-    # t3.join()
+
     print("Tracing terminated.")

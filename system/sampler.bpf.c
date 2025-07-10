@@ -24,7 +24,7 @@ struct malloc_ctx {
     u64 timestamp;      // 入口时间戳
 };
 
-BPF_HASH(current_malloc, u64, struct malloc_ctx, 1024);    // 定义映射存储上下文
+BPF_HASH(current_malloc, u64, struct malloc_ctx, 1024);     // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_HASH(alloc_events, u64, struct data_t, 1024);
 BPF_HASH(target_processes, u64, u32, 64);                   // pid of the target process
 
@@ -32,6 +32,13 @@ BPF_HASH(target_processes, u64, u32, 64);                   // pid of the target
 int malloc_entry(struct pt_regs *ctx, size_t size) {
     // 获取线程ID (PID+TID)
     u64 pid_tgid = bpf_get_current_pid_tgid();
+    int pid = pid_tgid >> 32;
+
+    u64 pid_key = (u64) pid;
+    // 只处理目标进程
+    if (pid == 0 || !target_processes.lookup((u64*) &pid_key)) {
+        return 0;
+    }
     
     // 存储上下文
     struct malloc_ctx ctx_data = {
