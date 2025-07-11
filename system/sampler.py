@@ -107,6 +107,8 @@ def create_and_pin_map(bpf):
 def trace_alloc_events(bpf):
     alloc_types = [
         "MALLOC",
+        "CALLOC",
+        "REALLOC",
         "FREE",
         "OTHER"
     ]
@@ -165,11 +167,22 @@ if __name__ == "__main__":
     if libc_path:
         print(f"Using libc at: {libc_path}")
         try:
-            # 附加 malloc uprobe
+            # attach malloc uprobe
             bpf.attach_uprobe(name=libc_path, sym="malloc", fn_name="malloc_entry")
-            # 附加 malloc uretprobe
+            # attach malloc uretprobe
             bpf.attach_uretprobe(name=libc_path, sym="malloc", fn_name="malloc_ret")
-            # 附加 free uprobe
+
+            # attach calloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="calloc", fn_name="calloc_entry")
+            # attach calloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="calloc", fn_name="calloc_ret")
+
+            # attach realloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="realloc", fn_name="realloc_entry")
+            # attach realloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="realloc", fn_name="realloc_ret")
+
+            # attach free uprobe
             bpf.attach_uprobe(name=libc_path, sym="free", fn_name="free_enter")
         except Exception as e:
             print(f"Error attaching probes: {e}")

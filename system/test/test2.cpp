@@ -11,13 +11,17 @@ int main() {
     std::cout << "Target process set successfully. Starting running test2..." << std::endl;
 
     // testing
-    void* m1 = malloc(400);
-    void* m2 = malloc(500);
-    void* m3 = malloc(600);
+    void* m1 = malloc(128);
+    void* m2 = malloc(128);
+    void* m3 = malloc(128);
 
-    free(m1);
-    free(m2);
-    free(m3);
+    void* r1 = realloc(m1, 1000);
+    void* r2 = realloc(m2, 1000);
+    void* r3 = realloc(m3, 1000);
+
+    free(r1);
+    free(r2);
+    free(r3);
 
     std::cout << "test completed." << std::endl;
 
