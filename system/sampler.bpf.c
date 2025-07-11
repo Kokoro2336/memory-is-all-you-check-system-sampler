@@ -208,6 +208,11 @@ int realloc_ret(struct pt_regs *ctx) {
     data.addr = (void*)addr;
     data.prev_ptr = ctx_data->prev_ptr; // 保存上一个分配的指针
 
+    // 如果整个内存块被重新分配地址，需要删除mem_in_use中的旧管理结构，因为free_enter不会捕获realloc内部的free
+    if (data.prev_ptr != data.addr) {
+        mem_in_use.delete((u64*) &data.prev_ptr);
+    }
+
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     return 0;

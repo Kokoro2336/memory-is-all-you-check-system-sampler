@@ -115,10 +115,10 @@ def trace_alloc_events(bpf):
 
     try:
         print("Start tracing and analyzing allocation events...\n")
-        printed_alloc_events_keys = []
 
         # main loop, print the tracing info and analyze the allocation events
         while not stop_signal.is_set():
+
             # TODO: machine learning analysis, maybe another new thread
 
             time.sleep(1)  # sleep for 1s before polling again
