@@ -18,17 +18,21 @@ struct data_t {
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
+
+    void* prev_ptr;             // Pointer to the previous memory block (for realloc)
 } alloc_data_t;
 
 // 定义存储上下文的结构
 struct alloc_ctx {
+    void* prev_ptr;     // 上一个分配的指针 (用于 realloc)
     size_t size;        // 存储 malloc 的 size 参数
     u64 timestamp;      // 入口时间戳
 };
 
-BPF_HASH(current_alloc, u64, struct alloc_ctx, 1024);     // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
-BPF_HASH(alloc_events, u64, struct data_t, 1024);
-BPF_HASH(target_processes, u64, u32, 64);                   // pid of the target process
+BPF_HASH(mem_in_use, u64, struct data_t, 256);              // 存储仍在使用的内存片，以内存地址为key
+BPF_HASH(latest_alloc, u64, struct alloc_ctx, 1024);        // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
+BPF_HASH(alloc_events, u64, struct data_t, 1024);           // 存储分配事件，以时间戳和 pid 组合为 key
+BPF_HASH(target_processes, u64, u32, 64);                   // pid of the target process, pid as key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
@@ -48,7 +52,7 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
-    current_alloc.update(&pid_tgid, &ctx_data);
+    latest_alloc.update(&pid_tgid, &ctx_data);
     return 0;
 }
 
@@ -64,7 +68,7 @@ int malloc_ret(struct pt_regs *ctx) {
     }
     
     // 查找存储的上下文
-    struct alloc_ctx *ctx_data = current_alloc.lookup(&pid_tgid);
+    struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
         return 0; // 未找到上下文
     }
@@ -83,6 +87,7 @@ int malloc_ret(struct pt_regs *ctx) {
     data.addr = (void*)addr;
 
     alloc_events.update(&key, &data);
+    mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     return 0;
 }
 
@@ -104,7 +109,7 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
-    current_alloc.update(&pid_tgid, &ctx_data);
+    latest_alloc.update(&pid_tgid, &ctx_data);
     return 0;
 }
 
@@ -120,7 +125,7 @@ int calloc_ret(struct pt_regs *ctx) {
     }
     
     // 查找存储的上下文
-    struct alloc_ctx *ctx_data = current_alloc.lookup(&pid_tgid);
+    struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
         return 0; // 未找到上下文
     }
@@ -139,6 +144,7 @@ int calloc_ret(struct pt_regs *ctx) {
     data.addr = (void*)addr;
 
     alloc_events.update(&key, &data);
+    mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     return 0;
 }
 
@@ -154,13 +160,20 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
         return 0;
     }
 
+    // 获取正在使用的内存块的信息
+    struct data_t *prev_data = mem_in_use.lookup((u64*) &ptr);
+    if (!prev_data) {
+        return 0; // 如果没有找到之前的内存块，则不处理
+    }
+
     // 存储上下文
     struct alloc_ctx ctx_data = {
-        .size = new_size,
+        .prev_ptr = ptr, // 保存上一个分配的指针
+        .size = new_size + prev_data->size, // realloc 的 size 是新旧大小之和
         .timestamp = bpf_ktime_get_ns()
     };
     
-    current_alloc.update(&pid_tgid, &ctx_data);
+    latest_alloc.update(&pid_tgid, &ctx_data);
     return 0;
 }
 
@@ -176,7 +189,7 @@ int realloc_ret(struct pt_regs *ctx) {
     }
     
     // 查找存储的上下文
-    struct alloc_ctx *ctx_data = current_alloc.lookup(&pid_tgid);
+    struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
         return 0; // 未找到上下文
     }
@@ -190,11 +203,13 @@ int realloc_ret(struct pt_regs *ctx) {
     // 填充数据结构
     data.pid = pid;
     data.alloc_type = REALLOC;
-    data.size = ctx_data->size + data.size;
+    data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
+    data.prev_ptr = ctx_data->prev_ptr; // 保存上一个分配的指针
 
     alloc_events.update(&key, &data);
+    mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     return 0;
 }
 
@@ -220,6 +235,7 @@ int free_enter(struct pt_regs *ctx) {
     data.timestamp = timestamp,
 
     alloc_events.update(&key, &data);
+    mem_in_use.delete((u64*) &addr); // 删除内存使用情况
 
     return 0;
 }
