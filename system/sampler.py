@@ -11,6 +11,22 @@ import threading
 stop_signal = threading.Event()
 # lock for bpf
 bpf_lock = threading.Lock()
+# simulate mem_states after every alloc events
+mem_state = []
+# define alloc types
+MALLOC = 0
+CALLOC = 1
+REALLOC = 2
+FREE = 3
+OTHER = 4
+alloc_types = [
+    "MALLOC",
+    "CALLOC",
+    "REALLOC",
+    "FREE",
+    "OTHER"
+]
+
 
 # auto finding libc path
 def find_libc_path(pid=None):
@@ -103,54 +119,97 @@ def create_and_pin_map(bpf):
                   "type hash key 8 value 4 entries 64 name target_processes")
         os.system("sudo chmod 666 /sys/fs/bpf/target_processes")
 
+class MemBlock:
+    def __init__(self, pid, process_name, size, timestamp, addr):
+        self.pid = pid                      # Process ID
+        self.process_name = process_name    # Process name
+        self.size = size                    # Size of the allocation
+        self.timestamp = timestamp          # Timestamp of the event
+        self.addr = addr                    # Address of the allocated memory
+
+# update mem state after every alloc event.
+def update_mem_state(alloc_data):
+
+    if int(alloc_data.alloc_type) == FREE:
+        for mem_block in mem_state:
+            if mem_block.addr == alloc_data.addr:
+                mem_state.remove(mem_block)
+                break
+    
+    elif int(alloc_data.alloc_type) == REALLOC:
+        for mem_block in mem_state:
+            if mem_block.addr == alloc_data.prev_ptr:
+                mem_state.remove(mem_block)
+                mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+                mem_state.append(mem_block)
+                break
+
+    else:
+        mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+        mem_state.append(mem_block)
+
 # trace the allocation events
 def trace_alloc_events(bpf):
-    alloc_types = [
-        "MALLOC",
-        "CALLOC",
-        "REALLOC",
-        "FREE",
-        "OTHER"
-    ]
-
     try:
         print("Start tracing and analyzing allocation events...\n")
 
-        # main loop, print the tracing info and analyze the allocation events
         while not stop_signal.is_set():
 
             # TODO: machine learning analysis, maybe another new thread
 
             time.sleep(1)  # sleep for 1s before polling again
 
-        # store the allocation events and the analysis results in a file
-        print("Stop tracing! Collecting data...\n")
-        with bpf_lock:
-            # get trace table
-            alloc_events = bpf.get_table("alloc_events")
-            sorted_alloc_events = sorted(alloc_events.values(), key=lambda x: x.timestamp)
+        # main loop, print the tracing info and analyze the allocation events
+        path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
+        filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+        with open(path + filename, "w") as f:
+            with bpf_lock:
+                # get trace table
+                alloc_events = []
+                for key, value in bpf.get_table("alloc_events").items():
+                    alloc_events.append((key.value, value))
 
-            path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
-            filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
-            with open(path + filename, "w") as f:
+                sorted_alloc_events = sorted(alloc_events, key=lambda x: x[1].timestamp)
+
                 try:
-                    for alloc_data in sorted_alloc_events:
+                    for item in sorted_alloc_events:
+                        key = item[0]
+                        alloc_data = item[1]
+
+                        f.write("\n=============================alloc events=============================\n")
                         if alloc_data.alloc_type == 2:  # realloc
                             f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}, Previous Pointer: {alloc_data.prev_ptr}\n")
                         else:
                             f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
+
+                        # simulate mem state after the alloc
+                        update_mem_state(alloc_data)
+                        
+                        # print mem in use
+                        f.write("\n------------------------------mem in use------------------------------\n")
+                        for mem_block in mem_state:
+                            f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
+
+                    # print max size of mem usage of every process
+                    f.write("\n\n=============================max mem usage=============================\n")
+                    target_processes = bpf.get_table("target_processes")
+                    for process in target_processes.values():
+                        f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
+
                 except Exception as e:
                     print(f"Error writing to file: {e}")
+                    stop_signal.set()
 
                     if os.path.exists(path + filename):
                         os.remove(path + filename)
 
                     exit(0)
-
-        print(f"Data collected and saved to {filename}\n")
+        # store the allocation events and the analysis results in a file
+        print(f"Stop Tracing and Data collected and saved to {filename}\n")
 
     except Exception as e:
         print(f"Error: {e}")
+        stop_signal.set()
         exit(0)
 
     exit(0)

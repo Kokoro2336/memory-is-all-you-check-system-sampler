@@ -21,3 +21,4 @@ system/log/*
 system/log
 test1
 test2
+Sampler.bpf.c

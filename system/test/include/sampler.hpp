@@ -17,6 +17,11 @@ using namespace std;
 
 typedef unsigned long int u64;
 
+struct process_info {
+    int pid;
+    u64 max_size;
+};
+
 int set_target_process() {
     int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
     if (map_fd < 0) {
@@ -26,7 +31,13 @@ int set_target_process() {
 
     int pid = getpid(); // Get the current process ID
     uint64_t pid_key = static_cast<uint64_t>(pid);
-    bpf_map_update_elem(map_fd, &pid_key, &pid, BPF_ANY);
+
+    struct process_info process_i = {
+        .pid = pid,
+        .max_size = 0,
+    };
+
+    bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
 
     std::cout << "Target process set successfully: PID = " << pid << std::endl;
 

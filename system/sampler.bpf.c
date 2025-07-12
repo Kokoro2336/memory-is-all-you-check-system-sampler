@@ -29,10 +29,15 @@ struct alloc_ctx {
     u64 timestamp;      // 入口时间戳
 };
 
+struct process_info {
+    u64 pid;
+    u64 max_size;
+};
+
 BPF_HASH(mem_in_use, u64, struct data_t, 256);              // 存储仍在使用的内存片，以内存地址为key
 BPF_HASH(latest_alloc, u64, struct alloc_ctx, 1024);        // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_HASH(alloc_events, u64, struct data_t, 1024);           // 存储分配事件，以时间戳和 pid 组合为 key
-BPF_HASH(target_processes, u64, u32, 64);                   // pid of the target process, pid as key
+BPF_HASH(target_processes, u64, struct process_info, 64);                   // pid of the target process, pid as key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
@@ -51,8 +56,17 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
         .size = size,
         .timestamp = bpf_ktime_get_ns()
     };
+
+    // update target_processes
+    struct process_info* process_i = target_processes.lookup(&pid_key);
+    if (!process_i) {
+        return 0;
+    }
+
+    process_i->max_size += size;
     
     latest_alloc.update(&pid_tgid, &ctx_data);
+    target_processes.update(&pid_key, process_i);
     return 0;
 }
 
@@ -85,6 +99,7 @@ int malloc_ret(struct pt_regs *ctx) {
     data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
+    data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
@@ -109,7 +124,16 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
+    // update target_processes
+    struct process_info* process_i = target_processes.lookup(&pid_key);
+    if (!process_i) {
+        return 0;
+    }
+
+    process_i->max_size += n * size;
+
     latest_alloc.update(&pid_tgid, &ctx_data);
+    target_processes.update(&pid_key, process_i);
     return 0;
 }
 
@@ -142,6 +166,7 @@ int calloc_ret(struct pt_regs *ctx) {
     data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
+    data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
@@ -173,7 +198,16 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
+    // update target_processes
+    struct process_info* process_i = target_processes.lookup(&pid_key);
+    if (!process_i) {
+        return 0;
+    }
+
+    process_i->max_size += new_size;
+
     latest_alloc.update(&pid_tgid, &ctx_data);
+    target_processes.update(&pid_key, process_i);
     return 0;
 }
 
