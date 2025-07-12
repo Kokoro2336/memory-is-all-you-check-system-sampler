@@ -19,9 +19,13 @@ int main() {
     void* r2 = realloc(m2, 1000);
     void* r3 = realloc(m3, 1000);
 
-    free(r1);
-    free(r2);
-    free(r3);
+    void* r4 = realloc(r1, 1000);
+    void* r5 = realloc(r2, 1000);
+    void* r6 = realloc(r3, 1000);
+
+    free(r4);
+    free(r5);
+    free(r6);
 
     std::cout << "test completed." << std::endl;
 
