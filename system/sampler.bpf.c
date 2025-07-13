@@ -31,7 +31,11 @@ struct alloc_ctx {
 
 struct process_info {
     u64 pid;
+    u64 total_allocs;
+    u64 start_timestamp;
+    u64 run_time;
     u64 max_size;
+    int is_end;
 };
 
 BPF_HASH(mem_in_use, u64, struct data_t, 256);              // 存储仍在使用的内存片，以内存地址为key
@@ -64,6 +68,8 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
     }
 
     process_i->max_size += size;
+    process_i->total_allocs++;
+    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
     
     latest_alloc.update(&pid_tgid, &ctx_data);
     target_processes.update(&pid_key, process_i);
@@ -131,6 +137,8 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
     }
 
     process_i->max_size += n * size;
+    process_i->total_allocs++;
+    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
 
     latest_alloc.update(&pid_tgid, &ctx_data);
     target_processes.update(&pid_key, process_i);
@@ -205,6 +213,8 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
     }
 
     process_i->max_size += new_size;
+    process_i->total_allocs++;
+    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
 
     latest_alloc.update(&pid_tgid, &ctx_data);
     target_processes.update(&pid_key, process_i);

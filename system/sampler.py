@@ -1,11 +1,14 @@
 from bcc import BPF
+from mlma import *
 import ctypes
 import bcc
 import os
 import sys
 import time
 from datetime import datetime
+from config import *
 import threading
+import traceback
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -13,20 +16,6 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# define alloc types
-MALLOC = 0
-CALLOC = 1
-REALLOC = 2
-FREE = 3
-OTHER = 4
-alloc_types = [
-    "MALLOC",
-    "CALLOC",
-    "REALLOC",
-    "FREE",
-    "OTHER"
-]
-
 
 # auto finding libc path
 def find_libc_path(pid=None):
@@ -71,7 +60,7 @@ def polling_target(bpf):
             time.sleep(1)  # sleep for 1s before polling again
 
     except Exception as e:
-        print(f"Error in polling_fifo: {e}")
+        traceback.print_exc()
         stop_signal.set()
 
     exit(0)
@@ -113,7 +102,7 @@ def create_and_pin_map(bpf):
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        print(f"Error creating/pinning map: {str(e)}")
+        traceback.print_exc()
         # 回退到使用 bpftool
         os.system("sudo bpftool map create /sys/fs/bpf/target_processes " +
                   "type hash key 8 value 4 entries 64 name target_processes")
@@ -146,8 +135,7 @@ def update_mem_state(alloc_data):
 
     else:
         mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
-        mem_state.append(mem_block)
-
+        
 # trace the allocation events
 def trace_alloc_events(bpf):
     try:
@@ -161,6 +149,8 @@ def trace_alloc_events(bpf):
 
         # main loop, print the tracing info and analyze the allocation events
         path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
+        if not os.path.exists(path):
+            os.mkdir(path)
         filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
         with open(path + filename, "w") as f:
             with bpf_lock:
@@ -170,6 +160,7 @@ def trace_alloc_events(bpf):
                     alloc_events.append((key.value, value))
 
                 sorted_alloc_events = sorted(alloc_events, key=lambda x: x[1].timestamp)
+                target_processes = bpf.get_table("target_processes")
 
                 try:
                     for item in sorted_alloc_events:
@@ -184,6 +175,14 @@ def trace_alloc_events(bpf):
 
                         # simulate mem state after the alloc
                         update_mem_state(alloc_data)
+
+                        process = data_preprocessing(alloc_data, mem_state, target_processes)
+                        path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
+                        if not os.path.exists(path):
+                            os.mkdir(path)
+                        filename = "features.txt"
+                        with open(path + filename, "w") as file:
+                            save_feature(file, process.pid, process.features)
                         
                         # print mem in use
                         f.write("\n------------------------------mem in use------------------------------\n")
@@ -197,7 +196,7 @@ def trace_alloc_events(bpf):
                         f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
 
                 except Exception as e:
-                    print(f"Error writing to file: {e}")
+                    traceback.print_exc()
                     stop_signal.set()
 
                     if os.path.exists(path + filename):
@@ -208,7 +207,7 @@ def trace_alloc_events(bpf):
         print(f"Stop Tracing and Data collected and saved to {filename}\n")
 
     except Exception as e:
-        print(f"Error: {e}")
+        traceback.print_exc()
         stop_signal.set()
         exit(0)
 
@@ -247,7 +246,7 @@ if __name__ == "__main__":
             # attach free uprobe
             bpf.attach_uprobe(name=libc_path, sym="free", fn_name="free_enter")
         except Exception as e:
-            print(f"Error attaching probes: {e}")
+            traceback.print_exc()
             sys.exit(1)
     else:
         print("Failed to find libc library. Exiting.")
