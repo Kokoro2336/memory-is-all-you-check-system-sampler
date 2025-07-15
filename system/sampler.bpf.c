@@ -19,7 +19,7 @@ struct data_t {
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
 
-    void* prev_ptr;             // Pointer to the previous memory block (for realloc)
+    void* prev_ptr;             // Pointer to the previous memory block's addr (for realloc)
 } alloc_data_t;
 
 // 定义存储上下文的结构

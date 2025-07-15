@@ -8,6 +8,7 @@
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <linux/types.h>
+#include <chrono>
 
 using namespace std;
 
@@ -19,6 +20,14 @@ struct process_info {
     int is_end;
 };
 
+// 获取单调递增的纳秒时间戳
+uint64_t get_monotonic_ns() {
+    // 使用 steady_clock 确保单调性
+    auto now = std::chrono::steady_clock::now();
+    auto duration = now.time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count();
+}
+
 int set_target_process() {
     int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
     if (map_fd < 0) {
@@ -29,12 +38,9 @@ int set_target_process() {
     int pid = getpid(); // Get the current process ID
     uint64_t pid_key = static_cast<uint64_t>(pid);
 
-    struct timespec tn;
-    clock_gettime(CLOCK_REALTIME, &tn);
-
     struct process_info process_i = {
         .pid = (u64) pid,
-        .start_timestamp = (u64) tn.tv_nsec,
+        .start_timestamp = (u64) get_monotonic_ns(),
         .is_end = 0,
     };
 

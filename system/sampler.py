@@ -185,7 +185,7 @@ def trace_alloc_events(bpf):
                         # simulate mem state after the alloc
                         update_mem_state(alloc_data)
 
-                        process = data_preprocessing(alloc_data, mem_state, target_processes)
+                        process = data_processing(alloc_data, mem_state, target_processes)
                         save_feature(file, process.pid, process.features)
                         
                         # print mem in use

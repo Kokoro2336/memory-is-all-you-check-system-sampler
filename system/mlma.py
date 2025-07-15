@@ -24,15 +24,17 @@ class State:
         # find previous alloc event(excluding free())
         self.prev_alloc = None
         for state in reversed(processes[self.pid].states):
-            if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type != FREE:
+            if state.alloc_event.alloc_type != FREE:
                 self.prev_alloc = state.alloc_event
 
-        # if the alloc type == free, then get the previous alloc event.
+        # if the alloc type == free or realloc, then get the previous alloc event.
         self.paired_alloc = None
         for state in reversed(processes[self.pid].states):
             if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type == FREE and alloc_event.addr == state.alloc_event.addr:
                 self.paired_alloc = state.alloc_event
 
+            if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type == REALLOC and alloc_event.prev_ptr == state.alloc_event.addr:
+                self.paired_alloc = state.alloc_event
 
 class Process:
     def __init__(self, pid):
@@ -59,8 +61,24 @@ def extract_features(process: Process):
     state: State = process.states[-1]
     alloc_event = state.alloc_event
     mem_in_use = state.mem_in_use
-    process: Process = processes[alloc_event.pid]
+    pid = alloc_event.pid
+    process: Process = processes[pid]
 
+    # current alloc event
+    features["event_timestamp"] = alloc_event.timestamp
+    features["type"] = alloc_event.alloc_type
+    features["addr"] = alloc_event.addr
+        
+    if alloc_event.alloc_type == FREE:
+        features["size"] = state.paired_alloc.size
+    else:
+        features["size"] = alloc_event.size
+
+    features["alloc_free_latency"] = 0
+    if alloc_event.alloc_type == FREE:
+        features["alloc_free_latency"] = alloc_event.timestamp - state.paired_alloc.timestamp
+
+    # process state
     features["total_alloc"] = process.total_allocs
     features["frequency"] = float(process.total_allocs / ((process.run_time - process.start_timestamp) / 1000_000)) # milli sec accuracy 
     features["max_alloc_size"] = process.max_alloc_size
@@ -71,7 +89,7 @@ def extract_features(process: Process):
     features["max_mem_utilization"] = float(process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
     features["recycle_ratio"] = process.recycle_ratio
     if process.max_size != 0:
-        features["end_leak_ratio"] = float(sum([mem.size for mem in process.states[-1].mem_in_use]) / process.max_size)
+        features["end_leak_ratio"] = float(sum([mem.size for mem in mem_in_use if mem.pid == pid]) / process.max_size)
 
     latest_alloc = state.alloc_event
     latest_alloc_prev = state.prev_alloc
@@ -79,19 +97,14 @@ def extract_features(process: Process):
         features["mem_usage_growth"] = float((latest_alloc.size - latest_alloc_prev.size) / ((latest_alloc.timestamp - latest_alloc_prev.timestamp) / 1000_000))
 
     # long live blocks
-    features["long_live_blocks"] = []
-    for mem in state.mem_in_use:
-        if float(process.run_time - mem.timestamp) > float(process.run_time - process.start_timestamp) * 0.7:
-            features["long_live_blocks"].append(mem)
+    features["long_live_blocks"] = [mem for mem in mem_in_use if float(process.run_time - mem.timestamp) > float(process.run_time - process.start_timestamp) * 0.7 and mem.pid == pid]
 
     # mem size std
-    mem_array = [mem.size for mem in mem_in_use]
-    if len(mem_array) != 0:
+    mem_array = [mem.size for mem in mem_in_use if mem.pid == pid]
+    features["mem_usage_std"] = 0
+    if len(mem_array) > 1:
         mem_size_data = np.array(mem_array)
         features["mem_usage_std"] = np.std(mem_size_data)
-
-    if alloc_event.alloc_type == FREE:
-        features["alloc_free_latency"] = (alloc_event.timestamp - state.paired_alloc.timestamp) / 1000_000 # ms
 
     # free_leak_ratio
     expected_free_times = 0
@@ -115,7 +128,7 @@ def extract_features(process: Process):
     return features
 
 # initialize or update the process data
-def data_preprocessing(alloc_event, mem_state, target_processes):
+def data_processing(alloc_event, mem_state, target_processes):
     pid = alloc_event.pid
     process_info = None
     for pid_key, process_i in target_processes.items():
@@ -126,6 +139,9 @@ def data_preprocessing(alloc_event, mem_state, target_processes):
         processes[pid] = Process(pid)
 
     process = processes[pid]
+
+    state = State(alloc_event, mem_state)
+    process.states.append(state)
         
     # allocs & frees counts
     if alloc_event.alloc_type == FREE:
@@ -139,9 +155,9 @@ def data_preprocessing(alloc_event, mem_state, target_processes):
     if alloc_event.alloc_type == MALLOC or alloc_event.alloc_type == CALLOC: 
         process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
     elif alloc_event.alloc_type == REALLOC:
-        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size - alloc_event.prev_ptr.size) / process.total_allocs
+        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size - state.paired_alloc.size) / process.total_allocs
 
-    process.run_time = alloc_event.timestamp - process.start_timestamp
+    process.run_time = alloc_event.timestamp
     process.is_end = process_info.is_end
 
     mem_sum = 0
@@ -158,8 +174,6 @@ def data_preprocessing(alloc_event, mem_state, target_processes):
     if max_alloc_size != 0:
         process.max_alloc_size = max_alloc_size
 
-    process.states.append(State(alloc_event, mem_state))
-
     total_alloc_size = 0
     total_free_size = 0
     for state in process.states:
@@ -168,12 +182,12 @@ def data_preprocessing(alloc_event, mem_state, target_processes):
         elif state.alloc_event.alloc_type == MALLOC or state.alloc_event.alloc_type == CALLOC:
             total_alloc_size += state.alloc_event.size
         else:   # realloc
-            total_alloc_size = total_alloc_size + state.alloc_event.size - state.alloc_event.prev_ptr.size
+            total_alloc_size = total_alloc_size + state.alloc_event.size - state.paired_alloc.size
 
     if total_alloc_size != 0:
         process.recycle_ratio = float(total_free_size / total_alloc_size)
 
-    print(process)
+    # print(process)
 
     #extract_features
     process.features = extract_features(process)
@@ -184,8 +198,30 @@ def data_preprocessing(alloc_event, mem_state, target_processes):
     return process
 
 def save_feature(f, pid, features):
+    features_unit_table = {
+        "event_timestamp": "\n",
+        "type": "\n",
+        "addr": "\n",
+        "size": "bytes\n",
+        "alloc_free_latency": "ns\n",
+        "total_alloc": "times\n",
+        "frequency": "times/ms\n",
+        "max_alloc_size": "bytes\n",
+        "avg_alloc_size": "bytes\n",
+        "alloc_free_ratio": "\n",
+        "fragmentation": "\n",
+        "max_mem_utilization": "bytes\n",
+        "recycle_ratio": "\n",
+        "end_leak_ratio": "\n",
+        "mem_usage_growth": "bytes/ms\n",
+        "long_live_blocks": "\n",
+        "mem_usage_std": "\n",
+        "free_leak_ratio": "\n",
+        "large_block_retention": "\n",
+    }
+
     path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
     filename = "features.txt"
     f.write(f"========================PID: {pid}========================\n")
     for key, value in features.items():
-        f.write(f"{key}: {value}\n")
+        f.write(f"{key}: {value} {features_unit_table[key]}")
