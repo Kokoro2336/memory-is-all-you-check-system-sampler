@@ -31,10 +31,7 @@ struct alloc_ctx {
 
 struct process_info {
     u64 pid;
-    u64 total_allocs;
     u64 start_timestamp;
-    u64 run_time;
-    u64 max_size;
     int is_end;
 };
 
@@ -61,18 +58,7 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
         .timestamp = bpf_ktime_get_ns()
     };
 
-    // update target_processes
-    struct process_info* process_i = target_processes.lookup(&pid_key);
-    if (!process_i) {
-        return 0;
-    }
-
-    process_i->max_size += size;
-    process_i->total_allocs++;
-    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
-    
     latest_alloc.update(&pid_tgid, &ctx_data);
-    target_processes.update(&pid_key, process_i);
     return 0;
 }
 
@@ -130,18 +116,7 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
-    // update target_processes
-    struct process_info* process_i = target_processes.lookup(&pid_key);
-    if (!process_i) {
-        return 0;
-    }
-
-    process_i->max_size += n * size;
-    process_i->total_allocs++;
-    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
-
     latest_alloc.update(&pid_tgid, &ctx_data);
-    target_processes.update(&pid_key, process_i);
     return 0;
 }
 
@@ -206,18 +181,7 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
         .timestamp = bpf_ktime_get_ns()
     };
     
-    // update target_processes
-    struct process_info* process_i = target_processes.lookup(&pid_key);
-    if (!process_i) {
-        return 0;
-    }
-
-    process_i->max_size += new_size;
-    process_i->total_allocs++;
-    process_i->run_time = bpf_ktime_get_ns() - process_i->start_timestamp;
-
     latest_alloc.update(&pid_tgid, &ctx_data);
-    target_processes.update(&pid_key, process_i);
     return 0;
 }
 

@@ -18,7 +18,7 @@ class State:
     def __init__(self, alloc_event, mem_state):
         self.pid = alloc_event.pid
         self.alloc_event = alloc_event
-        self.mem_in_use = mem_state.copy()
+        self.mem_in_use = mem_state
         self.features = None
 
         # find previous alloc event(excluding free())
@@ -32,6 +32,7 @@ class State:
         for state in reversed(processes[self.pid].states):
             if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type == FREE and alloc_event.addr == state.alloc_event.addr:
                 self.paired_alloc = state.alloc_event
+
 
 class Process:
     def __init__(self, pid):
@@ -48,6 +49,9 @@ class Process:
         self.is_end = 0
         self.features = None
 
+    def __repr__(self):
+        return f"pid: {self.pid}, total_allocs: {self.total_allocs}, total_frees: {self.total_frees}, max_size: {self.max_size}, start_timestamp: {self.start_timestamp}, max_alloc_size: {self.max_alloc_size}, avg_alloc_size: {self.avg_alloc_size}, recycle_ratio: {self.recycle_ratio}, states: {len(self.states)}, run_time: {self.run_time}, is_end: {self.is_end}"
+
 # extract features of the current state
 def extract_features(process: Process):
     features = {}
@@ -55,18 +59,19 @@ def extract_features(process: Process):
     state: State = process.states[-1]
     alloc_event = state.alloc_event
     mem_in_use = state.mem_in_use
-    current_process: Process = processes[alloc_event.pid]
+    process: Process = processes[alloc_event.pid]
 
-    features["total_alloc"] = current_process.total_allocs
-    features["frequency"] = float(current_process.total_allocs / ((time.time_ns() - current_process.start_timestamp) / 1000_000)) # milli sec accuracy 
-    features["max_alloc_size"] = current_process.max_alloc_size
-    features["avg_alloc_size"] = current_process.avg_alloc_size
-    features["alloc_free_ratio"] = float(current_process.total_frees / current_process.total_allocs)
-    if current_process.max_alloc_size != 0:
-        features["fragmentation"] = 1.0 - float(current_process.max_size / current_process.max_alloc_size)
-    features["max_mem_utilization"] = float(current_process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
-    features["recycle_ratio"] = current_process.recycle_ratio
-    features["end_leak_ratio"] = float(sum([mem.size for mem in current_process.states[-1].mem_in_use]) / current_process.max_size)
+    features["total_alloc"] = process.total_allocs
+    features["frequency"] = float(process.total_allocs / ((process.run_time - process.start_timestamp) / 1000_000)) # milli sec accuracy 
+    features["max_alloc_size"] = process.max_alloc_size
+    features["avg_alloc_size"] = process.avg_alloc_size
+    features["alloc_free_ratio"] = float(process.total_frees / process.total_allocs)
+    if process.max_alloc_size != 0:
+        features["fragmentation"] = 1.0 - float(process.max_size / process.max_alloc_size)
+    features["max_mem_utilization"] = float(process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
+    features["recycle_ratio"] = process.recycle_ratio
+    if process.max_size != 0:
+        features["end_leak_ratio"] = float(sum([mem.size for mem in process.states[-1].mem_in_use]) / process.max_size)
 
     latest_alloc = state.alloc_event
     latest_alloc_prev = state.prev_alloc
@@ -76,20 +81,22 @@ def extract_features(process: Process):
     # long live blocks
     features["long_live_blocks"] = []
     for mem in state.mem_in_use:
-        if float(time.time_ns() - mem.timestamp) > float(time.time_ns() - current_process.start_timestamp) * 0.7:
+        if float(process.run_time - mem.timestamp) > float(process.run_time - process.start_timestamp) * 0.7:
             features["long_live_blocks"].append(mem)
 
     # mem size std
-    mem_size_data = np.array([mem.size for mem in mem_in_use])
-    features["mem_usage_std"] = np.std(mem_size_data)
+    mem_array = [mem.size for mem in mem_in_use]
+    if len(mem_array) != 0:
+        mem_size_data = np.array(mem_array)
+        features["mem_usage_std"] = np.std(mem_size_data)
 
     if alloc_event.alloc_type == FREE:
-        features["alloc_free_latency"] = alloc_event.timestamp - state.paired_alloc.timestamp
+        features["alloc_free_latency"] = (alloc_event.timestamp - state.paired_alloc.timestamp) / 1000_000 # ms
 
     # free_leak_ratio
     expected_free_times = 0
     actual_free_times = 0
-    for state in current_process.states:
+    for state in process.states:
         if state.alloc_event.alloc_type == MALLOC or state.alloc_event.alloc_type == CALLOC:
             expected_free_times += 1
         elif state.alloc_event.alloc_type == FREE:
@@ -99,7 +106,7 @@ def extract_features(process: Process):
 
     # large_block_retention
     large_block_count = 0
-    for state in current_process.states:
+    for state in process.states:
         if state.alloc_event.size >= LARGE_BLOCK_THRESHOLD:
             large_block_count += 1
 
@@ -110,48 +117,75 @@ def extract_features(process: Process):
 # initialize or update the process data
 def data_preprocessing(alloc_event, mem_state, target_processes):
     pid = alloc_event.pid
-    pid_ctype = ctypes.c_ulonglong(pid)
-    process_info = target_processes[pid_ctype]
+    process_info = None
+    for pid_key, process_i in target_processes.items():
+        if pid == pid_key.value:
+            process_info = process_i
 
     if pid not in processes.keys():
         processes[pid] = Process(pid)
 
     process = processes[pid]
-    process.total_allocs = process_info.total_allocs
-    process.max_size = process_info.max_size
+        
+    # allocs & frees counts
+    if alloc_event.alloc_type == FREE:
+        process.total_frees += 1
+    else:
+        process.total_allocs += 1
+
     process.start_timestamp = process_info.start_timestamp
-    process.avg_alloc_size = (process.avg_alloc_size + alloc_event.size) / process.total_allocs
-    process.runtime = time.time_ns() - process.start_timestamp
+
+    # avg_alloc_size
+    if alloc_event.alloc_type == MALLOC or alloc_event.alloc_type == CALLOC: 
+        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
+    elif alloc_event.alloc_type == REALLOC:
+        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size - alloc_event.prev_ptr.size) / process.total_allocs
+
+    process.run_time = alloc_event.timestamp - process.start_timestamp
     process.is_end = process_info.is_end
 
+    mem_sum = 0
+    for mem in mem_state:
+        if mem.pid == pid:
+            mem_sum += mem.size
+    if mem_sum > process.max_size:
+        process.max_size = mem_sum
+    
     max_alloc_size = 0
     for mem in mem_state:
         if mem.pid == pid and mem.size > max_alloc_size:
             max_alloc_size = mem.size
-    if max_alloc_size == 0:
+    if max_alloc_size != 0:
         process.max_alloc_size = max_alloc_size
+
+    process.states.append(State(alloc_event, mem_state))
 
     total_alloc_size = 0
     total_free_size = 0
     for state in process.states:
         if state.alloc_event.alloc_type == FREE:
-            total_free_size += state.alloc_event.size
-        
-        else:
+            total_free_size += state.paired_alloc.size
+        elif state.alloc_event.alloc_type == MALLOC or state.alloc_event.alloc_type == CALLOC:
             total_alloc_size += state.alloc_event.size
+        else:   # realloc
+            total_alloc_size = total_alloc_size + state.alloc_event.size - state.alloc_event.prev_ptr.size
+
     if total_alloc_size != 0:
         process.recycle_ratio = float(total_free_size / total_alloc_size)
-    
-    process.states.append(State(alloc_event, mem_state))
+
+    print(process)
 
     #extract_features
     process.features = extract_features(process)
+
+    if process not in processes:
+        processes[pid] = process
 
     return process
 
 def save_feature(f, pid, features):
     path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
     filename = "features.txt"
-    f.write(f"\n========================PID: {pid}========================\n")
+    f.write(f"========================PID: {pid}========================\n")
     for key, value in features.items():
         f.write(f"{key}: {value}\n")

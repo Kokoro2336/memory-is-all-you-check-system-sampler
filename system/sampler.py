@@ -116,6 +116,9 @@ class MemBlock:
         self.timestamp = timestamp          # Timestamp of the event
         self.addr = addr                    # Address of the allocated memory
 
+    def __repr__(self):
+        return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
+
 # update mem state after every alloc event.
 def update_mem_state(alloc_data):
 
@@ -135,6 +138,7 @@ def update_mem_state(alloc_data):
 
     else:
         mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+        mem_state.append(mem_block)
         
 # trace the allocation events
 def trace_alloc_events(bpf):
@@ -148,11 +152,16 @@ def trace_alloc_events(bpf):
             time.sleep(1)  # sleep for 1s before polling again
 
         # main loop, print the tracing info and analyze the allocation events
-        path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
-        if not os.path.exists(path):
-            os.mkdir(path)
-        filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
-        with open(path + filename, "w") as f:
+        log_path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
+        if not os.path.exists(log_path):
+            os.mkdir(log_path)
+        log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+
+        features_path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
+        if not os.path.exists(features_path):
+            os.mkdir(features_path)
+        features_filename = "features.txt"
+        with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
             with bpf_lock:
                 # get trace table
                 alloc_events = []
@@ -177,12 +186,7 @@ def trace_alloc_events(bpf):
                         update_mem_state(alloc_data)
 
                         process = data_preprocessing(alloc_data, mem_state, target_processes)
-                        path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
-                        if not os.path.exists(path):
-                            os.mkdir(path)
-                        filename = "features.txt"
-                        with open(path + filename, "w") as file:
-                            save_feature(file, process.pid, process.features)
+                        save_feature(file, process.pid, process.features)
                         
                         # print mem in use
                         f.write("\n------------------------------mem in use------------------------------\n")
@@ -190,21 +194,23 @@ def trace_alloc_events(bpf):
                             f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
 
                     # print max size of mem usage of every process
-                    f.write("\n\n=============================max mem usage=============================\n")
-                    target_processes = bpf.get_table("target_processes")
-                    for process in target_processes.values():
-                        f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
+                    # f.write("\n\n=============================max mem usage=============================\n")
+                    # target_processes = bpf.get_table("target_processes")
+                    # for process in target_processes.values():
+                    #     f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
 
                 except Exception as e:
                     traceback.print_exc()
                     stop_signal.set()
 
-                    if os.path.exists(path + filename):
-                        os.remove(path + filename)
+                    if os.path.exists(log_path + log_filename):
+                        os.remove(log_path + log_filename)
+                    if os.path.exists(features_path + features_filename):
+                        os.remove(features_path + features_filename)
 
                     exit(0)
         # store the allocation events and the analysis results in a file
-        print(f"Stop Tracing and Data collected and saved to {filename}\n")
+        print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
 
     except Exception as e:
         traceback.print_exc()
