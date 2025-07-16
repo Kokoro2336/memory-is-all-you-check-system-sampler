@@ -1,5 +1,6 @@
 from bcc import BPF
 from mlma import *
+from model_training import *
 import ctypes
 import bcc
 import os
@@ -16,6 +17,8 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
+# save all features for model training
+all_features = []
 
 # auto finding libc path
 def find_libc_path(pid=None):
@@ -160,7 +163,8 @@ def trace_alloc_events(bpf):
         features_path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
         if not os.path.exists(features_path):
             os.mkdir(features_path)
-        features_filename = "features.txt"
+        features_filename = "features_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+
         with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
             with bpf_lock:
                 # get trace table
@@ -187,6 +191,9 @@ def trace_alloc_events(bpf):
 
                         process = data_processing(alloc_data, mem_state, target_processes)
                         save_feature(file, process.pid, process.features)
+
+                        # store the features
+                        all_features.append(process.features)
                         
                         # print mem in use
                         f.write("\n------------------------------mem in use------------------------------\n")
@@ -279,6 +286,14 @@ if __name__ == "__main__":
     # wait for the threads to finish
     t1.join()
     t2.join()
+
+    # # start training model
+    # if all_features:
+    #     print("Start training model...")
+    #     best_model, model_artifacts = model_training(features_df, target_series)
+    #     print("Training finied.")
+    # else:
+    #     print("No features found, start training failed.")
 
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
