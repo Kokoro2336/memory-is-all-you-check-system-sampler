@@ -88,8 +88,6 @@ def extract_features(process: Process):
         features["fragmentation"] = 1.0 - float(process.max_size / process.max_alloc_size)
     features["max_mem_utilization"] = float(process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
     features["recycle_ratio"] = process.recycle_ratio
-    if process.max_size != 0:
-        features["end_leak_ratio"] = float(sum([mem.size for mem in mem_in_use if mem.pid == pid]) / process.max_size)
 
     latest_alloc = state.alloc_event
     latest_alloc_prev = state.prev_alloc
@@ -105,17 +103,6 @@ def extract_features(process: Process):
     if len(mem_array) > 1:
         mem_size_data = np.array(mem_array)
         features["mem_usage_std"] = np.std(mem_size_data)
-
-    # free_leak_ratio
-    expected_free_times = 0
-    actual_free_times = 0
-    for state in process.states:
-        if state.alloc_event.alloc_type == MALLOC or state.alloc_event.alloc_type == CALLOC:
-            expected_free_times += 1
-        elif state.alloc_event.alloc_type == FREE:
-            actual_free_times += 1
-
-    features["free_leak_ratio"] = float(actual_free_times / expected_free_times)
 
     # large_block_retention
     large_block_count = 0
@@ -212,11 +199,9 @@ def save_feature(f, pid, features):
         "fragmentation": "\n",
         "max_mem_utilization": "bytes\n",
         "recycle_ratio": "\n",
-        "end_leak_ratio": "\n",
         "mem_usage_growth": "bytes/ms\n",
         "long_live_blocks": "\n",
         "mem_usage_std": "\n",
-        "free_leak_ratio": "\n",
         "large_block_retention": "\n",
     }
 
