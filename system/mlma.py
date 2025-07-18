@@ -1,7 +1,7 @@
 import datetime
 import time
 import numpy as np
-import panda as pd
+import pandas as pd
 import os
 import ctypes
 from config import *

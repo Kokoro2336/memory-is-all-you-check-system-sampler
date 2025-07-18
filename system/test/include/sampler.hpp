@@ -1,16 +1,24 @@
-#include <ctime>
-#include <iostream>
-#include <cstring>
+#ifndef SAMPLER_H
+#define SAMPLER_H
+
+#include <time.h>
+#include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <ext/stdio_filebuf.h>
 #include <sys/stat.h>
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <linux/types.h>
-#include <chrono>
+#include <stdint.h>
+#include <errno.h>
+#include <stdlib.h>
 
-using namespace std;
+#define INJECTED_CODE   /* Set the current process as the target process for sampling */ \
+                        if (set_target_process() != 0) {    \
+                            fprintf(stderr, "Failed to set the target process.\n");  \
+                            return 1;   \
+                        }   \
 
 typedef unsigned long int u64;
 
@@ -20,23 +28,26 @@ struct process_info {
     int is_end;
 };
 
-// 获取单调递增的纳秒时间戳
+/* 获取单调递增的纳秒时间戳 */
 uint64_t get_monotonic_ns() {
-    // 使用 steady_clock 确保单调性
-    auto now = std::chrono::steady_clock::now();
-    auto duration = now.time_since_epoch();
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count();
+    struct timespec ts;
+    /* 使用 CLOCK_MONOTONIC 确保单调性 */
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == -1) {
+        perror("clock_gettime");
+        return 0;
+    }
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
 int set_target_process() {
     int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
     if (map_fd < 0) {
-        std::cerr << "Failed to open target_processes map: " << strerror(errno);
+        fprintf(stderr, "Failed to open target_processes map: %s\n", strerror(errno));
         return 1; 
     }
 
-    int pid = getpid(); // Get the current process ID
-    uint64_t pid_key = static_cast<uint64_t>(pid);
+    int pid = getpid(); /* Get the current process ID */
+    uint64_t pid_key = (uint64_t)pid;
 
     struct process_info process_i = {
         .pid = (u64) pid,
@@ -46,7 +57,7 @@ int set_target_process() {
 
     bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
 
-    std::cout << "Target process set successfully: PID = " << pid << std::endl;
+    printf("Target process set successfully: PID = %d\n", pid);
 
     return 0;
 }
@@ -54,18 +65,22 @@ int set_target_process() {
 int set_process_terminated() {
     int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
     if (map_fd < 0) {
-        std::cerr << "Failed to open target_processes map: " << strerror(errno);
+        fprintf(stderr, "Failed to open target_processes map: %s\n", strerror(errno));
         return 1; 
     }
 
-    int pid = getpid(); // Get the current process ID
-    uint64_t pid_key = static_cast<uint64_t>(pid);
+    int pid = getpid(); /* Get the current process ID */
+    uint64_t pid_key = (uint64_t)pid;
 
-    auto* process_i = new process_info();
-    bpf_map_lookup_elem(map_fd, &pid_key, process_i);
-
+    struct process_info* process_i = malloc(sizeof(struct process_info));
     if (!process_i) {
-        std::cout << "Process information not found: PID = " << pid << std::endl;
+        fprintf(stderr, "Memory allocation failed\n");
+        return 1;
+    }
+
+    if (bpf_map_lookup_elem(map_fd, &pid_key, process_i) != 0) {
+        printf("Process information not found: PID = %d\n", pid);
+        free(process_i);
         return 1;
     }
 
@@ -73,7 +88,10 @@ int set_process_terminated() {
     
     bpf_map_update_elem(map_fd, &pid_key, process_i, BPF_ANY);
 
-    std::cout << "Target process set successfully: PID = " << pid << std::endl;
+    printf("Target process terminated successfully: PID = %d\n", pid);
 
+    free(process_i);
     return 0;
 }
+
+#endif /* SAMPLER_H */

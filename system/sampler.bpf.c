@@ -35,10 +35,10 @@ struct process_info {
     int is_end;
 };
 
-BPF_HASH(mem_in_use, u64, struct data_t, 256);              // 存储仍在使用的内存片，以内存地址为key
-BPF_HASH(latest_alloc, u64, struct alloc_ctx, 1024);        // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
-BPF_HASH(alloc_events, u64, struct data_t, 1024);           // 存储分配事件，以时间戳和 pid 组合为 key
-BPF_HASH(target_processes, u64, struct process_info, 64);                   // pid of the target process, pid as key
+BPF_HASH(mem_in_use, u64, struct data_t, 4096);              // 存储仍在使用的内存片，以内存地址为key
+BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);        // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
+BPF_HASH(alloc_events, u64, struct data_t, 4096);           // 存储分配事件，以时间戳和 pid 组合为 key
+BPF_HASH(target_processes, u64, struct process_info, 4096);                   // pid of the target process, pid as key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
