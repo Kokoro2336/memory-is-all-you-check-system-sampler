@@ -1,6 +1,7 @@
 #! /usr/bin/env python3
 import argparse
 import subprocess
+import time
 import os
 import sys
 import glob
@@ -202,7 +203,7 @@ def main():
     parser.add_argument(
         "--recompile-all",
         action="store_true",
-        help="Force recompilation of all test cases, even if binaries already exist.",
+        help="Force recompilation of all C test cases (.c files only, ignoring .cpp), even if binaries already exist.",
     )
     parser.add_argument(
         "--ahead",
@@ -346,6 +347,7 @@ def main():
         
         # Run each executable
         for i, executable in enumerate(executables, 1):
+
             exe_name = os.path.basename(executable)
             # Determine if this is a good or bad test case
             exe_type = "good" if "/good/" in executable else "bad"

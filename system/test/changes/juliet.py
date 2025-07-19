@@ -22,9 +22,17 @@ def clean(path):
         pass
 
 
-def generate(path, output_dir, keep_going):
+def generate(path, output_dir, keep_going, only_c_files=False):
     shutil.copy(root_dir + "/CMakeLists.txt", path)
-    retcode = subprocess.Popen(["cmake", "-DOUTPUT_DIR:STRING=" + output_dir, "."], cwd=path).wait()
+    cmake_command = ["cmake", "-DOUTPUT_DIR:STRING=" + output_dir]
+    
+    # 如果指定只编译 C 文件，添加相应的 CMake 定义
+    if only_c_files:
+        cmake_command.append("-DONLY_C_FILES=ON")
+    
+    cmake_command.append(".")
+    
+    retcode = subprocess.Popen(cmake_command, cwd=path).wait()
     if retcode != 0 and not keep_going:
         juliet_print("error generating " + path + " - stopping")
         exit()
@@ -84,7 +92,7 @@ if __name__ == "__main__":
                     clean(path)
                 if args.generate:
                     juliet_print("generating " + path)
-                    generate(path, args.output_dir, args.keep_going)
+                    generate(path, args.output_dir, args.keep_going, args.only_c_files)
                 if args.make:
                     juliet_print("making " + path)
                     make(path, args.keep_going, args.jobs)

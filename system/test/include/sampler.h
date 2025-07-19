@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <sys/file.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +31,8 @@ struct process_info {
 uint64_t get_monotonic_ns(void);
 int set_target_process(void);
 int set_process_terminated(void);
+int acquire_process_lock(void);
+void release_process_lock(int lock_fd);
 
 #define INJECTED_CODE   /* Set the current process as the target process for sampling */ \
                         if (set_target_process() != 0) {    \

@@ -66,6 +66,7 @@ def polling_target(bpf):
         traceback.print_exc()
         stop_signal.set()
 
+    print(f"total target processes: {len(new_added_list)}")
     exit(0)
 
 

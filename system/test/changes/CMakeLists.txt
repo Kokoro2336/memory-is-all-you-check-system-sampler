@@ -58,7 +58,14 @@ add_custom_target(copy-run-script ALL DEPENDS "${CMAKE_BINARY_DIR}/juliet-run.sh
 file(GLOB_RECURSE WINDOWS_FILES CWE*w32*.c* CWE*wchar_t*.c* CWE*w32*.h CWE*wchar_t*.h)
 
 # collect all test sources and remove windows files
-file(GLOB_RECURSE SOURCE_FILES CWE*.c CWE*.cpp)
+if(ONLY_C_FILES)
+    # 只收集 .c 文件，忽略 .cpp 文件
+    file(GLOB_RECURSE SOURCE_FILES CWE*.c)
+    message(STATUS "Only compiling C files (.c), ignoring C++ files (.cpp)")
+else()
+    # 收集所有 C 和 C++ 文件
+    file(GLOB_RECURSE SOURCE_FILES CWE*.c CWE*.cpp)
+endif()
 list(REMOVE_ITEM SOURCE_FILES ${WINDOWS_FILES} "") # empty string in case windows files is empty
 
 # 添加 sampler 库
