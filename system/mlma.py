@@ -36,11 +36,16 @@ class State:
         self.mem_in_use = mem_state
         self.features = None
 
+        # 确保进程存在
+        if self.pid not in processes:
+            processes[self.pid] = Process(self.pid)
+
         # find previous alloc event(excluding free())
         self.prev_alloc = None
         for state in reversed(processes[self.pid].states):
             if state.alloc_event.alloc_type != FREE:
                 self.prev_alloc = state.alloc_event
+                break
 
         # if the alloc type == free or realloc, then get the previous alloc event.
         self.paired_alloc = None
@@ -126,18 +131,53 @@ def extract_features(process: Process):
         features["alloc_free_ratio"] = float(process.total_frees / process.total_allocs)
     else:
         features["alloc_free_ratio"] = 0.0
-    if process.max_alloc_size != 0:
-        features["fragmentation"] = 1.0 - float(process.max_size / process.max_alloc_size)
-    features["max_mem_utilization"] = float(process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
+        
+    # 修正碎片化计算：使用实际内存使用量与理论最大连续块的比率
+    if process.max_alloc_size > 0:
+        # 碎片化 = 1 - (实际最大内存使用量 / (单次最大分配 * 分配次数))
+        theoretical_max = process.max_alloc_size * process.total_allocs
+        if theoretical_max > 0:
+            features["fragmentation"] = 1.0 - float(process.max_size / theoretical_max)
+        else:
+            features["fragmentation"] = 0.0
+    else:
+        features["fragmentation"] = 0.0
+        
+    # 内存利用率：进程最大内存使用量相对于系统总内存的比例
+    try:
+        total_memory = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+        if total_memory > 0:
+            features["max_mem_utilization"] = float(process.max_size / total_memory)
+        else:
+            features["max_mem_utilization"] = 0.0
+    except (OSError, ValueError):
+        features["max_mem_utilization"] = 0.0
+        
     features["recycle_ratio"] = process.recycle_ratio
 
     latest_alloc = state.alloc_event
     latest_alloc_prev = state.prev_alloc
-    if latest_alloc_prev != None:
-        features["mem_usage_growth"] = float((latest_alloc.size - latest_alloc_prev.size) / ((latest_alloc.timestamp - latest_alloc_prev.timestamp) / 1000_000))
+    features["mem_usage_growth"] = 0.0
+    if latest_alloc_prev is not None:
+        time_diff = latest_alloc.timestamp - latest_alloc_prev.timestamp
+        if time_diff > 0:
+            size_diff = latest_alloc.size - latest_alloc_prev.size
+            features["mem_usage_growth"] = float(size_diff / (time_diff / 1000_000))  # bytes/ms
+        else:
+            features["mem_usage_growth"] = 0.0
 
-    # long live blocks
-    features["long_live_blocks"] = [mem for mem in mem_in_use if float(process.run_time - mem.timestamp) > float(process.run_time - process.start_timestamp) * 0.7 and mem.pid == pid]
+    # long live blocks - 存活时间超过进程运行时间70%的内存块
+    process_runtime = process.run_time - process.start_timestamp
+    long_live_threshold = process_runtime * 0.7 if process_runtime > 0 else 0
+    
+    long_live_blocks = []
+    for mem in mem_in_use:
+        if mem.pid == pid:
+            mem_lifetime = process.run_time - mem.timestamp
+            if mem_lifetime > long_live_threshold:
+                long_live_blocks.append(mem)
+    
+    features["long_live_blocks"] = long_live_blocks
 
     # mem size std
     mem_array = [mem.size for mem in mem_in_use if mem.pid == pid]
@@ -146,32 +186,57 @@ def extract_features(process: Process):
         mem_size_data = np.array(mem_array)
         features["mem_usage_std"] = np.std(mem_size_data)
 
-    # large_block_retention
+    # large_block_retention - 大块内存的长期保留率
     large_block_count = 0
+    large_long_live_count = 0
+    
     for state in process.states:
         if state.alloc_event.size >= LARGE_BLOCK_THRESHOLD:
             large_block_count += 1
+            # 检查这个大块是否在长期存活的内存中
+            for mem in long_live_blocks:
+                if (mem.addr == state.alloc_event.addr and 
+                    mem.timestamp == state.alloc_event.timestamp):
+                    large_long_live_count += 1
+                    break
 
-    if large_block_count != 0:
-        features["large_block_retention"] = float(len(features["long_live_blocks"]) / large_block_count)
+    if large_block_count > 0:
+        features["large_block_retention"] = float(large_long_live_count / large_block_count)
+    else:
+        features["large_block_retention"] = 0.0
 
     return features
 
 # initialize or update the process data
 def data_processing(alloc_event, mem_state, target_processes):
+    # 输入验证
+    if not alloc_event or not hasattr(alloc_event, 'pid'):
+        return None
+        
     pid = alloc_event.pid
+    if pid <= 0:  # 无效的 PID
+        return None
+        
     process_info = None
     for pid_key, process_i in target_processes.items():
         if pid == pid_key.value:
             process_info = process_i
+            break
+    
+    if process_info is None:
+        return None  # 不是目标进程
 
     if pid not in processes.keys():
         processes[pid] = Process(pid)
 
     process = processes[pid]
 
-    state = State(alloc_event, mem_state)
-    process.states.append(state)
+    try:
+        state = State(alloc_event, mem_state)
+        process.states.append(state)
+    except Exception as e:
+        print(f"Error creating state for PID {pid}: {e}")
+        return None
         
     # allocs & frees counts
     if alloc_event.alloc_type == FREE:
@@ -181,18 +246,26 @@ def data_processing(alloc_event, mem_state, target_processes):
 
     process.start_timestamp = process_info.start_timestamp
 
-    # avg_alloc_size
+    # avg_alloc_size - 改进平均分配大小的计算
     if alloc_event.alloc_type == MALLOC or alloc_event.alloc_type == CALLOC: 
-        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
+        if process.total_allocs > 0:
+            process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
+        else:
+            process.avg_alloc_size = alloc_event.size
     elif alloc_event.alloc_type == REALLOC:
         if state.paired_alloc is not None:
             # 真正的 realloc，有之前的内存块
-            process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + 
-                                    alloc_event.size - state.paired_alloc.size) / process.total_allocs
+            size_diff = alloc_event.size - state.paired_alloc.size
+            if process.total_allocs > 0:
+                process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + size_diff) / process.total_allocs
+            else:
+                process.avg_alloc_size = size_diff
         else:
             # realloc(NULL, size) - 等价于 malloc
-            process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + 
-                                    alloc_event.size) / process.total_allocs
+            if process.total_allocs > 0:
+                process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
+            else:
+                process.avg_alloc_size = alloc_event.size
 
     process.run_time = alloc_event.timestamp
     process.is_end = process_info.is_end
@@ -211,8 +284,10 @@ def data_processing(alloc_event, mem_state, target_processes):
     if max_alloc_size != 0:
         process.max_alloc_size = max_alloc_size
 
+    # 计算回收比率 - 改进逻辑
     total_alloc_size = 0
     total_free_size = 0
+    
     for state in process.states:
         if state.alloc_event.alloc_type == FREE:
             if state.paired_alloc is not None:
@@ -221,23 +296,30 @@ def data_processing(alloc_event, mem_state, target_processes):
             total_alloc_size += state.alloc_event.size
         else:   # realloc
             if state.paired_alloc is not None:
-                # 真正的 realloc，计算大小差异
-                total_alloc_size = total_alloc_size + state.alloc_event.size - state.paired_alloc.size
+                # 真正的 realloc，只计算净增长
+                size_diff = state.alloc_event.size - state.paired_alloc.size
+                if size_diff > 0:
+                    total_alloc_size += size_diff
+                # realloc 中释放的部分不计入 total_free_size，因为它是内部操作
             else:
                 # realloc(NULL, size) - 等价于 malloc
                 total_alloc_size += state.alloc_event.size
 
-    if total_alloc_size != 0:
+    if total_alloc_size > 0:
         process.recycle_ratio = float(total_free_size / total_alloc_size)
+    else:
+        process.recycle_ratio = 0.0
 
-    #extract_features
-    features = extract_features(process)
-    process.features = features
-    state.features = features
+    # extract_features
+    try:
+        features = extract_features(process)
+        process.features = features
+        state.features = features
+    except Exception as e:
+        print(f"Error extracting features for PID {pid}: {e}")
+        return process
 
-    if process not in processes:
-        processes[pid] = process
-
+    # 注意：这里不需要再次添加到 processes，因为上面已经添加了
     return process
 
 def save_feature(f, pid, features):
