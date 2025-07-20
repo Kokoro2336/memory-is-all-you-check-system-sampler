@@ -24,8 +24,8 @@ test2
 Sampler.bpf.c
 features
 features/*
-juliet-test-suite-c
+juliet-test-suite-c/
 juliet-test-suite-c/*
 juliet-test-suite-c/**
-__pycache__
+__pycache__/
 __pycache__/*

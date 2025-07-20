@@ -15,8 +15,22 @@ analyze memory problem based on machine learning.
 processes = {}
 all_features = {}
 
+class AllocEvent:
+    def zero_init(self):
+        self.pid = 0
+        self.timestamp = 0
+        self.alloc_type = 0
+        self.addr = 0
+        self.size = 0
+        self.prev_ptr = 0
+
+        return self
+
+# # this is a zero-init global instance
+# ALLOC_EVENT_ZERO = AllocEvent().zero_init()
+
 class State:
-    def __init__(self, alloc_event, mem_state):
+    def __init__(self, alloc_event: AllocEvent, mem_state):
         self.pid = alloc_event.pid
         self.alloc_event = alloc_event
         self.mem_in_use = mem_state
@@ -30,12 +44,24 @@ class State:
 
         # if the alloc type == free or realloc, then get the previous alloc event.
         self.paired_alloc = None
-        for state in reversed(processes[self.pid].states):
-            if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type == FREE and alloc_event.addr == state.alloc_event.addr:
-                self.paired_alloc = state.alloc_event
-
-            if state.alloc_event.alloc_type != FREE and alloc_event.alloc_type == REALLOC and alloc_event.prev_ptr == state.alloc_event.addr:
-                self.paired_alloc = state.alloc_event
+        
+        if alloc_event.alloc_type == FREE:
+            # 对于 FREE，寻找相同地址的分配事件
+            for state in reversed(processes[self.pid].states):
+                if (state.alloc_event.alloc_type != FREE and 
+                    alloc_event.addr == state.alloc_event.addr):
+                    self.paired_alloc = state.alloc_event
+                    break
+                    
+        elif alloc_event.alloc_type == REALLOC:
+            # 对于 REALLOC，只有当 prev_ptr 不为 NULL 时才寻找配对
+            if alloc_event.prev_ptr != 0:  # 检查是否为 NULL
+                for state in reversed(processes[self.pid].states):
+                    if (state.alloc_event.alloc_type != FREE and 
+                        alloc_event.prev_ptr == state.alloc_event.addr):
+                        self.paired_alloc = state.alloc_event
+                        break
+            # 如果 prev_ptr 为 NULL，paired_alloc 保持为 None，表示这是 realloc(NULL, size)
 
 class Process:
     def __init__(self, pid):
@@ -71,20 +97,35 @@ def extract_features(process: Process):
     features["addr"] = alloc_event.addr
         
     if alloc_event.alloc_type == FREE:
-        features["size"] = state.paired_alloc.size
+        if state.paired_alloc is not None:
+            features["size"] = state.paired_alloc.size
+        else:
+            features["size"] = 0  # 如果没有配对的分配事件，设为0
     else:
         features["size"] = alloc_event.size
 
     features["alloc_free_latency"] = 0
-    if alloc_event.alloc_type == FREE:
+    if alloc_event.alloc_type == FREE and state.paired_alloc is not None:
         features["alloc_free_latency"] = alloc_event.timestamp - state.paired_alloc.timestamp
 
     # process state
     features["total_alloc"] = process.total_allocs
-    features["frequency"] = float(process.total_allocs / ((process.run_time - process.start_timestamp) / 1000_000)) # milli sec accuracy 
+    
+    # 计算频率，避免除零错误
+    time_diff = process.run_time - process.start_timestamp
+    if time_diff > 0:
+        features["frequency"] = float(process.total_allocs / (time_diff / 1000_000)) # milli sec accuracy
+    else:
+        features["frequency"] = 0.0
+    
     features["max_alloc_size"] = process.max_alloc_size
     features["avg_alloc_size"] = process.avg_alloc_size
-    features["alloc_free_ratio"] = float(process.total_frees / process.total_allocs)
+    
+    # 计算分配/释放比率，避免除零错误
+    if process.total_allocs > 0:
+        features["alloc_free_ratio"] = float(process.total_frees / process.total_allocs)
+    else:
+        features["alloc_free_ratio"] = 0.0
     if process.max_alloc_size != 0:
         features["fragmentation"] = 1.0 - float(process.max_size / process.max_alloc_size)
     features["max_mem_utilization"] = float(process.max_size / (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')))
@@ -143,7 +184,14 @@ def data_processing(alloc_event, mem_state, target_processes):
     if alloc_event.alloc_type == MALLOC or alloc_event.alloc_type == CALLOC: 
         process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size) / process.total_allocs
     elif alloc_event.alloc_type == REALLOC:
-        process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + alloc_event.size - state.paired_alloc.size) / process.total_allocs
+        if state.paired_alloc is not None:
+            # 真正的 realloc，有之前的内存块
+            process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + 
+                                    alloc_event.size - state.paired_alloc.size) / process.total_allocs
+        else:
+            # realloc(NULL, size) - 等价于 malloc
+            process.avg_alloc_size = (process.avg_alloc_size * (process.total_allocs - 1) + 
+                                    alloc_event.size) / process.total_allocs
 
     process.run_time = alloc_event.timestamp
     process.is_end = process_info.is_end
@@ -166,19 +214,25 @@ def data_processing(alloc_event, mem_state, target_processes):
     total_free_size = 0
     for state in process.states:
         if state.alloc_event.alloc_type == FREE:
-            total_free_size += state.paired_alloc.size
+            if state.paired_alloc is not None:
+                total_free_size += state.paired_alloc.size
         elif state.alloc_event.alloc_type == MALLOC or state.alloc_event.alloc_type == CALLOC:
             total_alloc_size += state.alloc_event.size
         else:   # realloc
-            total_alloc_size = total_alloc_size + state.alloc_event.size - state.paired_alloc.size
+            if state.paired_alloc is not None:
+                # 真正的 realloc，计算大小差异
+                total_alloc_size = total_alloc_size + state.alloc_event.size - state.paired_alloc.size
+            else:
+                # realloc(NULL, size) - 等价于 malloc
+                total_alloc_size += state.alloc_event.size
 
     if total_alloc_size != 0:
         process.recycle_ratio = float(total_free_size / total_alloc_size)
 
-    # print(process)
-
     #extract_features
-    process.features = extract_features(process)
+    features = extract_features(process)
+    process.features = features
+    state.features = features
 
     if process not in processes:
         processes[pid] = process
