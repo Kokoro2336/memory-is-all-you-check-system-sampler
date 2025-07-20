@@ -14,7 +14,7 @@ struct data_t {
     } alloc_type;               // Type of allocation
 
     u32 pid;                    // Process ID
-    char comm[64];              // Process name
+    char comm[256];              // Process name
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
@@ -35,10 +35,11 @@ struct process_info {
     int is_end;
 };
 
-BPF_HASH(mem_in_use, u64, struct data_t, 4096);              // 存储仍在使用的内存片，以内存地址为key
-BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);        // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
-BPF_HASH(alloc_events, u64, struct data_t, 4096);           // 存储分配事件，以时间戳和 pid 组合为 key
-BPF_HASH(target_processes, u64, struct process_info, 4096);                   // pid of the target process, pid as key
+BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 // 存储仍在使用的内存片，以内存地址为key
+BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);                            // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
+BPF_HASH(latest_suspected_pool_alloc, u64, struct data_t, 64);                  // 最近一次疑内存池分配时间，以pid_tgid为key
+BPF_HASH(alloc_events, u64, struct data_t, 4096);                               // 存储分配事件，以时间戳和 pid 组合为 key
+BPF_HASH(target_processes, u64, struct process_info, 4096);                     // pid of the target process, pid as key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
@@ -51,7 +52,7 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
     if (pid == 0 || !target_processes.lookup((u64*) &pid_key)) {
         return 0;
     }
-    
+
     // 存储上下文
     struct alloc_ctx ctx_data = {
         .size = size,
@@ -92,6 +93,28 @@ int malloc_ret(struct pt_regs *ctx) {
     data.timestamp = timestamp;
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
+
+    // 根据内存分配大小，判断是否为可疑内存池分配
+    if (data.size % 4096 == 0) {
+        // 如果是可疑内存池分配，记录时间戳
+        latest_suspected_pool_alloc.update(&pid_tgid, &data);
+    }
+
+    // 判断最近一次可疑内存池分配与这一次分配的地址之差，如果等于4112，那么说明那次分配的确是内存池分配
+    u64 offset = 4112;
+    struct data_t *suspected_data = latest_suspected_pool_alloc.lookup((u64*) &pid_tgid);
+    if (!suspected_data) {  // 找不到可疑内存池分配
+        return 0;
+    }
+
+    if ((u64) (data.addr - suspected_data->addr) == offset) {
+        // 删除mem_in_use, alloc_events, latest_alloc,latest_suspected_pool_alloc中所有有关内存池分配的信息
+        mem_in_use.delete((u64*) &suspected_data->addr);
+        latest_alloc.delete(&pid_tgid);
+        latest_suspected_pool_alloc.delete(&pid_tgid);
+        u64 key = suspected_data->timestamp << 32 | suspected_data->pid;
+        alloc_events.delete(&key);
+    }
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
@@ -150,6 +173,28 @@ int calloc_ret(struct pt_regs *ctx) {
     data.timestamp = timestamp;
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
+
+     // 根据内存分配大小，判断是否为可疑内存池分配
+    if (data.size % 4096 == 0) {
+        // 如果是可疑内存池分配，记录时间戳
+        latest_suspected_pool_alloc.update(&pid_tgid, &data);
+    }
+
+    // 判断最近一次可疑内存池分配与这一次分配的地址之差，如果等于4112，那么说明那次分配的确是内存池分配
+    u64 offset = 4112;
+    struct data_t *suspected_data = latest_suspected_pool_alloc.lookup((u64*) &pid_tgid);
+    if (!suspected_data) {  // 找不到可疑内存池分配
+        return 0;
+    }
+
+    if ((u64) (data.addr - suspected_data->addr) == offset) {
+        // 删除mem_in_use, alloc_events, latest_alloc,latest_suspected_pool_alloc中所有有关内存池分配的信息
+        mem_in_use.delete((u64*) &suspected_data->addr);
+        latest_alloc.delete(&pid_tgid);
+        latest_suspected_pool_alloc.delete(&pid_tgid);
+        u64 key = suspected_data->timestamp << 32 | suspected_data->pid;
+        alloc_events.delete(&key);
+    }
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
@@ -219,6 +264,28 @@ int realloc_ret(struct pt_regs *ctx) {
     // 如果整个内存块被重新分配地址，需要删除mem_in_use中的旧管理结构，因为free_enter不会捕获realloc内部的free
     if (data.prev_ptr != data.addr) {
         mem_in_use.delete((u64*) &data.prev_ptr);
+    }
+
+    // 根据内存分配大小，判断是否为可疑内存池分配
+    if (data.size % 4096 == 0) {
+        // 如果是可疑内存池分配，记录时间戳
+        latest_suspected_pool_alloc.update(&pid_tgid, &data);
+    }
+
+    // 判断最近一次可疑内存池分配与这一次分配的地址之差，如果等于4112，那么说明那次分配的确是内存池分配
+    u64 offset = 4112;
+    struct data_t *suspected_data = latest_suspected_pool_alloc.lookup((u64*) &pid_tgid);
+    if (!suspected_data) {  // 找不到可疑内存池分配
+        return 0;
+    }
+
+    if ((u64) (data.addr - suspected_data->addr) == offset) {
+        // 删除mem_in_use, alloc_events, latest_alloc,latest_suspected_pool_alloc中所有有关内存池分配的信息
+        mem_in_use.delete((u64*) &suspected_data->addr);
+        latest_alloc.delete(&pid_tgid);
+        latest_suspected_pool_alloc.delete(&pid_tgid);
+        u64 key = suspected_data->timestamp << 32 | suspected_data->pid;
+        alloc_events.delete(&key);
     }
 
     alloc_events.update(&key, &data);

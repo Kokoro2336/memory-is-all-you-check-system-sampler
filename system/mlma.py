@@ -152,7 +152,8 @@ def extract_features(process: Process):
         if state.alloc_event.size >= LARGE_BLOCK_THRESHOLD:
             large_block_count += 1
 
-    features["large_block_retention"] = float(len(features["long_live_blocks"]) / large_block_count)
+    if large_block_count != 0:
+        features["large_block_retention"] = float(len(features["long_live_blocks"]) / large_block_count)
 
     return features
 
