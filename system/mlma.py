@@ -170,12 +170,12 @@ def extract_features(process: Process):
     process_runtime = process.run_time - process.start_timestamp
     long_live_threshold = process_runtime * 0.7 if process_runtime > 0 else 0
     
-    long_live_blocks = []
+    long_live_blocks = 0
     for mem in mem_in_use:
         if mem.pid == pid:
             mem_lifetime = process.run_time - mem.timestamp
             if mem_lifetime > long_live_threshold:
-                long_live_blocks.append(mem)
+                long_live_blocks += 1
     
     features["long_live_blocks"] = long_live_blocks
 
@@ -188,7 +188,6 @@ def extract_features(process: Process):
 
     # large_block_retention - 大块内存的长期保留率
     large_block_count = 0
-    large_long_live_count = 0
     
     for state in process.states:
         if state.alloc_event.size >= LARGE_BLOCK_THRESHOLD:
@@ -201,7 +200,7 @@ def extract_features(process: Process):
                     break
 
     if large_block_count > 0:
-        features["large_block_retention"] = float(large_long_live_count / large_block_count)
+        features["large_block_retention"] = float(long_live_blocks / large_block_count)
     else:
         features["large_block_retention"] = 0.0
 
@@ -323,6 +322,8 @@ def data_processing(alloc_event, mem_state, target_processes):
     return process
 
 def save_feature(f, pid, features):
+    print(pid)
+
     features_unit_table = {
         "event_timestamp": "\n",
         "type": "\n",

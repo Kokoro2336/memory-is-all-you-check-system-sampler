@@ -1,6 +1,6 @@
 from bcc import BPF
 from mlma import *
-from model_training import *
+from model import *
 import ctypes
 import bcc
 import os
@@ -19,6 +19,8 @@ bpf_lock = threading.Lock()
 mem_state = []
 # save all features for model training
 all_features = []
+# load model artifacts
+model_artifacts = load_model(ARTIFACTS_PATH)
 
 # auto finding libc path
 def find_libc_path(pid=None):
@@ -149,12 +151,6 @@ def trace_alloc_events(bpf):
     try:
         print("Start tracing and analyzing allocation events...\n")
 
-        while not stop_signal.is_set():
-
-            # TODO: machine learning analysis, maybe another new thread
-
-            time.sleep(1)  # sleep for 1s before polling again
-
         # main loop, print the tracing info and analyze the allocation events
         log_path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
         if not os.path.exists(log_path):
@@ -166,64 +162,69 @@ def trace_alloc_events(bpf):
             os.mkdir(features_path)
         features_filename = "features_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
 
-        with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
-            with bpf_lock:
-                # get trace table
-                alloc_events = []
-                for key, value in bpf.get_table("alloc_events").items():
-                    alloc_events.append((key.value, value))
+        try:
+            with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
+                
+                processed_events = []
+                while not stop_signal.is_set():
 
-                sorted_alloc_events = sorted(alloc_events, key=lambda x: x[1].timestamp)
-                target_processes = bpf.get_table("target_processes")
+                    # TODO: machine learning analysis, maybe another new thread
 
-                try:
-                    for item in sorted_alloc_events:
-                        key = item[0]
-                        alloc_data = item[1]
+                    with bpf_lock:
+                        # get trace table
+                        new_events = []
+                        for key, value in bpf.get_table("alloc_events").items():
+                            if value not in processed_events:
+                                new_events.append((key.value, value))
+                                processed_events.append((key.value, value))
 
-                        f.write("\n=============================alloc events=============================\n")
-                        if alloc_data.alloc_type == 2:  # realloc
-                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}, Previous Pointer: {alloc_data.prev_ptr}\n")
-                        else:
-                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
+                        sorted_new_events = sorted(new_events, key=lambda x: x[1].timestamp)
+                        target_processes = bpf.get_table("target_processes")
 
-                        # simulate mem state after the alloc
-                        update_mem_state(alloc_data)
+                        for item in sorted_new_events:
+                            key = item[0]
+                            alloc_data = item[1]
 
-                        process = data_processing(alloc_data, mem_state, target_processes)
-                        save_feature(file, process.pid, process.features)
+                            f.write("\n=============================alloc events=============================\n")
+                            if alloc_data.alloc_type == 2:  # realloc
+                                f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}, Previous Pointer: {alloc_data.prev_ptr}\n")
+                            else:
+                                f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
 
-                        # store the features
-                        all_features.append(process.features)
-                        
-                        # print mem in use
-                        f.write("\n------------------------------mem in use------------------------------\n")
-                        for mem_block in mem_state:
-                            f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
+                            # print mem in use
+                            f.write("\n------------------------------mem in use------------------------------\n")
+                            for mem_block in mem_state:
+                                f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
 
-                    # print max size of mem usage of every process
-                    # f.write("\n\n=============================max mem usage=============================\n")
-                    # target_processes = bpf.get_table("target_processes")
-                    # for process in target_processes.values():
-                    #     f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
+                            # simulate mem state after the alloc
+                            update_mem_state(alloc_data)
+                            process = data_processing(alloc_data, mem_state, target_processes)
+                            # store the features
+                            all_features.append(process.features)
+                            
+                            # predict mem leak
+                            predictions, probability = predict_with_model(model_artifacts, all_features)
 
-                except Exception as e:
-                    traceback.print_exc()
-                    stop_signal.set()
+                            # TODO: if mem leak found, then send signal to the target process
 
-                    if os.path.exists(log_path + log_filename):
-                        os.remove(log_path + log_filename)
-                    if os.path.exists(features_path + features_filename):
-                        os.remove(features_path + features_filename)
+                    time.sleep(1)  # sleep for 1s before polling again
 
-                    exit(0)
+        except Exception as e:
+            traceback.print_exc()
+            stop_signal.set()
+
+            if os.path.exists(log_path + log_filename):
+                os.remove(log_path + log_filename)
+            if os.path.exists(features_path + features_filename):
+                os.remove(features_path + features_filename)
+
+            exit(0)
         # store the allocation events and the analysis results in a file
         print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
 
     except Exception as e:
         traceback.print_exc()
         stop_signal.set()
-        exit(0)
 
     exit(0)
 
@@ -287,14 +288,6 @@ if __name__ == "__main__":
     # wait for the threads to finish
     t1.join()
     t2.join()
-
-    # # start training model
-    # if all_features:
-    #     print("Start training model...")
-    #     best_model, model_artifacts = model_training(features_df, target_series)
-    #     print("Training finied.")
-    # else:
-    #     print("No features found, start training failed.")
 
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")

@@ -1,0 +1,303 @@
+from bcc import BPF
+from mlma import *
+from model import *
+import ctypes
+import bcc
+import os
+import sys
+import time
+from datetime import datetime
+from config import *
+import threading
+import traceback
+
+# stop signal for threads
+stop_signal = threading.Event()
+# lock for bpf
+bpf_lock = threading.Lock()
+# simulate mem_states after every alloc events
+mem_state = []
+# save all features for model training
+all_features = []
+
+# auto finding libc path
+def find_libc_path(pid=None):
+    """自动检测 libc 路径"""
+    if pid is None:
+        # 尝试常见默认路径
+        default_paths = [
+            "/lib/x86_64-linux-gnu/libc.so.6",
+            "/lib64/libc.so.6",
+            "/lib/libc.so.6",
+            "/usr/lib/libc.so"
+        ]
+        for path in default_paths:
+            if os.path.exists(path):
+                return path
+        return None
+    
+    # 从目标进程的 maps 文件中查找 libc
+    try:
+        with open(f"/proc/{pid}/maps", "r") as f:
+            for line in f:
+                if "libc-" in line and ".so" in line and "r-xp" in line:
+                    parts = line.split()
+                    if len(parts) > 5:
+                        return parts[5]
+    except Exception:
+        pass
+    return None
+
+# polling the fifo to manage target processes:
+def polling_target(bpf):
+    try:
+        new_added_list = []
+        while not stop_signal.is_set():
+            with bpf_lock:
+                target_processes = bpf.get_table("target_processes")
+                for process in target_processes.keys():
+                    if process.value not in new_added_list:
+                        new_added_list.append(process.value)
+                        print(f"New target process added: PID = {process.value}")
+
+            time.sleep(1)  # sleep for 1s before polling again
+
+    except Exception as e:
+        traceback.print_exc()
+        stop_signal.set()
+
+    print(f"total target processes: {len(new_added_list)}")
+    exit(0)
+
+
+def mount_bpf_filesystem():
+    """确保 BPF 文件系统已挂载"""
+    mount_point = "/sys/fs/bpf"
+    if not os.path.exists(mount_point):
+        os.makedirs(mount_point, exist_ok=True)
+    
+    # 检查是否已挂载
+    if not os.path.ismount(mount_point):
+        os.system(f"sudo mount -t bpf bpf {mount_point}")
+
+def create_and_pin_map(bpf):
+    """创建并固定 target_processes map"""
+    map_path = "/sys/fs/bpf/target_processes"
+    
+    # 如果 map 已存在，直接返回
+    if os.path.exists(map_path):
+        print(f"Map already exists at {map_path}")
+        return
+    
+    # 获取 map 的文件描述符
+    try:
+        # 从 BCC 获取 map 对象
+        target_map = bpf["target_processes"]
+        map_fd = target_map.map_fd
+        
+        # 固定 map 到文件系统
+        ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
+        if ret != 0:
+            raise RuntimeError(f"Failed to pin map: {ctypes.get_errno()}")
+        
+        print(f"Successfully pinned map at {map_path}")
+        
+        # 设置权限
+        os.chmod(map_path, 0o666)
+        
+    except Exception as e:
+        traceback.print_exc()
+        # 回退到使用 bpftool
+        os.system("sudo bpftool map create /sys/fs/bpf/target_processes " +
+                  "type hash key 8 value 4 entries 64 name target_processes")
+        os.system("sudo chmod 666 /sys/fs/bpf/target_processes")
+
+class MemBlock:
+    def __init__(self, pid, process_name, size, timestamp, addr):
+        self.pid = pid                      # Process ID
+        self.process_name = process_name    # Process name
+        self.size = size                    # Size of the allocation
+        self.timestamp = timestamp          # Timestamp of the event
+        self.addr = addr                    # Address of the allocated memory
+
+    def __repr__(self):
+        return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
+
+# update mem state after every alloc event.
+def update_mem_state(alloc_data):
+
+    if int(alloc_data.alloc_type) == FREE:
+        for mem_block in mem_state:
+            if mem_block.addr == alloc_data.addr:
+                mem_state.remove(mem_block)
+                break
+    
+    elif int(alloc_data.alloc_type) == REALLOC:
+        for mem_block in mem_state:
+            if mem_block.addr == alloc_data.prev_ptr:
+                mem_state.remove(mem_block)
+                mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+                mem_state.append(mem_block)
+                break
+
+    else:
+        mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+        mem_state.append(mem_block)
+        
+# trace the allocation events
+def trace_alloc_events(bpf):
+    try:
+        print("Start tracing and analyzing allocation events...\n")
+
+        while not stop_signal.is_set():
+
+            # TODO: machine learning analysis, maybe another new thread
+
+            time.sleep(1)  # sleep for 1s before polling again
+
+        # main loop, print the tracing info and analyze the allocation events
+        log_path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
+        if not os.path.exists(log_path):
+            os.mkdir(log_path)
+        log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+
+        features_path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
+        if not os.path.exists(features_path):
+            os.mkdir(features_path)
+        features_filename = "features_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+
+        with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
+            with bpf_lock:
+                # get trace table
+                alloc_events = []
+                for key, value in bpf.get_table("alloc_events").items():
+                    alloc_events.append((key.value, value))
+
+                sorted_alloc_events = sorted(alloc_events, key=lambda x: x[1].timestamp)
+                target_processes = bpf.get_table("target_processes")
+
+                try:
+                    for item in sorted_alloc_events:
+                        key = item[0]
+                        alloc_data = item[1]
+
+                        f.write("\n=============================alloc events=============================\n")
+                        if alloc_data.alloc_type == 2:  # realloc
+                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}, Previous Pointer: {alloc_data.prev_ptr}\n")
+                        else:
+                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
+
+                        # simulate mem state after the alloc
+                        update_mem_state(alloc_data)
+
+                        process = data_processing(alloc_data, mem_state, target_processes)
+                        save_feature(file, process.pid, process.features)
+
+                        # store the features
+                        all_features.append(process.features)
+                        
+                        # print mem in use
+                        f.write("\n------------------------------mem in use------------------------------\n")
+                        for mem_block in mem_state:
+                            f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
+
+                    # print max size of mem usage of every process
+                    # f.write("\n\n=============================max mem usage=============================\n")
+                    # target_processes = bpf.get_table("target_processes")
+                    # for process in target_processes.values():
+                    #     f.write(f"PID: {process.pid}, Max Size: {process.max_size}\n")
+
+                except Exception as e:
+                    traceback.print_exc()
+                    stop_signal.set()
+
+                    if os.path.exists(log_path + log_filename):
+                        os.remove(log_path + log_filename)
+                    if os.path.exists(features_path + features_filename):
+                        os.remove(features_path + features_filename)
+
+                    exit(0)
+        # store the allocation events and the analysis results in a file
+        print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
+
+    except Exception as e:
+        traceback.print_exc()
+        stop_signal.set()
+        exit(0)
+
+    exit(0)
+
+if __name__ == "__main__":
+    # ensure BPF filesystem is mounted and create/pin the map
+    mount_bpf_filesystem()
+
+    bpf = BPF(src_file="sampler.bpf.c")
+
+    create_and_pin_map(bpf)
+
+    # 获取默认 libc 路径
+    libc_path = find_libc_path()
+    
+    # attach probes for alloc and free function
+    if libc_path:
+        print(f"Using libc at: {libc_path}")
+        try:
+            # attach malloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="malloc", fn_name="malloc_entry")
+            # attach malloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="malloc", fn_name="malloc_ret")
+
+            # attach calloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="calloc", fn_name="calloc_entry")
+            # attach calloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="calloc", fn_name="calloc_ret")
+
+            # attach realloc uprobe
+            bpf.attach_uprobe(name=libc_path, sym="realloc", fn_name="realloc_entry")
+            # attach realloc uretprobe
+            bpf.attach_uretprobe(name=libc_path, sym="realloc", fn_name="realloc_ret")
+
+            # attach free uprobe
+            bpf.attach_uprobe(name=libc_path, sym="free", fn_name="free_enter")
+        except Exception as e:
+            traceback.print_exc()
+            sys.exit(1)
+    else:
+        print("Failed to find libc library. Exiting.")
+        sys.exit(1)
+
+    # create threads for polling and tracing
+    t1 = threading.Thread(target=polling_target, args=(bpf,))
+    t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+
+    try:
+        # start the threads
+        t1.start()
+        t2.start()
+        # t3.start()
+
+        while not stop_signal.is_set():
+            time.sleep(1)
+
+    except KeyboardInterrupt:
+        # set the stop signal to terminate the threads
+        stop_signal.set()
+        print("Stopping tracing...")
+
+    # wait for the threads to finish
+    t1.join()
+    t2.join()
+
+    # start training model
+    if all_features:
+        print("Start training model...")
+        best_model, model_artifacts = model_training(all_features)
+        print("Training finished.")
+    else:
+        print("No features found, start training failed.")
+
+    if os.path.exists("/sys/fs/bpf/target_processes"):
+        os.remove("/sys/fs/bpf/target_processes")
+        print("Removed pinned map /sys/fs/bpf/target_processes")
+
+    print("Tracing terminated.")
