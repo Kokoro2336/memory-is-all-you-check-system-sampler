@@ -17,8 +17,8 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# save all features for model training
-all_features = []
+# save all features for model training - 改为按PID分组的字典
+all_features = {}
 # load model artifacts
 model_artifacts = load_model(ARTIFACTS_PATH)
 
@@ -199,12 +199,25 @@ def trace_alloc_events(bpf):
                             # simulate mem state after the alloc
                             update_mem_state(alloc_data)
                             process = data_processing(alloc_data, mem_state, target_processes)
-                            # store the features
-                            all_features.append(process.features)
+                            if process and process.features:
+                                # 按PID存储features
+                                pid = process.pid
+                                if pid not in all_features:
+                                    all_features[pid] = []
+                                all_features[pid].append(process.features)
+                                
+                                # predict mem leak - 使用该进程的历史features和新的预测函数
+                                if model_artifacts and pid in all_features:
+                                    predictions, probability = predict_with_process_history(model_artifacts, all_features[pid])
+                                    if predictions is not None and len(predictions) > 0:
+                                        latest_prediction = predictions[-1]
+                                        f.write(f"内存泄漏预测: {latest_prediction:.4f}\n")
+                                        
+                                        # 如果预测值超过阈值，记录警告
+                                        if latest_prediction > 0.5:  # 可调整的阈值
+                                            print(f"⚠️  PID {pid} 内存泄漏风险较高: {latest_prediction:.4f}")
+                                            f.write(f"⚠️  内存泄漏警告: 风险值 {latest_prediction:.4f}\n")
                             
-                            # predict mem leak
-                            predictions, probability = predict_with_model(model_artifacts, all_features)
-
                             # TODO: if mem leak found, then send signal to the target process
 
                     time.sleep(1)  # sleep for 1s before polling again

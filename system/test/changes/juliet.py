@@ -22,13 +22,19 @@ def clean(path):
         pass
 
 
-def generate(path, output_dir, keep_going, only_c_files=False):
+def generate(path, output_dir, keep_going, only_c_files=False, enable_lsan=False):
     shutil.copy(root_dir + "/CMakeLists.txt", path)
     cmake_command = ["cmake", "-DOUTPUT_DIR:STRING=" + output_dir]
     
     # 如果指定只编译 C 文件，添加相应的 CMake 定义
     if only_c_files:
         cmake_command.append("-DONLY_C_FILES=ON")
+    
+    # 如果启用LeakSanitizer，添加编译器标志
+    if enable_lsan:
+        cmake_command.append("-DCMAKE_C_FLAGS=-fsanitize=leak")
+        cmake_command.append("-DCMAKE_CXX_FLAGS=-fsanitize=leak")
+        cmake_command.append("-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=leak")
     
     cmake_command.append(".")
     
@@ -65,6 +71,7 @@ if __name__ == "__main__":
     parser.add_argument("-t", "--run-timeout", action="store", default=".01", type=float, help="specify the default test run timeout in seconds (type: float, default: .01)")
     parser.add_argument("-j", "--jobs", type=int, default=16, help="number of parallel jobs to use for compilation (default: 16)")
     parser.add_argument("--only-c-files", action="store_true", help="only process C files (compatibility option)")
+    parser.add_argument("--enable-lsan", action="store_true", help="enable LeakSanitizer (fsanitize=leak) for memory leak detection")
     args = parser.parse_args()
     args.CWEs = set(args.CWEs)
 
@@ -92,7 +99,7 @@ if __name__ == "__main__":
                     clean(path)
                 if args.generate:
                     juliet_print("generating " + path)
-                    generate(path, args.output_dir, args.keep_going, args.only_c_files)
+                    generate(path, args.output_dir, args.keep_going, args.only_c_files, args.enable_lsan)
                 if args.make:
                     juliet_print("making " + path)
                     make(path, args.keep_going, args.jobs)

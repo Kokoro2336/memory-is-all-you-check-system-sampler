@@ -290,9 +290,10 @@ def main():
             "python3",
             "juliet.py",
             str(args.cwe),
-            "-g",  # generate makefiles
-            "-m",  # make (compile)
+            "-g",               # generate makefiles
+            "-m",               # make (compile)
             "--only-c-files",
+            "--enable-lsan",    # Enable LeakSanitizer
             "-j",
             str(args.jobs),
         ]

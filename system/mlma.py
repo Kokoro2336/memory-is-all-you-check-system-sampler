@@ -317,8 +317,6 @@ def data_processing(alloc_event, mem_state, target_processes):
     return process
 
 def save_feature(f, pid, features):
-    print(pid)
-
     features_unit_table = {
         "event_timestamp": "\n",
         "type": "\n",
@@ -332,7 +330,8 @@ def save_feature(f, pid, features):
         "alloc_free_ratio": "\n",
         "fragmentation": "\n",
         "max_mem_utilization": "bytes\n",
-        "recycle_ratio": "\n",
+        "recycle_ratio": "\n",  # 现在作为普通特征
+        "leak_ratio": "\n",     # LSAN提供的泄漏率标签
         "mem_usage_growth": "bytes/ms\n",
         "long_live_blocks": "\n",
         "mem_usage_std": "\n",
@@ -343,4 +342,5 @@ def save_feature(f, pid, features):
     filename = "features.txt"
     f.write(f"========================PID: {pid}========================\n")
     for key, value in features.items():
-        f.write(f"{key}: {value} {features_unit_table[key]}")
+        unit = features_unit_table.get(key, "\n")
+        f.write(f"{key}: {value} {unit}")
