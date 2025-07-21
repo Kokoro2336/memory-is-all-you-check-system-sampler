@@ -3,6 +3,7 @@ import time
 import numpy as np
 import pandas as pd
 import os
+import traceback
 import ctypes
 from config import *
 
@@ -192,12 +193,6 @@ def extract_features(process: Process):
     for state in process.states:
         if state.alloc_event.size >= LARGE_BLOCK_THRESHOLD:
             large_block_count += 1
-            # 检查这个大块是否在长期存活的内存中
-            for mem in long_live_blocks:
-                if (mem.addr == state.alloc_event.addr and 
-                    mem.timestamp == state.alloc_event.timestamp):
-                    large_long_live_count += 1
-                    break
 
     if large_block_count > 0:
         features["large_block_retention"] = float(long_live_blocks / large_block_count)
@@ -315,7 +310,7 @@ def data_processing(alloc_event, mem_state, target_processes):
         process.features = features
         state.features = features
     except Exception as e:
-        print(f"Error extracting features for PID {pid}: {e}")
+        traceback.print_exc()
         return process
 
     # 注意：这里不需要再次添加到 processes，因为上面已经添加了
