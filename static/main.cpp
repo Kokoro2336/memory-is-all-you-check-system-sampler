@@ -111,7 +111,7 @@ int main(int argc, char* argv[]) {
                                        "Input LLVM IR file path (required).",
                                        cxxopts::value<std::string>())(
         "s,start", "Start function name (optional)",
-        cxxopts::value<std::string>()->default_value("main"))(
+        cxxopts::value<std::string>()->default_value(""))(
         "e,errors",
         "Specify which errors to care about.(Options : DoubleFree, "
         "HeapOverflow, UseAfterFree, InvalidFree) ",

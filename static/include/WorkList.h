@@ -70,6 +70,12 @@ class WorkList {
 
     void processWorkItem(WorkItem& item);
     void processLoopHeader(WorkItem& item, llvm::Loop* l);
+    void analyzeEntryPointFunctions();
+    void analyzeFromEntryFunction(const std::string& start_name);
+    void analyzeFunction(llvm::Function* func);
+    std::vector<llvm::Function*> findEntryPointFunctions();
+    void initializeFunctionParameters(
+        llvm::Function* func, const ProgramState::ProgramStatePtr& state);
 
     void initializeGlobals();
 
