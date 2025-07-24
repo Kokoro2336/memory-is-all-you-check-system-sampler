@@ -1,7 +1,176 @@
 #include "sampler.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string.h>
+
+// 如果没有LSAN，提供空实现
+#if !HAS_LSAN
+void __lsan_do_leak_check(void) {
+    // 空实现，什么都不做
+}
+#endif
+
+// LSAN信号处理相关的全局变量
+struct sigaction old_sigaction;
+volatile int lsan_running = 0;
 
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
+
+// LSAN信号处理函数
+void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
+    if (sig == LSAN_DETECTION_SIGNAL) {
+        // 防止重入
+        if (lsan_running) {
+            return;
+        }
+        lsan_running = 1;
+        
+        // 执行LSAN检测
+        perform_lsan_detection();
+        
+        lsan_running = 0;
+    }
+}
+
+// 设置LSAN信号处理
+void setup_lsan_signal_handler(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    
+    sa.sa_sigaction = lsan_signal_handler;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    
+    if (sigaction(LSAN_DETECTION_SIGNAL, &sa, &old_sigaction) == -1) {
+        perror("sigaction");
+        fprintf(stderr, "Failed to setup LSAN signal handler\n");
+    } else {
+        printf("LSAN signal handler setup successfully for PID %d\n", getpid());
+    }
+}
+
+// 清理LSAN信号处理
+void cleanup_lsan_signal_handler(void) {
+    if (sigaction(LSAN_DETECTION_SIGNAL, &old_sigaction, NULL) == -1) {
+        perror("sigaction cleanup");
+    }
+}
+
+// 新增：解析 LSAN 日志文件的函数
+long parse_lsan_log(const char* log_path) {
+    FILE* fp = fopen(log_path, "r");
+    if (!fp) {
+        return 0.0; // 无法打开日志，可能没有泄漏
+    }
+
+    char line[1024];
+    long total_bytes = 0;
+    long leaked_bytes = 0;
+
+    // 示例解析逻辑：查找 "SUMMARY: LeakSanitizer: X byte(s) leaked in Y allocation(s)."
+    while (fgets(line, sizeof(line), fp)) {
+        if (strstr(line, "SUMMARY: LeakSanitizer:")) {
+            sscanf(line, "SUMMARY: LeakSanitizer: %ld byte(s) leaked", &leaked_bytes);
+            // 从sampler获取到的总分配量后，得到
+        }
+    }
+    fclose(fp);
+
+    return leaked_bytes;
+}
+
+// 写入泄漏率到日志文件
+void write_leak_bytes_to_log(long leak_bytes) {
+    // 获取当前时间戳
+    time_t now = time(NULL);
+    
+    // 输出到命名管道，由sampler轮询获取最新检测结果。命名管道由sampler创建
+    char fifo_path[] = "/tmp/lsan_output_fifo";
+    
+    // 写入泄漏率
+    FILE *fp = fopen(fifo_path, O_WRONLY | O_NONBLOCK);
+    if (fp) {
+        fprintf(fp, "PID: %d, leak_bytes: %ld\n", getpid(), leak_bytes);   // add attr read to verify if the check result is read
+        fclose(fp);
+        printf("Leak rate written to: %s\n", fifo_path);
+    } else {
+        perror("fopen log file");
+    }
+}
+
+// 执行LSAN检测
+void perform_lsan_detection(void) {
+     printf("Performing LSAN detection for PID %d\n", getpid());
+
+    // 1. 保存原始的 stderr
+    int original_stderr = dup(STDERR_FILENO);
+    if (original_stderr == -1) {
+        perror("dup");
+        return;
+    }
+
+    // 2. 创建一个临时文件来捕获输出
+    char path[256];
+    if (getcwd(path, 256) != NULL) {
+        printf("Current working directory: %s\n", path);
+    } else {
+        perror("getcwd");
+    }
+        
+    char lsan_log_path[] = "/tmp/lsan_output_XXXXXX";
+    int tmp_fd = mkstemp(lsan_log_path);
+    if (tmp_fd == -1) {
+        perror("mkstemp");
+        close(original_stderr);
+        return;
+    }
+
+    // 3. 将 stderr 重定向到临时文件
+    if (dup2(tmp_fd, STDERR_FILENO) == -1) {
+        perror("dup2");
+        close(tmp_fd);
+        close(original_stderr);
+        return;
+    }
+    close(tmp_fd); // dup2 创建了副本，可以关闭原始的
+
+    // 4. 调用 LSAN 检测
+    call_lsan_leak_check();
+
+    // 5. 恢复原始的 stderr
+    fflush(stderr); // 确保所有缓冲都写入文件
+    if (dup2(original_stderr, STDERR_FILENO) == -1) {
+        perror("dup2 restore");
+    }
+    close(original_stderr);
+
+    // 6. 从临时文件中读取并解析泄漏率
+    long leak_bytes = parse_lsan_log(lsan_log_path);
+
+    // 7. 清理临时文件
+    unlink(lsan_log_path);
+
+    // 8. 写入你自己的日志
+    write_leak_bytes_to_log(leak_bytes);
+
+    printf("LSAN detection completed, leak_bytes: %ld\n", leak_bytes);
+}
+
+// 调用LSAN泄漏检测
+int call_lsan_leak_check(void) {
+#if HAS_LSAN
+    printf("Calling __lsan_do_leak_check() for PID %d\n", getpid());
+    __lsan_do_leak_check();
+    return 1;
+#else
+    printf("LSAN not available, skipping leak check for PID %d\n", getpid());
+    // 不调用__lsan_do_leak_check
+    return 0;
+#endif
+}
 
 /* 获取进程锁，防止并发写入竞态条件 */
 int acquire_process_lock(void) {

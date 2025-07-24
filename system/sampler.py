@@ -22,6 +22,27 @@ all_features = {}
 # load model artifacts
 model_artifacts = load_model(ARTIFACTS_PATH)
 
+# create lsan output fifo
+def create_lsan_output_fifo():
+    """创建命名管道用于 LeakSanitizer 输出"""
+    fifo_path = "/tmp/lsan_output_fifo"
+    
+    # 如果 FIFO 已存在，先删除它
+    if os.path.exists(fifo_path):
+        print(f"FIFO already exists at {fifo_path}, removing it.")
+        os.remove(fifo_path)
+
+    # 创建 FIFO
+    try:
+        os.mkfifo(fifo_path)
+        print(f"Created FIFO at {fifo_path}")
+    except OSError as e:    
+        if e.errno == os.errno.EEXIST:
+            print(f"FIFO already exists at {fifo_path}, continuing.")
+        else:
+            print(f"Failed to create FIFO at {fifo_path}: {e}")
+            sys.exit(1)
+
 # auto finding libc path
 def find_libc_path(pid=None):
     """自动检测 libc 路径"""
@@ -244,6 +265,8 @@ def trace_alloc_events(bpf):
 if __name__ == "__main__":
     # ensure BPF filesystem is mounted and create/pin the map
     mount_bpf_filesystem()
+    # create lsan output fifo
+    create_lsan_output_fifo()
 
     bpf = BPF(src_file="sampler.bpf.c")
 
@@ -305,5 +328,8 @@ if __name__ == "__main__":
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
         print("Removed pinned map /sys/fs/bpf/target_processes")
+    if os.path.exists("/tmp/lsan_output_fifo"):
+        os.remove("/tmp/lsan_output_fifo")
+        print("Removed lsan output fifo /tmp/lsan_output_fifo")
 
     print("Tracing terminated.")

@@ -79,6 +79,7 @@ class Process:
         self.max_alloc_size = 0
         self.avg_alloc_size = 0
         self.recycle_ratio = 0
+        self.leak_ratio = 0
         self.states = []
         self.run_time = 0
         self.is_end = 0
@@ -155,6 +156,7 @@ def extract_features(process: Process):
         features["max_mem_utilization"] = 0.0
         
     features["recycle_ratio"] = process.recycle_ratio
+    features["leak_ratio"] = process.leak_ratio
 
     latest_alloc = state.alloc_event
     latest_alloc_prev = state.prev_alloc
@@ -202,7 +204,7 @@ def extract_features(process: Process):
     return features
 
 # initialize or update the process data
-def data_processing(alloc_event, mem_state, target_processes):
+def data_processing(alloc_event, mem_state, target_processes, leak_bytes=-1):
     # 输入验证
     if not alloc_event or not hasattr(alloc_event, 'pid'):
         return None
@@ -278,7 +280,7 @@ def data_processing(alloc_event, mem_state, target_processes):
     if max_alloc_size != 0:
         process.max_alloc_size = max_alloc_size
 
-    # 计算回收比率 - 改进逻辑
+    # 计算recycle_ratio和leak_ratio
     total_alloc_size = 0
     total_free_size = 0
     
@@ -299,10 +301,8 @@ def data_processing(alloc_event, mem_state, target_processes):
                 # realloc(NULL, size) - 等价于 malloc
                 total_alloc_size += state.alloc_event.size
 
-    if total_alloc_size > 0:
-        process.recycle_ratio = float(total_free_size / total_alloc_size)
-    else:
-        process.recycle_ratio = 0.0
+    process.recycle_ratio = float(total_free_size / total_alloc_size) if total_alloc_size > 0 else 0.0
+    process.leak_ratio = float(leak_bytes / total_alloc_size) if total_alloc_size > 0 and leak_bytes != -1 else -1.0    # if leak_bytes == -1, that means leak_ratio needs to be predicted
 
     # extract_features
     try:

@@ -11,9 +11,7 @@ from config import *
 import threading
 import traceback
 import pandas as pd
-import subprocess
 import re
-import signal
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -25,67 +23,64 @@ mem_state = []
 all_features = {}
 # 存储每个进程的LSAN结果
 lsan_results = {}
-# 存储进程路径映射
-pid_to_program = {}
 
-def parse_lsan_output(lsan_output):
-    """
-    解析LeakSanitizer的输出，提取内存泄漏信息
-    """
-    # LSAN输出格式示例:
-    # SUMMARY: LeakSanitizer: 1024 byte(s) leaked in 5 allocation(s).
-    summary_pattern = r'SUMMARY: LeakSanitizer: (\d+) byte\(s\) leaked in (\d+) allocation\(s\)\.'
+def create_lsan_output_fifo():
+    """创建命名管道用于LSAN输出"""
+    fifo_path = "/tmp/lsan_output_fifo"
     
-    # 查找泄漏总结
-    summary_match = re.search(summary_pattern, lsan_output)
-    if summary_match:
-        total_leaked_bytes = int(summary_match.group(1))
-        leak_count = int(summary_match.group(2))
-        return {
-            'total_leaked_bytes': total_leaked_bytes,
-            'leak_count': leak_count,
-            'has_leaks': total_leaked_bytes > 0
-        }
-    
-    return {
-        'total_leaked_bytes': 0,
-        'leak_count': 0,
-        'has_leaks': False
-    }
-
-def get_program_path_by_pid(pid):
-    """
-    根据PID获取程序路径
-    """
-    try:
-        with open(f"/proc/{pid}/cmdline", "r") as f:
-            cmdline = f.read().strip('\x00')
-            if cmdline:
-                return cmdline.split('\x00')[0]  # 获取第一个参数（程序路径）
-    except Exception:
-        pass
+    # 如果FIFO已经存在，先删除
+    if os.path.exists(fifo_path):
+        os.remove(fifo_path)
     
     try:
-        import os
-        return os.readlink(f"/proc/{pid}/exe")
-    except Exception:
-        pass
-    
-    return f"unknown_process_{pid}"
+        os.mkfifo(fifo_path)
+        print(f"Created FIFO for LSAN output at {fifo_path}")
+    except OSError as e:
+        print(f"Error creating FIFO: {e}")
 
-def calculate_leak_rate_from_lsan(process_features, lsan_info, total_allocated):
-    """
-    根据LSAN结果计算内存泄漏率
-    """
-    if not lsan_info or not lsan_info.get('has_leaks', False):
-        return 0.0
+class LSanInfo:
+    def __init__(self, line: str):
+        info_pattern = r"PID:\s*(\d+),\s*leak_bytes:\s*(\d+)"
+        info_matches = re.match(info_pattern, line.strip())
+        if not info_matches:
+            raise ValueError(f"Invalid LSAN info format: {line.strip()}")
+        
+        pid = int(info_matches.group(1))
+        leak_bytes = int(info_matches.group(2))
+
+        self.pid = pid
+        self.leak_bytes = leak_bytes
+        self.processed = False  # 标记是否已处理
+
+def polling_lsan_output_fifo():
+    """轮询LSAN输出FIFO，解析泄漏信息"""
+    fifo_path = "/tmp/lsan_output_fifo"
     
-    if total_allocated <= 0:
-        return 0.0
+    if not os.path.exists(fifo_path):
+        print("FIFO does not exist, exiting polling.")
+        return
     
-    # 计算泄漏率 = 泄漏字节数 / 总分配字节数
-    leak_rate = lsan_info['total_leaked_bytes'] / total_allocated
-    return min(leak_rate, 1.0)  # 限制在0-1之间
+    try:
+        while not stop_signal.is_set():
+            with open(fifo_path, os.O_RDONLY | os.O_NONBLOCK) as fifo:
+                while not stop_signal.is_set():
+                    line = fifo.readline()
+                    if not line:
+                        break
+                    
+                    # 读取当前管道中所有的待处理行，提取信息插入到队列中
+                    lsan_info = LSanInfo(line)
+                    if lsan_info.pid not in lsan_results:
+                        lsan_results[lsan_info.pid] = []
+                    lsan_results[lsan_info.pid].append(lsan_info)
+                
+                time.sleep(1)  # 避免过于频繁的轮询
+            
+    except Exception as e:
+        traceback.print_exc()
+        stop_signal.set()
+
+    exit(0)
 
 def setup_lsan_environment():
     """
@@ -127,34 +122,6 @@ def check_process_lsan_status(pid):
             return has_lsan
     except Exception:
         return False
-
-def get_live_leak_estimate(pid, process_features):
-    """
-    基于当前特征估算实时泄漏率（当无法直接获取LSAN结果时）
-    """
-    if not process_features:
-        return 0.0
-    
-    # 使用recycle_ratio的倒数作为泄漏率的估算
-    recycle_ratio = process_features.get('recycle_ratio', 1.0)
-    
-    # 泄漏率 = 1 - recycle_ratio，但需要进行调整
-    estimated_leak_rate = max(0.0, 1.0 - recycle_ratio)
-    
-    # 根据其他指标调整估算值
-    fragmentation = process_features.get('fragmentation', 0.0)
-    long_live_blocks = process_features.get('long_live_blocks', 0)
-    total_alloc = process_features.get('total_alloc', 1)
-    
-    # 如果有很多长寿命的内存块，增加泄漏风险
-    if total_alloc > 0:
-        long_live_ratio = long_live_blocks / total_alloc
-        estimated_leak_rate += long_live_ratio * 0.2
-    
-    # 高碎片化也可能表示内存管理问题
-    estimated_leak_rate += fragmentation * 0.1
-    
-    return min(estimated_leak_rate, 1.0)
 
 # auto finding libc path
 def find_libc_path(pid=None):
@@ -316,6 +283,7 @@ def trace_alloc_events(bpf):
                     for item in sorted_alloc_events:
                         key = item[0]
                         alloc_data = item[1]
+                        pid = alloc_data.pid
 
                         f.write("\n=============================alloc events=============================\n")
                         if alloc_data.alloc_type == 2:  # realloc
@@ -326,36 +294,35 @@ def trace_alloc_events(bpf):
                         # simulate mem state after the alloc
                         update_mem_state(alloc_data)
 
-                        process = data_processing(alloc_data, mem_state, target_processes)
+                        # time_start = time.time()
+                        # while (not pid in lsan_results.keys()) or len(lsan_results[pid]) == 0:
+                        #     time_now = time.time()
+                        #     if time_now - time_start > 5:
+                        #         f.write(f"Warning: No LSAN results found for PID {pid} after 5 seconds.\n")
+                        #         break
+
+                        #     # if there is no lsan result in the queue, temporarily yield
+                        #     time.sleep(0.1)
+
+                        leak_bytes = lsan_results[pid].pop(0).leak_bytes if pid in lsan_results.keys() else 0
+                        process = data_processing(alloc_data, mem_state, target_processes, leak_bytes)
                         if process and process.features:
-                            pid = process.pid
-                            
-                            # 记录进程路径映射
-                            if pid not in pid_to_program:
-                                pid_to_program[pid] = get_program_path_by_pid(pid)
-                            
-                            # 获取LSAN内存泄漏率
-                            leak_ratio = 0.0
-                            
                             # 方法1: 检查进程是否启用了LSAN
                             if check_process_lsan_status(pid):
                                 # 如果启用了LSAN，尝试从进程状态获取泄漏信息
-                                # 这里可以扩展为读取LSAN日志文件或其他方式
-                                leak_ratio = get_live_leak_estimate(pid, process.features)
-                                f.write(f"进程 {pid} 启用了LSAN，估算泄漏率: {leak_ratio:.4f}\n")
-                            else:
-                                # 方法2: 使用特征估算泄漏率
-                                leak_ratio = get_live_leak_estimate(pid, process.features)
-                                f.write(f"进程 {pid} 未启用LSAN，基于特征估算泄漏率: {leak_ratio:.4f}\n")
-                            
-                            # 将leak_ratio添加到features中作为标签
-                            process.features['leak_ratio'] = leak_ratio
+                                f.write(f"进程 {pid} 启用了LSAN，估算泄漏率: {leak_bytes}\n")
+                            # else:
+                            #     # 方法2: 使用特征估算泄漏率
+                            #     f.write(f"进程 {pid} 未启用LSAN，无法估算泄露率\n")
+                            #     continue
                             
                             save_feature(file, process.pid, process.features)
 
                             # 按PID存储features
                             if pid not in all_features:
+                                # 如果PID不存在，说明此次是该进程第一个数据，创建列表并直接跳过
                                 all_features[pid] = []
+
                             all_features[pid].append(process.features)                        # print mem in use
                         f.write("\n------------------------------mem in use------------------------------\n")
                         for mem_block in mem_state:
@@ -387,6 +354,9 @@ if __name__ == "__main__":
     
     # ensure BPF filesystem is mounted and create/pin the map
     mount_bpf_filesystem()
+
+    # create lsan output fifo
+    create_lsan_output_fifo()
 
     bpf = BPF(src_file="sampler.bpf.c")
 
@@ -503,5 +473,8 @@ if __name__ == "__main__":
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
         print("Removed pinned map /sys/fs/bpf/target_processes")
+    if os.path.exists("/tmp/lsan_output_fifo"):
+        os.remove("/tmp/lsan_output_fifo")
+        print("Removed lsan output fifo /tmp/lsan_output_fifo")
 
     print("Tracing terminated.")
