@@ -42,6 +42,7 @@ BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 
 BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);                            // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_HASH(alloc_events, u64, struct data_t, 4096);                               // 存储分配事件，以时间戳和 pid 组合为 key
 BPF_HASH(target_processes, u64, struct process_info, 4096);                     // pid of the target process, pid as key
+BPF_HASH(alloc_counter, u64, u32, 1024);                                        // 分配计数器，用于延迟检测，以 pid 为 key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
@@ -102,6 +103,21 @@ int malloc_ret(struct pt_regs *ctx) {
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
+
+    // 延迟检测机制：每N次分配才触发一次LSAN检测
+    u32 *counter = alloc_counter.lookup(&pid_key);
+    u32 count = counter ? (*counter + 1) : 1;
+    alloc_counter.update(&pid_key, &count);
+    
+    // 每100次分配触发一次检测
+    if (count % 1 == 0) {
+        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+        if (ret < 0) {
+            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+        } else {
+            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
+        }
+    }
     
     return 0;
 }
@@ -166,6 +182,21 @@ int calloc_ret(struct pt_regs *ctx) {
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     
+    // 延迟检测机制：每N次分配才触发一次LSAN检测
+    u32 *counter = alloc_counter.lookup(&pid_key);
+    u32 count = counter ? (*counter + 1) : 1;
+    alloc_counter.update(&pid_key, &count);
+    
+    // 每100次分配触发一次检测
+    if (count % 1 == 0) {
+        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+        if (ret < 0) {
+            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+        } else {
+            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
+        }
+    }
+
     return 0;
 }
 
@@ -241,12 +272,28 @@ int realloc_ret(struct pt_regs *ctx) {
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     
+    // 延迟检测机制：每N次分配才触发一次LSAN检测
+    u32 *counter = alloc_counter.lookup(&pid_key);
+    u32 count = counter ? (*counter + 1) : 1;
+    alloc_counter.update(&pid_key, &count);
+    
+    // 每100次分配触发一次检测
+    if (count % 1 == 0) {
+        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+        if (ret < 0) {
+            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+        } else {
+            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
+        }
+    }
+
     return 0;
 }
 
 int free_enter(struct pt_regs *ctx) {
     // Check if the current process is in the target list
-    u32 pid = bpf_get_current_pid_tgid() >> 32;
+    u64 pid_tgid = bpf_get_current_pid_tgid();
+    u32 pid = pid_tgid >> 32;
     u64 pid_key = (u64) pid;
     if (pid == 0 || !target_processes.lookup((u64*) &pid_key)) {
         return 0; // Skip if the current process is not a target
@@ -260,13 +307,67 @@ int free_enter(struct pt_regs *ctx) {
     u64 key = timestamp << 32 | pid;
 
     // catch the current process ID and name
-    data.pid = pid,
-    data.alloc_type = FREE,
-    data.addr = (void*) addr,
-    data.timestamp = timestamp,
+    data.pid = pid;
+    data.alloc_type = FREE;
+    data.addr = (void*) addr;
+    data.timestamp = timestamp;
 
     alloc_events.update(&key, &data);
     mem_in_use.delete((u64*) &addr); // 删除内存使用情况
 
+    // 将释放的地址存入latest_alloc中，供munmap_exit使用
+    struct alloc_ctx free_ctx = {
+        .prev_ptr = (void*)addr,  // 存储要释放的地址
+        .size = 0,                // free不需要size
+        .timestamp = timestamp
+    };
+    latest_alloc.update(&pid_tgid, &free_ctx);
+
+    return 0;
+}
+
+// munmap 退出探针 - 用于检测实际的内存释放
+int munmap_exit(struct pt_regs *ctx) {
+    u64 pid_tgid = bpf_get_current_pid_tgid();
+    u32 pid = pid_tgid >> 32;
+    
+    u64 pid_key = (u64) pid;
+    // 只处理目标进程
+    if (pid == 0 || !target_processes.lookup((u64*) &pid_key)) {
+        return 0;
+    }
+    
+    // 查找free_enter存储的上下文
+    struct alloc_ctx *free_ctx = latest_alloc.lookup(&pid_tgid);
+    if (!free_ctx) {
+        return 0; // 未找到free上下文，可能不是由free触发的munmap
+    }
+    
+    // 获取munmap的地址参数（第一个参数）
+    unsigned long munmap_addr = PT_REGS_PARM1(ctx);
+    
+    // 比对地址是否相同
+    if ((void*)munmap_addr != free_ctx->prev_ptr) {
+        return 0; // 地址不匹配，不是我们关心的munmap
+    }
+    
+    // 地址匹配，执行延迟检测机制
+    u32 *counter = alloc_counter.lookup(&pid_key);
+    u32 count = counter ? (*counter + 1) : 1;
+    alloc_counter.update(&pid_key, &count);
+    
+    // 每50次free操作触发一次检测（比分配检测更频繁）
+    if (count % 1 == 0) {
+        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+        if (ret < 0) {
+            bpf_trace_printk("Failed to send LSAN signal on munmap to PID: %d, error: %d\n", pid, ret);
+        } else {
+            bpf_trace_printk("LSAN signal sent on munmap to PID: %d successfully (count: %d)\n", pid, count);
+        }
+    }
+    
+    // 清理latest_alloc中的记录
+    latest_alloc.delete(&pid_tgid);
+    
     return 0;
 }

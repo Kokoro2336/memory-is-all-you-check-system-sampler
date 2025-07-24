@@ -44,6 +44,7 @@ void setup_lsan_signal_handler(void) {
     sa.sa_flags = SA_SIGINFO | SA_RESTART;
     sigemptyset(&sa.sa_mask);
     
+    // 保存旧信号集，在handler运行期间使用sa_mask规定的新信号集
     if (sigaction(LSAN_DETECTION_SIGNAL, &sa, &old_sigaction) == -1) {
         perror("sigaction");
         fprintf(stderr, "Failed to setup LSAN signal handler\n");
@@ -54,31 +55,51 @@ void setup_lsan_signal_handler(void) {
 
 // 清理LSAN信号处理
 void cleanup_lsan_signal_handler(void) {
+    // 这里就是复位旧的信号集
     if (sigaction(LSAN_DETECTION_SIGNAL, &old_sigaction, NULL) == -1) {
         perror("sigaction cleanup");
     }
 }
 
 // 新增：解析 LSAN 日志文件的函数
-long parse_lsan_log(const char* log_path) {
+long* parse_lsan_log(const char* log_path) {
     FILE* fp = fopen(log_path, "r");
     if (!fp) {
-        return 0.0; // 无法打开日志，可能没有泄漏
+        printf("Failed to open LSAN log file");
+        return NULL; // 无法打开日志，可能没有泄漏
     }
 
     char line[1024];
-    long total_bytes = 0;
-    long leaked_bytes = 0;
+    // 动态分配内存来存储结果
+    long* leaked_bytes = (long*)malloc(sizeof(long));
+    if (!leaked_bytes) {
+        printf("Failed to allocate memory for leaked_bytes\n");
+        fclose(fp);
+        return NULL;
+    }
+    
+    *leaked_bytes = 0;  // 初始化为0
 
     // 示例解析逻辑：查找 "SUMMARY: LeakSanitizer: X byte(s) leaked in Y allocation(s)."
+    int found = 0;
     while (fgets(line, sizeof(line), fp)) {
+        printf("%s", line); // 调试输出（去掉额外的换行符）
         if (strstr(line, "SUMMARY: LeakSanitizer:")) {
-            sscanf(line, "SUMMARY: LeakSanitizer: %ld byte(s) leaked", &leaked_bytes);
-            // 从sampler获取到的总分配量后，得到
+            // 使用临时变量解析，然后赋值给指针指向的内存
+            long temp_bytes = 0;
+            if (sscanf(line, "SUMMARY: LeakSanitizer: %ld byte(s) leaked", &temp_bytes) == 1) {
+                *leaked_bytes = temp_bytes;
+                found = 1; // 标记已找到泄漏信息
+                break;  // 找到后立即退出循环
+            }
         }
     }
-    fclose(fp);
+    if (!found) {
+        printf("LSAN log does not contain leak information.\n");
+        *leaked_bytes = -1;
+    }
 
+    fclose(fp);
     return leaked_bytes;
 }
 
@@ -89,21 +110,41 @@ void write_leak_bytes_to_log(long leak_bytes) {
     
     // 输出到命名管道，由sampler轮询获取最新检测结果。命名管道由sampler创建
     char fifo_path[] = "/tmp/lsan_output_fifo";
+    char lock_path[] = "/tmp/lsan_output_fifo.lock";
     
-    // 写入泄漏率
-    FILE *fp = fopen(fifo_path, O_WRONLY | O_NONBLOCK);
+    // 获取文件互斥锁
+    int lock_fd = open(lock_path, O_CREAT | O_RDWR, 0666);
+    if (lock_fd < 0) {
+        perror("Failed to open FIFO lock file");
+        return;
+    }
+    
+    // 获取排他锁，确保写入原子性
+    if (flock(lock_fd, LOCK_EX) < 0) {
+        perror("Failed to acquire FIFO lock");
+        close(lock_fd);
+        return;
+    }
+    
+    // 写入泄漏率到FIFO
+    FILE *fp = fopen(fifo_path, "w");
     if (fp) {
         fprintf(fp, "PID: %d, leak_bytes: %ld\n", getpid(), leak_bytes);   // add attr read to verify if the check result is read
+        fflush(fp);  // 确保数据立即写入
         fclose(fp);
-        printf("Leak rate written to: %s\n", fifo_path);
+        sprintf(stderr, "Leak rate written to: %s\n", fifo_path);
     } else {
-        perror("fopen log file");
+        perror("fopen FIFO file");
     }
+    
+    // 释放文件锁
+    flock(lock_fd, LOCK_UN);
+    close(lock_fd);
 }
 
 // 执行LSAN检测
 void perform_lsan_detection(void) {
-     printf("Performing LSAN detection for PID %d\n", getpid());
+    printf("Performing LSAN detection for PID %d\n", getpid());
 
     // 1. 保存原始的 stderr
     int original_stderr = dup(STDERR_FILENO);
@@ -113,13 +154,6 @@ void perform_lsan_detection(void) {
     }
 
     // 2. 创建一个临时文件来捕获输出
-    char path[256];
-    if (getcwd(path, 256) != NULL) {
-        printf("Current working directory: %s\n", path);
-    } else {
-        perror("getcwd");
-    }
-        
     char lsan_log_path[] = "/tmp/lsan_output_XXXXXX";
     int tmp_fd = mkstemp(lsan_log_path);
     if (tmp_fd == -1) {
@@ -148,15 +182,20 @@ void perform_lsan_detection(void) {
     close(original_stderr);
 
     // 6. 从临时文件中读取并解析泄漏率
-    long leak_bytes = parse_lsan_log(lsan_log_path);
+    long* leak_bytes = parse_lsan_log(lsan_log_path);
 
     // 7. 清理临时文件
     unlink(lsan_log_path);
 
     // 8. 写入你自己的日志
-    write_leak_bytes_to_log(leak_bytes);
-
-    printf("LSAN detection completed, leak_bytes: %ld\n", leak_bytes);
+    if (*leak_bytes >= 0) {
+        printf("LSAN detection completed, leak_bytes: %ld\n", *leak_bytes);
+        write_leak_bytes_to_log(*leak_bytes);
+    } else if (leak_bytes == NULL) {
+        printf("Failed to open LSAN log path\n");
+    } else if (*leak_bytes == -1) {
+        printf("LSAN log does not contain leak information.\n");
+    }
 }
 
 // 调用LSAN泄漏检测

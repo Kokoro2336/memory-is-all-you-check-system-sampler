@@ -73,6 +73,7 @@ void write_leak_rate_to_log(double leak_rate);
                         setup_lsan_signal_handler(); \
                         setenv("LSAN_OPTIONS", "detect_leaks=1:print_stats=1:verbosity=1:log_path=./system/lsan_log/lsan", 1); \
                         setenv("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=0:abort_on_error=0", 1); \
+                        printf("LSAN signal handler setup successfully for PID %d\n", getpid()); \
                         /* Set the current process as the target process for sampling */ \
                         if (set_target_process() != 0) {    \
                             fprintf(stderr, "Failed to set the target process.\n");  \
