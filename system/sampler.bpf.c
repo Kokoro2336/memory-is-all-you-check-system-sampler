@@ -102,6 +102,13 @@ int malloc_ret(struct pt_regs *ctx) {
 
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
+
+    int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+    if (ret < 0) {
+        bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+    } else {
+        bpf_trace_printk("LSAN signal sent to PID: %d successfully\n", pid);
+    }
     
     return 0;
 }
@@ -166,6 +173,13 @@ int calloc_ret(struct pt_regs *ctx) {
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     
+    int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+    if (ret < 0) {
+        bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+    } else {
+        bpf_trace_printk("LSAN signal sent to PID: %d successfully\n", pid);
+    }
+
     return 0;
 }
 
@@ -241,6 +255,13 @@ int realloc_ret(struct pt_regs *ctx) {
     alloc_events.update(&key, &data);
     mem_in_use.update((u64*) &addr, &data); // 更新内存使用情况
     
+    int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+    if (ret < 0) {
+        bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+    } else {
+        bpf_trace_printk("LSAN signal sent to PID: %d successfully\n", pid);
+    }
+
     return 0;
 }
 
@@ -267,6 +288,13 @@ int free_enter(struct pt_regs *ctx) {
 
     alloc_events.update(&key, &data);
     mem_in_use.delete((u64*) &addr); // 删除内存使用情况
+
+    // int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+    // if (ret < 0) {
+    //     bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
+    // } else {
+    //     bpf_trace_printk("LSAN signal sent to PID: %d successfully\n", pid);
+    // }
 
     return 0;
 }

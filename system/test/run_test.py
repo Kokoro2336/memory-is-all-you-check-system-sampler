@@ -211,6 +211,18 @@ def main():
         metavar="N",
         help="Only run the first N test programs (useful for debugging and quick testing).",
     )
+    parser.add_argument(
+        "--only-good",
+        type=int,
+        metavar="N",
+        help="Only run the first N good test programs (ignores bad tests).",
+    )
+    parser.add_argument(
+        "--only-bad",
+        type=int,
+        metavar="N",
+        help="Only run the first N bad test programs (ignores good tests).",
+    )
 
     args = parser.parse_args()
 
@@ -240,6 +252,10 @@ def main():
     config_info = f"测试配置: CWE{args.cwe}"
     if args.ahead:
         config_info += f", 限制前{args.ahead}个程序"
+    if args.only_good:
+        config_info += f", 仅运行前{args.only_good}个good程序"
+    if args.only_bad:
+        config_info += f", 仅运行前{args.only_bad}个bad程序"
     if args.inject_code:
         config_info += f", 代码注入: 启用"
     if args.compile_only:
@@ -321,30 +337,64 @@ def main():
             sys.exit(1)
         
         # Find all executables in both good/ and bad/ subdirectories
-        executables = []
+        good_executables = []
+        bad_executables = []
+        
         for subdir in ["good", "bad"]:
             subdir_path = os.path.join(bin_dir, subdir)
             if os.path.exists(subdir_path):
                 pattern = os.path.join(subdir_path, "*")
                 found_files = glob.glob(pattern)
                 subdir_executables = [f for f in found_files if os.path.isfile(f) and os.access(f, os.X_OK)]
-                executables.extend(subdir_executables)
-                print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
+                
+                if subdir == "good":
+                    good_executables = subdir_executables
+                    print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
+                else:  # bad
+                    bad_executables = subdir_executables
+                    print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
+        
+        # Apply filtering based on arguments
+        executables = []
+        
+        # Handle --only-good option
+        if args.only_good and args.only_good > 0:
+            if args.only_good < len(good_executables):
+                good_executables = good_executables[:args.only_good]
+                print_info(f"Using only first {args.only_good} good executables (out of {len(good_executables)} total)")
+            else:
+                print_info(f"Only-good limit ({args.only_good}) is greater than total good executables ({len(good_executables)}), using all good")
+            executables = good_executables
+            print_info(f"Running only good test cases: {len(executables)} executables")
+        
+        # Handle --only-bad option
+        elif args.only_bad and args.only_bad > 0:
+            if args.only_bad < len(bad_executables):
+                bad_executables = bad_executables[:args.only_bad]
+                print_info(f"Using only first {args.only_bad} bad executables (out of {len(bad_executables)} total)")
+            else:
+                print_info(f"Only-bad limit ({args.only_bad}) is greater than total bad executables ({len(bad_executables)}), using all bad")
+            executables = bad_executables
+            print_info(f"Running only bad test cases: {len(executables)} executables")
+        
+        # Default behavior: run both good and bad
+        else:
+            executables = good_executables + bad_executables
+            
+            # Apply legacy --ahead limit (for backward compatibility)
+            if args.ahead and args.ahead > 0:
+                total_executables = len(executables)
+                if args.ahead < total_executables:
+                    executables = executables[:args.ahead]
+                    print_info(f"Limiting to first {args.ahead} executables (out of {total_executables} total)")
+                else:
+                    print_info(f"Ahead limit ({args.ahead}) is greater than total executables ({total_executables}), running all")
+            
+            print_info(f"Running both good and bad test cases: {len(executables)} executables")
         
         if not executables:
-            print_error(f"No executable files found in {bin_dir}/good/ or {bin_dir}/bad/")
+            print_error(f"No executable files found or selected")
             sys.exit(1)
-        
-        # Apply ahead limit if specified
-        total_executables = len(executables)
-        if args.ahead and args.ahead > 0:
-            if args.ahead < total_executables:
-                executables = executables[:args.ahead]
-                print_info(f"Limiting to first {args.ahead} executables (out of {total_executables} total)")
-            else:
-                print_info(f"Ahead limit ({args.ahead}) is greater than total executables ({total_executables}), running all")
-        
-        print_info(f"Found {len(executables)} executable files to run")
         
         # Run each executable
         for i, executable in enumerate(executables, 1):
@@ -354,7 +404,7 @@ def main():
             exe_type = "good" if "/good/" in executable else "bad"
             print_info(f"Running executable {i}/{len(executables)}: {exe_name} ({exe_type})")
             
-            run_cmd = [executable]
+            run_cmd = ["sudo", executable]
             log_file = os.path.join(cwe_report_dir, f"run_{exe_type}_{exe_name}.log")
             
             # Run with timeout to prevent hanging

@@ -23,6 +23,8 @@ mem_state = []
 all_features = {}
 # 存储每个进程的LSAN结果
 lsan_results = {}
+# lock for lsan_results
+lsan_results_lock = threading.Lock()
 
 def create_lsan_output_fifo():
     """创建命名管道用于LSAN输出"""
@@ -61,20 +63,22 @@ def polling_lsan_output_fifo():
         return
     
     try:
-        while not stop_signal.is_set():
-            with open(fifo_path, os.O_RDONLY | os.O_NONBLOCK) as fifo:
-                while not stop_signal.is_set():
-                    line = fifo.readline()
-                    if not line:
-                        break
+        with lsan_results_lock:
+            while not stop_signal.is_set():
+                fifo_fd = os.open(fifo_path, os.O_RDONLY | os.O_NONBLOCK)
+                with os.fdopen(fifo_fd, "r") as fifo:
+                    while not stop_signal.is_set():
+                        line = fifo.readline()
+                        if not line:
+                            break
+                        
+                        # 读取当前管道中所有的待处理行，提取信息插入到队列中
+                        lsan_info = LSanInfo(line)
+                        if lsan_info.pid not in lsan_results.keys():
+                            lsan_results[lsan_info.pid] = []
+                        lsan_results[lsan_info.pid].append(lsan_info)
                     
-                    # 读取当前管道中所有的待处理行，提取信息插入到队列中
-                    lsan_info = LSanInfo(line)
-                    if lsan_info.pid not in lsan_results:
-                        lsan_results[lsan_info.pid] = []
-                    lsan_results[lsan_info.pid].append(lsan_info)
-                
-                time.sleep(1)  # 避免过于频繁的轮询
+                    time.sleep(1)  # 避免过于频繁的轮询
             
     except Exception as e:
         traceback.print_exc()
@@ -144,6 +148,35 @@ def find_libc_path(pid=None):
         with open(f"/proc/{pid}/maps", "r") as f:
             for line in f:
                 if "libc-" in line and ".so" in line and "r-xp" in line:
+                    parts = line.split()
+                    if len(parts) > 5:
+                        return parts[5]
+    except Exception:
+        pass
+    return None
+
+def find_liblsan_path(pid=None):
+    """自动检测 LSAN 库路径"""
+    if pid is None:
+        # 尝试常见默认路径
+        default_paths = [
+            "/lib/x86_64-linux-gnu/liblsan.so.0",
+            "/lib64/liblsan.so.0",
+            "/lib/liblsan.so.0",
+            "/usr/lib/x86_64-linux-gnu/liblsan.so.0",
+            "/usr/lib64/liblsan.so.0",
+            "/usr/lib/liblsan.so.0"
+        ]
+        for path in default_paths:
+            if os.path.exists(path):
+                return path
+        return None
+    
+    # 从目标进程的 maps 文件中查找 LSAN 相关库
+    try:
+        with open(f"/proc/{pid}/maps", "r") as f:
+            for line in f:
+                if ("libasan" in line or "liblsan" in line) and ".so" in line and "r-xp" in line:
                     parts = line.split()
                     if len(parts) > 5:
                         return parts[5]
@@ -246,7 +279,7 @@ def update_mem_state(alloc_data):
     else:
         mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
         mem_state.append(mem_block)
-        
+
 # trace the allocation events
 def trace_alloc_events(bpf):
     try:
@@ -294,27 +327,16 @@ def trace_alloc_events(bpf):
                         # simulate mem state after the alloc
                         update_mem_state(alloc_data)
 
-                        # time_start = time.time()
                         # while (not pid in lsan_results.keys()) or len(lsan_results[pid]) == 0:
-                        #     time_now = time.time()
-                        #     if time_now - time_start > 5:
-                        #         f.write(f"Warning: No LSAN results found for PID {pid} after 5 seconds.\n")
-                        #         break
-
                         #     # if there is no lsan result in the queue, temporarily yield
                         #     time.sleep(0.1)
 
-                        leak_bytes = lsan_results[pid].pop(0).leak_bytes if pid in lsan_results.keys() else 0
+                        with lsan_results_lock:
+                            leak_bytes = lsan_results[pid].pop(0).leak_bytes if pid in lsan_results.keys() else 0
+
                         process = data_processing(alloc_data, mem_state, target_processes, leak_bytes)
                         if process and process.features:
-                            # 方法1: 检查进程是否启用了LSAN
-                            if check_process_lsan_status(pid):
-                                # 如果启用了LSAN，尝试从进程状态获取泄漏信息
-                                f.write(f"进程 {pid} 启用了LSAN，估算泄漏率: {leak_bytes}\n")
-                            # else:
-                            #     # 方法2: 使用特征估算泄漏率
-                            #     f.write(f"进程 {pid} 未启用LSAN，无法估算泄露率\n")
-                            #     continue
+                            f.write(f"进程 {pid} 启用了LSAN，估算泄漏率: {leak_bytes}\n")
                             
                             save_feature(file, process.pid, process.features)
 
@@ -362,49 +384,69 @@ if __name__ == "__main__":
 
     create_and_pin_map(bpf)
 
-    # 获取默认 libc 路径
+    # 首先尝试查找LSAN库，如果找不到再使用libc
+    lsan_path = find_liblsan_path()
     libc_path = find_libc_path()
     
-    # attach probes for alloc and free function
-    if libc_path:
-        print(f"Using libc at: {libc_path}")
-        try:
-            # attach malloc uprobe
-            bpf.attach_uprobe(name=libc_path, sym="malloc", fn_name="malloc_entry")
-            # attach malloc uretprobe
-            bpf.attach_uretprobe(name=libc_path, sym="malloc", fn_name="malloc_ret")
-
-            # attach calloc uprobe
-            bpf.attach_uprobe(name=libc_path, sym="calloc", fn_name="calloc_entry")
-            # attach calloc uretprobe
-            bpf.attach_uretprobe(name=libc_path, sym="calloc", fn_name="calloc_ret")
-
-            # attach realloc uprobe
-            bpf.attach_uprobe(name=libc_path, sym="realloc", fn_name="realloc_entry")
-            # attach realloc uretprobe
-            bpf.attach_uretprobe(name=libc_path, sym="realloc", fn_name="realloc_ret")
-
-            # attach free uprobe
-            bpf.attach_uprobe(name=libc_path, sym="free", fn_name="free_enter")
-        except Exception as e:
-            traceback.print_exc()
-            sys.exit(1)
+    # 确定使用哪个库和符号
+    if lsan_path:
+        target_lib = lsan_path
+        malloc_sym = "malloc"
+        calloc_sym = "calloc"
+        realloc_sym = "realloc"
+        free_sym = "free"
+        print(f"Using LSAN intercepted functions from: {lsan_path}")
+    elif libc_path:
+        target_lib = libc_path
+        malloc_sym = "malloc"
+        calloc_sym = "calloc"
+        realloc_sym = "realloc"
+        free_sym = "free"
+        print(f"Using standard libc functions from: {libc_path}")
     else:
-        print("Failed to find libc library. Exiting.")
+        print("Failed to find either LSAN or libc library. Exiting.")
+        sys.exit(1)
+    
+    # attach probes for alloc and free function
+    try:
+        # attach malloc uprobe
+        bpf.attach_uprobe(name=target_lib, sym=malloc_sym, fn_name="malloc_entry")
+        # attach malloc uretprobe
+        bpf.attach_uretprobe(name=target_lib, sym=malloc_sym, fn_name="malloc_ret")
+
+        # attach calloc uprobe
+        bpf.attach_uprobe(name=target_lib, sym=calloc_sym, fn_name="calloc_entry")
+        # attach calloc uretprobe
+        bpf.attach_uretprobe(name=target_lib, sym=calloc_sym, fn_name="calloc_ret")
+
+        # attach realloc uprobe
+        bpf.attach_uprobe(name=target_lib, sym=realloc_sym, fn_name="realloc_entry")
+        # attach realloc uretprobe
+        bpf.attach_uretprobe(name=target_lib, sym=realloc_sym, fn_name="realloc_ret")
+
+        # attach free uprobe
+        bpf.attach_uprobe(name=target_lib, sym=free_sym, fn_name="free_enter")
+        
+        print(f"Successfully attached probes to {target_lib}")
+    except Exception as e:
+        print(f"Failed to attach probes to {target_lib}: {e}")
+        traceback.print_exc()
         sys.exit(1)
 
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+    t3 = threading.Thread(target=polling_lsan_output_fifo)
 
     try:
         # start the threads
         t1.start()
         t2.start()
-        # t3.start()
+        t3.start()
+        bpf.trace_print(fmt="[{0}] {1}: {5}")
 
-        while not stop_signal.is_set():
-            time.sleep(1)
+        # while not stop_signal.is_set():
+        #     time.sleep(1)
 
     except KeyboardInterrupt:
         # set the stop signal to terminate the threads
@@ -414,6 +456,7 @@ if __name__ == "__main__":
     # wait for the threads to finish
     t1.join()
     t2.join()
+    t3.join()
 
     # start training model
     if all_features:
