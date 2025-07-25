@@ -1,4 +1,5 @@
 #include "sampler.h"
+#include <sanitizer/lsan_interface.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -19,6 +20,61 @@ volatile int lsan_running = 0;
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
 
+int set_process_lsan_running(int state) {
+    /* 获取锁以防止竞态条件 */
+    int lock_fd = acquire_process_lock();
+    if (lock_fd < 0) {
+        fprintf(stderr, "Failed to acquire process lock, continuing without lock\n");
+        /* 不返回错误，继续尝试写入 BPF map */
+    }
+    
+    int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
+    if (map_fd < 0) {
+        fprintf(stderr, "Warning: Failed to open target_processes map: %s\n", strerror(errno));
+        fprintf(stderr, "This may be normal if BPF monitoring is not active\n");
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        /* 打印成功信息，让程序继续运行 */
+        printf("Target process noted (BPF map unavailable): PID = %d\n", getpid());
+        return 0;  /* 返回成功，让程序继续 */
+    }
+
+    int pid = getpid(); /* Get the current process ID */
+    uint64_t pid_key = (uint64_t)pid;
+
+    struct process_info *process_i = malloc(sizeof(struct process_info));
+    bpf_map_lookup_elem(map_fd, &pid_key, process_i);
+    if (!process_i) {
+        fprintf(stderr, "Warning: Failed to lookup process info in BPF map: %s\n", strerror(errno));
+        free(process_i);
+        close(map_fd);
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        return -1; // 返回错误，无法继续
+    }
+    process_i->lsan_running = state; // 设置LSAN正在运行
+
+    int result = bpf_map_update_elem(map_fd, &pid_key, process_i, BPF_ANY);
+    free(process_i); 
+    close(map_fd);
+    
+    /* 释放锁 */
+    if (lock_fd >= 0) {
+        release_process_lock(lock_fd);
+    }
+    
+    if (result != 0) {
+        fprintf(stderr, "Warning: Failed to update BPF map: %s\n", strerror(errno));
+        printf("Target process noted (BPF update failed): PID = %d\n", pid);
+        return 0;  /* 返回成功，让程序继续 */
+    }
+
+    printf("Target process set successfully: PID = %d\n", pid);
+    return 0;
+}
+
 // LSAN信号处理函数
 void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
     if (sig == LSAN_DETECTION_SIGNAL) {
@@ -27,11 +83,13 @@ void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
             return;
         }
         lsan_running = 1;
+        set_process_lsan_running(LSAN_RUNNING); // stop the ebpf detection during lsan detection
         
         // 执行LSAN检测
         perform_lsan_detection();
         
         lsan_running = 0;
+        set_process_lsan_running(LSAN_IDLE);    // reenable the ebpf detection
     }
 }
 
@@ -43,6 +101,8 @@ void setup_lsan_signal_handler(void) {
     sa.sa_sigaction = lsan_signal_handler;
     sa.sa_flags = SA_SIGINFO | SA_RESTART;
     sigemptyset(&sa.sa_mask);
+    // 在信号处理期间屏蔽LSAN检测信号，防止递归调用
+    sigaddset(&sa.sa_mask, LSAN_DETECTION_SIGNAL);
     
     // 保存旧信号集，在handler运行期间使用sa_mask规定的新信号集
     if (sigaction(LSAN_DETECTION_SIGNAL, &sa, &old_sigaction) == -1) {
@@ -188,11 +248,11 @@ void perform_lsan_detection(void) {
     unlink(lsan_log_path);
 
     // 8. 写入你自己的日志
-    if (*leak_bytes >= 0) {
+    if (leak_bytes == NULL) {
+        printf("Failed to open LSAN log path\n");
+    } else if (*leak_bytes >= 0) {
         printf("LSAN detection completed, leak_bytes: %ld\n", *leak_bytes);
         write_leak_bytes_to_log(*leak_bytes);
-    } else if (leak_bytes == NULL) {
-        printf("Failed to open LSAN log path\n");
     } else if (*leak_bytes == -1) {
         printf("LSAN log does not contain leak information.\n");
     }
@@ -202,7 +262,7 @@ void perform_lsan_detection(void) {
 int call_lsan_leak_check(void) {
 #if HAS_LSAN
     printf("Calling __lsan_do_leak_check() for PID %d\n", getpid());
-    __lsan_do_leak_check();
+    __lsan_do_recoverable_leak_check();
     return 1;
 #else
     printf("LSAN not available, skipping leak check for PID %d\n", getpid());
@@ -301,7 +361,6 @@ int set_target_process(void) {
     struct process_info process_i = {
         .pid = (u64) pid,
         .start_timestamp = (u64) get_monotonic_ns(),
-        .is_end = 0,
     };
 
     int result = bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
@@ -319,65 +378,5 @@ int set_target_process(void) {
     }
 
     printf("Target process set successfully: PID = %d\n", pid);
-    return 0;
-}
-
-int set_process_terminated(void) {
-    /* 获取锁以防止竞态条件 */
-    int lock_fd = acquire_process_lock();
-    if (lock_fd < 0) {
-        fprintf(stderr, "Failed to acquire process lock, continuing without lock\n");
-    }
-    
-    int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
-    if (map_fd < 0) {
-        fprintf(stderr, "Warning: Failed to open target_processes map: %s\n", strerror(errno));
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        printf("Target process termination noted (BPF map unavailable): PID = %d\n", getpid());
-        return 0;  /* 返回成功 */
-    }
-
-    int pid = getpid(); /* Get the current process ID */
-    uint64_t pid_key = (uint64_t)pid;
-
-    struct process_info* process_i = (struct process_info*)malloc(sizeof(struct process_info));
-    if (!process_i) {
-        fprintf(stderr, "Memory allocation failed\n");
-        close(map_fd);
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return 0;  /* 即使失败也不阻止程序继续 */
-    }
-
-    if (bpf_map_lookup_elem(map_fd, &pid_key, process_i) != 0) {
-        printf("Process information not found: PID = %d\n", pid);
-        free(process_i);
-        close(map_fd);
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return 0;  /* 返回成功 */
-    }
-
-    process_i->is_end = 1;
-    
-    int result = bpf_map_update_elem(map_fd, &pid_key, process_i, BPF_ANY);
-    
-    close(map_fd);
-    free(process_i);
-    if (lock_fd >= 0) {
-        release_process_lock(lock_fd);
-    }
-    
-    if (result != 0) {
-        fprintf(stderr, "Warning: Failed to update BPF map: %s\n", strerror(errno));
-        printf("Target process termination noted (BPF update failed): PID = %d\n", getpid());
-        return 0;  /* 返回成功 */
-    }
-
-    printf("Target process terminated successfully: PID = %d\n", getpid());
     return 0;
 }

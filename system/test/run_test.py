@@ -407,14 +407,13 @@ def main():
             run_cmd = ["sudo", executable]
             log_file = os.path.join(cwe_report_dir, f"run_{exe_type}_{exe_name}.log")
             
-            # Run with timeout to prevent hanging
+            # Run without timeout limitation
             try:
                 with open(log_file, "w") as f:
                     result = subprocess.run(
                         run_cmd,
                         stdout=f,
                         stderr=f,
-                        timeout=30,  # 30 seconds timeout
                         cwd=os.path.dirname(executable)
                     )
                 
@@ -423,8 +422,6 @@ def main():
                 else:
                     print_info(f"⚠ {exe_name} ({exe_type}) exited with code {result.returncode}")
                     
-            except subprocess.TimeoutExpired:
-                print_info(f"⏰ {exe_name} ({exe_type}) timed out (30s)")
             except Exception as e:
                 print_error(f"✗ {exe_name} ({exe_type}) failed: {e}")
         

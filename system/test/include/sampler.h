@@ -42,11 +42,15 @@ extern "C" {
 #endif
 
 typedef unsigned long int u64;
+typedef unsigned int u32;
+
+# define LSAN_RUNNING 1
+# define LSAN_IDLE 0
 
 struct process_info {
     u64 pid;
     u64 start_timestamp;
-    int is_end;
+    u32 lsan_running; // 是否正在运行LSAN检测
 };
 
 // 信号处理相关的全局变量
@@ -56,6 +60,7 @@ extern volatile int lsan_running;
 /* Function declarations */
 uint64_t get_monotonic_ns(void);
 int set_target_process(void);
+int set_process_lsan_running(int state);
 int set_process_terminated(void);
 int acquire_process_lock(void);
 void release_process_lock(int lock_fd);

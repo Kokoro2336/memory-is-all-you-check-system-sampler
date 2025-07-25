@@ -6,6 +6,8 @@
 
 // LSAN detection signal (SIGRTMIN+1 = 35)
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
+#define LSAN_RUNNING 1
+#define LSAN_IDLE 0
 
 struct data_t {
     enum type {
@@ -35,7 +37,7 @@ struct alloc_ctx {
 struct process_info {
     u64 pid;
     u64 start_timestamp;
-    int is_end;
+    u32 lsan_running;
 };
 
 BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 // 存储仍在使用的内存片，以内存地址为key
@@ -54,6 +56,11 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
     // 只处理目标进程
     if (pid == 0 || !target_processes.lookup((u64*) &pid_key)) {
         return 0;
+    }
+
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
     }
 
     // 存储上下文
@@ -77,6 +84,11 @@ int malloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 查找存储的上下文
     struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
@@ -134,6 +146,11 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
         return 0;
     }
 
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 存储上下文
     struct alloc_ctx ctx_data = {
         .size = n * size,
@@ -155,6 +172,11 @@ int calloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 查找存储的上下文
     struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
@@ -212,6 +234,11 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
         return 0;
     }
 
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 获取正在使用的内存块的信息
     struct data_t *prev_data = mem_in_use.lookup((u64*) &ptr);
     if (!prev_data) {
@@ -240,6 +267,11 @@ int realloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 查找存储的上下文
     struct alloc_ctx *ctx_data = latest_alloc.lookup(&pid_tgid);
     if (!ctx_data) {
@@ -299,6 +331,11 @@ int free_enter(struct pt_regs *ctx) {
         return 0; // Skip if the current process is not a target
     }
 
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     struct data_t data = {};
 
     unsigned long addr = PT_REGS_PARM1(ctx);
@@ -321,8 +358,8 @@ int free_enter(struct pt_regs *ctx) {
         .size = 0,                // free不需要size
         .timestamp = timestamp
     };
-    latest_alloc.update(&pid_tgid, &free_ctx);
 
+    latest_alloc.update(&pid_tgid, &free_ctx);
     return 0;
 }
 
@@ -337,6 +374,11 @@ int munmap_exit(struct pt_regs *ctx) {
         return 0;
     }
     
+    struct process_info *process_i = target_processes.lookup(&pid_key);
+    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+        return 0; // 如果LSAN正在运行，则不处理
+    }
+
     // 查找free_enter存储的上下文
     struct alloc_ctx *free_ctx = latest_alloc.lookup(&pid_tgid);
     if (!free_ctx) {
@@ -356,13 +398,13 @@ int munmap_exit(struct pt_regs *ctx) {
     u32 count = counter ? (*counter + 1) : 1;
     alloc_counter.update(&pid_key, &count);
     
-    // 每50次free操作触发一次检测（比分配检测更频繁）
+    // 每100次分配触发一次检测
     if (count % 1 == 0) {
         int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
         if (ret < 0) {
-            bpf_trace_printk("Failed to send LSAN signal on munmap to PID: %d, error: %d\n", pid, ret);
+            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
         } else {
-            bpf_trace_printk("LSAN signal sent on munmap to PID: %d successfully (count: %d)\n", pid, count);
+            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
         }
     }
     

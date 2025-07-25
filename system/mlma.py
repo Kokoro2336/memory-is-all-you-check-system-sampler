@@ -82,11 +82,10 @@ class Process:
         self.leak_ratio = 0
         self.states = []
         self.run_time = 0
-        self.is_end = 0
         self.features = None
 
     def __repr__(self):
-        return f"pid: {self.pid}, total_allocs: {self.total_allocs}, total_frees: {self.total_frees}, max_size: {self.max_size}, start_timestamp: {self.start_timestamp}, max_alloc_size: {self.max_alloc_size}, avg_alloc_size: {self.avg_alloc_size}, recycle_ratio: {self.recycle_ratio}, states: {len(self.states)}, run_time: {self.run_time}, is_end: {self.is_end}"
+        return f"pid: {self.pid}, total_allocs: {self.total_allocs}, total_frees: {self.total_frees}, max_size: {self.max_size}, start_timestamp: {self.start_timestamp}, max_alloc_size: {self.max_alloc_size}, avg_alloc_size: {self.avg_alloc_size}, recycle_ratio: {self.recycle_ratio}, states: {len(self.states)}, run_time: {self.run_time}\n"
 
 # extract features of the current state
 def extract_features(process: Process):
@@ -264,7 +263,6 @@ def data_processing(alloc_event, mem_state, target_processes, leak_bytes=-1):
                 process.avg_alloc_size = alloc_event.size
 
     process.run_time = alloc_event.timestamp
-    process.is_end = process_info.is_end
 
     mem_sum = 0
     for mem in mem_state:

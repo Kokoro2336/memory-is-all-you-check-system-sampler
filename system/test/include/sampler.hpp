@@ -25,7 +25,6 @@ typedef unsigned long int u64;
 struct process_info {
     u64 pid;
     u64 start_timestamp;
-    int is_end;
 };
 
 /* 获取单调递增的纳秒时间戳 */
@@ -52,7 +51,6 @@ int set_target_process() {
     struct process_info process_i = {
         .pid = (u64) pid,
         .start_timestamp = (u64) get_monotonic_ns(),
-        .is_end = 0,
     };
 
     bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
@@ -84,8 +82,6 @@ int set_process_terminated() {
         return 1;
     }
 
-    process_i->is_end = 1;
-    
     bpf_map_update_elem(map_fd, &pid_key, process_i, BPF_ANY);
 
     printf("Target process terminated successfully: PID = %d\n", pid);
