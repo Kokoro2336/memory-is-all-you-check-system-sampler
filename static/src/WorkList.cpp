@@ -155,7 +155,7 @@ void WorkList::initializeFunctionParameters(
         // 为每个参数创建未知符号
         SymExprPtr init_expr = nullptr;
         auto* arg_type = arg.getType();
-        if (auto* int_type = llvm::dyn_cast<llvm::IntegerType>(arg_type)) {
+        if (auto* _ = llvm::dyn_cast<llvm::IntegerType>(arg_type)) {
             // 整数类型参数 - 创建未知符号变量
             auto symbol_name =
                 "param_" + func->getName().str() + "_" + arg.getName().str();
@@ -176,9 +176,26 @@ void WorkList::initializeFunctionParameters(
             auto region =
                 MemoryRegionFactory::createSymbolic(nullptr, size_expr);
 
-            signal
-        }
+            // 为内存绑定一个任意值
+            auto value_expr = SymExprFactory::createVar(
+                "param_" + func->getName().str() + "_" + arg.getName().str());
+            state->storeBind(region, value_expr);
 
+            // 创建一个指针
+            init_expr = SymExprFactory::createLoc(region);
+        } else if (arg_type->isStructTy() || arg_type->isArrayTy()) {
+            // 结构体或数组类型参数 - 创建一个符号区域
+            uint64_t size = DL.getTypeAllocSize(arg_type);
+            auto size_expr = createConst(size);
+            auto region =
+                MemoryRegionFactory::createSymbolic(nullptr, size_expr);
+            // 创建一个指针
+            init_expr = SymExprFactory::createLoc(region);
+        } else {
+            // 其他类型参数 - 可以根据需要扩展
+            init_expr = SymExprFactory::createVar(
+                "param_" + func->getName().str() + "_" + arg.getName().str());
+        }
         // 直接绑定符号值
         state->envBind(&arg, init_expr);
         LOG_DEBUG("Initialized parameter: {} of function {}",
