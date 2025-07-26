@@ -26,20 +26,6 @@ lsan_results = {}
 # lock for lsan_results
 lsan_results_lock = threading.Lock()
 
-def create_lsan_output_fifo():
-    """创建命名管道用于LSAN输出"""
-    fifo_path = "/tmp/lsan_output_fifo"
-    
-    # 如果FIFO已经存在，先删除
-    if os.path.exists(fifo_path):
-        os.remove(fifo_path)
-    
-    try:
-        os.mkfifo(fifo_path)
-        print(f"Created FIFO for LSAN output at {fifo_path}")
-    except OSError as e:
-        print(f"Error creating FIFO: {e}")
-
 class LSanInfo:
     def __init__(self, line: str):
         info_pattern = r"PID:\s*(\d+),\s*leak_bytes:\s*(\d+)"
@@ -54,8 +40,58 @@ class LSanInfo:
         self.leak_bytes = leak_bytes
         self.processed = False  # 标记是否已处理
 
+def polling_lsan_output(bpf):
+    """轮询LSAN输出BPF map，解析泄漏信息"""
+    
+    try:
+        while not stop_signal.is_set():
+            with lsan_results_lock:
+                # 获取lsan_output map
+                try:
+                    lsan_map = bpf["lsan_output"]
+                    
+                    # 遍历BPF map中的所有条目
+                    for key, value in lsan_map.items():
+                        try:
+                            pid = key.value
+                            result = value
+                            
+                            # 检查是否已处理
+                            if result.processed == 0:  # 未处理
+                                # 创建LSanInfo对象
+                                fake_line = f"PID: {result.pid}, leak_bytes: {result.leak_bytes}"
+                                lsan_info = LSanInfo(fake_line)
+                                lsan_info.timestamp = result.timestamp
+                                
+                                # 添加到结果字典
+                                if lsan_info.pid not in lsan_results.keys():
+                                    lsan_results[lsan_info.pid] = []
+                                lsan_results[lsan_info.pid].append(lsan_info)
+                                
+                                # 标记为已处理
+                                result.processed = 1
+                                lsan_map[key] = result
+                                
+                                print(f"LSAN result processed: PID={result.pid}, leak_bytes={result.leak_bytes}")
+                                
+                        except Exception as e:
+                            print(f"Error processing LSAN map entry: {e}")
+                            continue
+                            
+                except Exception as e:
+                    print(f"Error accessing lsan_output map: {e}")
+            
+            time.sleep(1)  # 避免过于频繁的轮询
+            
+    except Exception as e:
+        print(f"Error in LSAN polling: {e}")
+        traceback.print_exc()
+        stop_signal.set()
+
+    exit(0)
+
 def polling_lsan_output_fifo():
-    """轮询LSAN输出FIFO，解析泄漏信息"""
+    """轮询LSAN输出FIFO，解析泄漏信息（备用方案）"""
     fifo_path = "/tmp/lsan_output_fifo"
     
     if not os.path.exists(fifo_path):
@@ -63,8 +99,8 @@ def polling_lsan_output_fifo():
         return
     
     try:
-        with lsan_results_lock:
-            while not stop_signal.is_set():
+        while not stop_signal.is_set():
+            with lsan_results_lock:
                 fifo_fd = os.open(fifo_path, os.O_RDONLY | os.O_NONBLOCK)
                 with os.fdopen(fifo_fd, "r") as fifo:
                     while not stop_signal.is_set():
@@ -78,7 +114,7 @@ def polling_lsan_output_fifo():
                             lsan_results[lsan_info.pid] = []
                         lsan_results[lsan_info.pid].append(lsan_info)
                     
-                    time.sleep(1)  # 避免过于频繁的轮询
+            time.sleep(1)  # 避免过于频繁的轮询
             
     except Exception as e:
         traceback.print_exc()
@@ -248,6 +284,38 @@ def create_and_pin_map(bpf):
                   "type hash key 8 value 4 entries 64 name target_processes")
         os.system("sudo chmod 666 /sys/fs/bpf/target_processes")
 
+def create_and_pin_lsan_map(bpf):
+    """创建并固定 lsan_output map"""
+    map_path = "/sys/fs/bpf/lsan_output"
+    
+    # 如果 map 已存在，直接返回
+    if os.path.exists(map_path):
+        print(f"LSAN Map already exists at {map_path}")
+        return
+    
+    # 获取 map 的文件描述符
+    try:
+        # 从 BCC 获取 map 对象
+        lsan_map = bpf["lsan_output"]
+        map_fd = lsan_map.map_fd
+        
+        # 固定 map 到文件系统
+        ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
+        if ret != 0:
+            raise RuntimeError(f"Failed to pin LSAN map: {ctypes.get_errno()}")
+        
+        print(f"Successfully pinned LSAN map at {map_path}")
+        
+        # 设置权限
+        os.chmod(map_path, 0o666)
+        
+    except Exception as e:
+        print(f"Failed to pin LSAN map: {e}")
+        # 回退到使用 bpftool
+        os.system("sudo bpftool map create /sys/fs/bpf/lsan_output " +
+                  "type hash key 8 value 24 entries 1024 name lsan_output")
+        os.system("sudo chmod 666 /sys/fs/bpf/lsan_output")
+
 class MemBlock:
     def __init__(self, pid, process_name, size, timestamp, addr):
         self.pid = pid                      # Process ID
@@ -377,12 +445,10 @@ if __name__ == "__main__":
     # ensure BPF filesystem is mounted and create/pin the map
     mount_bpf_filesystem()
 
-    # create lsan output fifo
-    create_lsan_output_fifo()
-
     bpf = BPF(src_file="sampler.bpf.c")
 
     create_and_pin_map(bpf)
+    create_and_pin_lsan_map(bpf)
 
     # 首先尝试查找LSAN库，如果找不到再使用libc
     lsan_path = find_liblsan_path()
@@ -436,7 +502,7 @@ if __name__ == "__main__":
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
-    t3 = threading.Thread(target=polling_lsan_output_fifo)
+    t3 = threading.Thread(target=polling_lsan_output, args=(bpf,))
 
     try:
         # start the threads
@@ -516,6 +582,9 @@ if __name__ == "__main__":
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
         print("Removed pinned map /sys/fs/bpf/target_processes")
+    if os.path.exists("/sys/fs/bpf/lsan_output"):
+        os.remove("/sys/fs/bpf/lsan_output")
+        print("Removed pinned map /sys/fs/bpf/lsan_output")
     if os.path.exists("/tmp/lsan_output_fifo"):
         os.remove("/tmp/lsan_output_fifo")
         print("Removed lsan output fifo /tmp/lsan_output_fifo")

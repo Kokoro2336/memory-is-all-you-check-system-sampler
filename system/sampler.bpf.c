@@ -3,6 +3,7 @@
 #include <linux/types.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
+#include <uapi/linux/bpf.h>
 
 // LSAN detection signal (SIGRTMIN+1 = 35)
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
@@ -40,11 +41,19 @@ struct process_info {
     u32 lsan_running;
 };
 
+struct lsan_result {
+    u32 pid;
+    u64 timestamp;
+    u64 leak_bytes;
+    u32 processed;  // 0: 未处理, 1: 已处理
+};
+
 BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 // 存储仍在使用的内存片，以内存地址为key
 BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);                            // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_HASH(alloc_events, u64, struct data_t, 4096);                               // 存储分配事件，以时间戳和 pid 组合为 key
 BPF_HASH(target_processes, u64, struct process_info, 4096);                     // pid of the target process, pid as key
 BPF_HASH(alloc_counter, u64, u32, 1024);                                        // 分配计数器，用于延迟检测，以 pid 为 key
+BPF_HASH(lsan_output, u64, struct lsan_result, 1024);                           // LSAN检测结果，以 pid 为 key
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {

@@ -1,10 +1,24 @@
 #include "sampler.h"
 #include <sanitizer/lsan_interface.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
+#include <bpf/bpf.h>
+#include <sys/file.h>
+#include <errno.h>
+#include <time.h>
+#include <stdint.h>
+
+// LSAN结果结构体，与BPF map中的结构保持一致
+struct lsan_result {
+    uint32_t pid;
+    uint64_t timestamp;
+    uint64_t leak_bytes;
+    uint32_t processed;
+};
 
 // 如果没有LSAN，提供空实现
 #if !HAS_LSAN
@@ -15,7 +29,7 @@ void __lsan_do_leak_check(void) {
 
 // LSAN信号处理相关的全局变量
 struct sigaction old_sigaction;
-volatile int lsan_running = 0;
+extern volatile sig_atomic_t lsan_running = 0;
 
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
@@ -161,6 +175,40 @@ long* parse_lsan_log(const char* log_path) {
     return leaked_bytes;
 }
 
+// 写入泄漏信息到BPF map
+void write_leak_bytes_to_bpf_map(long leak_bytes) {
+    // 获取当前时间戳
+    uint64_t timestamp = get_monotonic_ns();
+    
+    // 打开lsan_output BPF map
+    int map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");
+    if (map_fd < 0) {
+        printf("Warning: Failed to open lsan_output map: %s\n", strerror(errno));
+        printf("This may be normal if BPF monitoring is not active\n");
+        return;
+    }
+
+    int pid = getpid();
+    uint64_t pid_key = (uint64_t)pid;
+
+    // 创建LSAN结果结构
+    struct lsan_result result = {
+        .pid = (uint32_t)pid,
+        .timestamp = timestamp,
+        .leak_bytes = (uint64_t)leak_bytes,
+        .processed = 0  // 标记为未处理
+    };
+
+    int ret = bpf_map_update_elem(map_fd, &pid_key, &result, BPF_ANY);
+    close(map_fd);
+    
+    if (ret != 0) {
+        printf("Warning: Failed to update lsan_output map: %s\n", strerror(errno));
+    } else {
+        printf("LSAN result written to BPF map: PID=%d, leak_bytes=%ld\n", pid, leak_bytes);
+    }
+}
+
 // 写入泄漏率到日志文件
 void write_leak_bytes_to_log(long leak_bytes) {
     // 获取当前时间戳
@@ -250,9 +298,12 @@ void perform_lsan_detection(void) {
         printf("Failed to open LSAN log path\n");
     } else if (*leak_bytes >= 0) {
         printf("LSAN detection completed, leak_bytes: %ld\n", *leak_bytes);
-        write_leak_bytes_to_log(*leak_bytes);
+        write_leak_bytes_to_bpf_map(*leak_bytes);  // 写入BPF map
+        // write_leak_bytes_to_log(*leak_bytes);      // 保留FIFO方式作为备用
+        free(leak_bytes);
     } else if (*leak_bytes == -1) {
         printf("LSAN log does not contain leak information.\n");
+        free(leak_bytes);
     }
 }
 
