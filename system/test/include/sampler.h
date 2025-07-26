@@ -55,7 +55,7 @@ struct process_info {
 
 // 信号处理相关的全局变量
 extern struct sigaction old_sigaction;
-extern volatile int lsan_running;
+extern volatile sig_atomic_t lsan_running;
 
 /* Function declarations */
 uint64_t get_monotonic_ns(void);

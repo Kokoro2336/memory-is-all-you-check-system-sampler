@@ -43,21 +43,19 @@ int set_process_lsan_running(int state) {
     int pid = getpid(); /* Get the current process ID */
     uint64_t pid_key = (uint64_t)pid;
 
-    struct process_info *process_i = malloc(sizeof(struct process_info));
-    bpf_map_lookup_elem(map_fd, &pid_key, process_i);
-    if (!process_i) {
+    struct process_info process_i;  // 使用栈分配而不是堆分配，防止再次调用malloc触发ebpf
+    int lookup_result = bpf_map_lookup_elem(map_fd, &pid_key, &process_i);
+    if (lookup_result != 0) {
         fprintf(stderr, "Warning: Failed to lookup process info in BPF map: %s\n", strerror(errno));
-        free(process_i);
         close(map_fd);
         if (lock_fd >= 0) {
             release_process_lock(lock_fd);
         }
         return -1; // 返回错误，无法继续
     }
-    process_i->lsan_running = state; // 设置LSAN正在运行
+    process_i.lsan_running = state; // 设置LSAN正在运行
 
-    int result = bpf_map_update_elem(map_fd, &pid_key, process_i, BPF_ANY);
-    free(process_i); 
+    int result = bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
     close(map_fd);
     
     /* 释放锁 */
