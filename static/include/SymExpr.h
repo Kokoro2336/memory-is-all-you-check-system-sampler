@@ -219,13 +219,24 @@ using RangeSymExprPtr = std::shared_ptr<RangeSymExpr>;
 // 指针表达式
 class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {
    public:
+    enum class State {
+        UNKNOWN,    // 未知指针,可能为空可能为其他,需要动态分析
+        CONFIRMED,  // 确认的指针
+        NOTNULL,    // 非空，但是仍然未确定
+    };
+    State state;
     std::string toString() const override;
 
     ~LocSymExpr() override = default;
-    LocSymExpr(std::string name, const MemoryRegionPtr& region)
-        : SymExprBase(true), name_(std::move(name)), region_(region) {}
-    explicit LocSymExpr(const MemoryRegionPtr& region)
-        : SymExprBase(true), name_("Loc"), region_(region) {}
+    LocSymExpr(std::string name, const MemoryRegionPtr& region,
+               State state = State::CONFIRMED)
+        : SymExprBase(true),
+          state(state),
+          name_(std::move(name)),
+          region_(region) {}
+    explicit LocSymExpr(const MemoryRegionPtr& region,
+                        State state = State::CONFIRMED)
+        : SymExprBase(true), state(state), name_("Loc"), region_(region) {}
 
     std::string getName() const { return name_; }
     MemoryRegionPtr getRegion() const { return region_; }

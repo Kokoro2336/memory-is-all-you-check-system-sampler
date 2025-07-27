@@ -8,6 +8,7 @@
 #include <llvm/Support/Casting.h>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include "Analyzer.h"
 #include "Log.h"
 #include "MemoryRegionFactory.h"
@@ -150,7 +151,7 @@ void WorkList::analyzeFunction(llvm::Function* func) {
 }
 
 void WorkList::initializeFunctionParameters(
-    llvm::Function* func, const ProgramState::ProgramStatePtr& state) {
+    llvm::Function* func, const ProgramState::ProgramStatePtr& state) const {
     for (auto& arg : func->args()) {
         // 为每个参数创建未知符号
         SymExprPtr init_expr = nullptr;
@@ -164,25 +165,15 @@ void WorkList::initializeFunctionParameters(
             LOG_DEBUG("Initialize integer parameter: {} as symbol {}",
                       arg.getName().str(), symbol_name);
         } else if (llvm::isa<llvm::PointerType>(arg_type)) {
-            uint64_t size = 0;
-            if (arg_type->isSized()) {
-                // 获取指针类型的大小
-                size = DL.getTypeAllocSize(arg_type);
-            } else {
-                // 如果类型不定，使用默认指针大小
-                size = DL.getPointerSize();
-            }
-            auto size_expr = createConst(size);
+
+            // 绑定一个未知指针和一个最小的区域
             auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, size_expr);
+                MemoryRegionFactory::createSymbolic(nullptr, createConst(1));
+            init_expr =
+                SymExprFactory::createLoc(region, LocSymExpr::State::UNKNOWN);
+            LOG_DEBUG("Initialize pointer parameter: {} as unknown pointer",
+                      arg.getName().str());
 
-            // 为内存绑定一个任意值
-            auto value_expr = SymExprFactory::createVar(
-                "param_" + func->getName().str() + "_" + arg.getName().str());
-            state->storeBind(region, value_expr);
-
-            // 创建一个指针
-            init_expr = SymExprFactory::createLoc(region);
         } else if (arg_type->isStructTy() || arg_type->isArrayTy()) {
             // 结构体或数组类型参数 - 创建一个符号区域
             uint64_t size = DL.getTypeAllocSize(arg_type);

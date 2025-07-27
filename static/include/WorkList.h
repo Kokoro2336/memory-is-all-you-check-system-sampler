@@ -26,6 +26,50 @@ class WorkList {
     llvm::DataLayout DL;
 
     std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
+
+    friend class TransferVisitor;
+
+   private:
+    std::unique_ptr<llvm::Module> M_;
+    std::stack<WorkItem> workList_;
+    ProgramState::ProgramStatePtr globalInitState_;
+    std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;
+    std::map<llvm::Function*, llvm::DominatorTree> dominatorTreeCache_;
+    WorkItem currentItem_;
+    Solver solver_;
+    TransferVisitor transferVisitor_{*this};
+
+    void processWorkItem(WorkItem& item);
+    void processLoopHeader(WorkItem& item, llvm::Loop* l);
+    void analyzeEntryPointFunctions();
+    void analyzeFromEntryFunction(const std::string& start_name);
+    void analyzeFunction(llvm::Function* func);
+    std::vector<llvm::Function*> findEntryPointFunctions();
+    void initializeFunctionParameters(
+        llvm::Function* func, const ProgramState::ProgramStatePtr& state) const;
+
+    void initializeGlobals();
+
+    llvm::LoopInfo& getLoopInfo(llvm::Function* F) {
+        auto it = loopInfoCache_.find(F);
+        if (it != loopInfoCache_.end()) {
+            return it->second;
+        }
+        auto& dt = getDominatorTree(F);
+        auto& li = loopInfoCache_[F];
+        li.analyze(dt);
+        return li;
+    }
+    llvm::DominatorTree& getDominatorTree(llvm::Function* F) {
+        auto it = dominatorTreeCache_.find(F);
+        if (it != dominatorTreeCache_.end()) {
+            return it->second;
+        }
+        auto& dt = dominatorTreeCache_[F];
+        dt.recalculate(*F);
+        return dt;
+    }
+
     void addWork(const ProgramState::ProgramStatePtr& state,
                  const WorkItem::CallStack_t& callStack, llvm::BasicBlock* bb,
                  llvm::Function* currFunc, const int loopHeaderVisitCount = 0) {
@@ -56,46 +100,5 @@ class WorkList {
                 ? visit_count + (CONFIG.program_config.max_loop_times / 3 + 1)
                 : visit_count;
         return visit_count;
-    }
-
-   private:
-    std::unique_ptr<llvm::Module> M_;
-    std::stack<WorkItem> workList_;
-    ProgramState::ProgramStatePtr globalInitState_;
-    std::map<llvm::Function*, llvm::LoopInfo> loopInfoCache_;
-    std::map<llvm::Function*, llvm::DominatorTree> dominatorTreeCache_;
-    WorkItem currentItem_;
-    Solver solver_;
-    TransferVisitor transferVisitor_{*this};
-
-    void processWorkItem(WorkItem& item);
-    void processLoopHeader(WorkItem& item, llvm::Loop* l);
-    void analyzeEntryPointFunctions();
-    void analyzeFromEntryFunction(const std::string& start_name);
-    void analyzeFunction(llvm::Function* func);
-    std::vector<llvm::Function*> findEntryPointFunctions();
-    void initializeFunctionParameters(
-        llvm::Function* func, const ProgramState::ProgramStatePtr& state);
-
-    void initializeGlobals();
-
-    llvm::LoopInfo& getLoopInfo(llvm::Function* F) {
-        auto it = loopInfoCache_.find(F);
-        if (it != loopInfoCache_.end()) {
-            return it->second;
-        }
-        auto& dt = getDominatorTree(F);
-        auto& li = loopInfoCache_[F];
-        li.analyze(dt);
-        return li;
-    }
-    llvm::DominatorTree& getDominatorTree(llvm::Function* F) {
-        auto it = dominatorTreeCache_.find(F);
-        if (it != dominatorTreeCache_.end()) {
-            return it->second;
-        }
-        auto& dt = dominatorTreeCache_[F];
-        dt.recalculate(*F);
-        return dt;
     }
 };
