@@ -53,6 +53,18 @@ struct process_info {
     u32 lsan_running; // 是否正在运行LSAN检测
 };
 
+struct alloc_ctx {
+    void* prev_ptr;     // 上一个分配的指针 (用于 realloc)
+    size_t size;        // 存储 malloc 的 size 参数
+    u64 timestamp;      // 入口时间戳
+};
+
+struct lsan_result {
+    u32 pid;
+    u32 processed;  // 0: 未处理, 1: 已处理
+    u64 leak_bytes;
+};
+
 // 信号处理相关的全局变量
 extern struct sigaction old_sigaction;
 extern volatile sig_atomic_t lsan_running;

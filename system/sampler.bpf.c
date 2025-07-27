@@ -43,9 +43,8 @@ struct process_info {
 
 struct lsan_result {
     u32 pid;
-    u64 timestamp;
-    u64 leak_bytes;
     u32 processed;  // 0: 未处理, 1: 已处理
+    u64 leak_bytes;
 };
 
 BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 // 存储仍在使用的内存片，以内存地址为key

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <string.h>
 #include <bpf/bpf.h>
@@ -11,14 +12,7 @@
 #include <errno.h>
 #include <time.h>
 #include <stdint.h>
-
-// LSAN结果结构体，与BPF map中的结构保持一致
-struct lsan_result {
-    uint32_t pid;
-    uint64_t timestamp;
-    uint64_t leak_bytes;
-    uint32_t processed;
-};
+#include <sys/syscall.h>
 
 // 如果没有LSAN，提供空实现
 #if !HAS_LSAN
@@ -177,75 +171,77 @@ long* parse_lsan_log(const char* log_path) {
 
 // 写入泄漏信息到BPF map
 void write_leak_bytes_to_bpf_map(long leak_bytes) {
-    // 获取当前时间戳
-    uint64_t timestamp = get_monotonic_ns();
+    /* 获取锁以防止竞态条件 */
+    int lock_fd = acquire_process_lock();
+    if (lock_fd < 0) {
+        fprintf(stderr, "Failed to acquire process lock for LSAN output, continuing without lock\n");
+        /* 不返回错误，继续尝试写入 BPF map */
+    }
     
-    // 打开lsan_output BPF map
-    int map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");
-    if (map_fd < 0) {
-        printf("Warning: Failed to open lsan_output map: %s\n", strerror(errno));
+    // 获取分配时间时间戳
+    pid_t pid = getpid();
+    pid_t tid = syscall(SYS_gettid);
+    u64 pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
+    
+    // 打开latest alloc BPF map
+    int latest_alloc_map_fd = bpf_obj_get("/sys/fs/bpf/latest_alloc");
+    if (latest_alloc_map_fd < 0) {
+        printf("Warning: Failed to open latest_alloc map: %s\n", strerror(errno));
         printf("This may be normal if BPF monitoring is not active\n");
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        return;
+    }
+    
+    struct alloc_ctx ctx_data;
+    int lookup_result = bpf_map_lookup_elem(latest_alloc_map_fd, &pid_tgid, &ctx_data);
+    if (lookup_result != 0) {
+        printf("Warning: Failed to lookup allocation context: %s\n", strerror(errno));
+        close(latest_alloc_map_fd);
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
         return;
     }
 
-    int pid = getpid();
-    uint64_t pid_key = (uint64_t)pid;
+    u64 alloc_timestamp = ctx_data.timestamp;
+    printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
+    close(latest_alloc_map_fd);
+    
+    // 打开lsan_output BPF map
+    int lsan_output_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");
+    if (lsan_output_map_fd < 0) {
+        printf("Warning: Failed to open lsan_output map: %s\n", strerror(errno));
+        printf("This may be normal if BPF monitoring is not active\n");
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        return;
+    }
 
     // 创建LSAN结果结构
     struct lsan_result result = {
         .pid = (uint32_t)pid,
-        .timestamp = timestamp,
+        .processed = 0,  // 标记为未处理
         .leak_bytes = (uint64_t)leak_bytes,
-        .processed = 0  // 标记为未处理
     };
 
-    int ret = bpf_map_update_elem(map_fd, &pid_key, &result, BPF_ANY);
-    close(map_fd);
+    int ret = bpf_map_update_elem(lsan_output_map_fd, &alloc_timestamp, &result, BPF_ANY);
+    close(lsan_output_map_fd);
+    
+    /* 释放锁 */
+    if (lock_fd >= 0) {
+        release_process_lock(lock_fd);
+    }
     
     if (ret != 0) {
         printf("Warning: Failed to update lsan_output map: %s\n", strerror(errno));
+        printf("LSAN result noted (BPF update failed): PID=%d, leak_bytes=%ld\n", pid, leak_bytes);
     } else {
-        printf("LSAN result written to BPF map: PID=%d, leak_bytes=%ld\n", pid, leak_bytes);
+        printf("LSAN result written to BPF map: PID=%d, leak_bytes=%ld, timestamp=%lu\n", 
+               pid, leak_bytes, alloc_timestamp);
     }
-}
-
-// 写入泄漏率到日志文件
-void write_leak_bytes_to_log(long leak_bytes) {
-    // 获取当前时间戳
-    time_t now = time(NULL);
-    
-    // 输出到命名管道，由sampler轮询获取最新检测结果。命名管道由sampler创建
-    char fifo_path[] = "/tmp/lsan_output_fifo";
-    char lock_path[] = "/tmp/lsan_output_fifo.lock";
-    
-    // 获取文件互斥锁
-    int lock_fd = open(lock_path, O_CREAT | O_RDWR, 0666);
-    if (lock_fd < 0) {
-        perror("Failed to open FIFO lock file");
-        return;
-    }
-    
-    // 获取排他锁，确保写入原子性
-    if (flock(lock_fd, LOCK_EX) < 0) {
-        perror("Failed to acquire FIFO lock");
-        close(lock_fd);
-        return;
-    }
-    
-    // 写入泄漏率到FIFO
-    FILE *fp = fopen(fifo_path, "w");
-    if (fp) {
-        fprintf(fp, "PID: %d, leak_bytes: %ld\n", getpid(), leak_bytes);   // add attr read to verify if the check result is read
-        fflush(fp);  // 确保数据立即写入
-        fclose(fp);
-        sprintf(stderr, "Leak rate written to: %s\n", fifo_path);
-    } else {
-        perror("fopen FIFO file");
-    }
-    
-    // 释放文件锁
-    flock(lock_fd, LOCK_UN);
-    close(lock_fd);
 }
 
 // 执行LSAN检测
