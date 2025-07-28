@@ -214,19 +214,53 @@ void WorkList::processWorkItem(WorkItem& item) {
 
 void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
     if (!item.exceedsLoopLimit()) {
-        // 如果没有超出循环限制，正常处理
         processWorkItem(item);
     } else {
-        // TODO(qiuy) : 添加widen等处理循环的方法
-        // 这里直接把跳出循环循环的后继块添加到工作列表中
         LOG_DEBUG("Exceeds loop limit, skipping loop header ");
-        // 获取所有循环出口块
-        llvm::SmallVector<llvm::BasicBlock*, 4> exits;
-        l->getExitBlocks(exits);
-        for (auto* exit_bb : exits) {
-            addWork(item.state, item.callStack, exit_bb, item.getCurrFunc(), 0);
+
+        // 获取因循环条件失败而退出的块
+        auto* natural_exit = getNaturalLoopExit(l);
+        if (natural_exit) {
+            LOG_DEBUG("Found natural loop exit: {}",
+                      getInstructionWithDebugInfo(&natural_exit->front()));
+            addWork(item.state, item.callStack, natural_exit,
+                    item.getCurrFunc(), 0);
+        } else {
+            LOG_WARN(
+                "Could not find natural loop exit, falling back to all exits");
+            llvm::SmallVector<llvm::BasicBlock*, 4> exits;
+            l->getExitBlocks(exits);
+            for (auto* exit_bb : exits) {
+                addWork(item.state, item.callStack, exit_bb, item.getCurrFunc(),
+                        0);
+            }
         }
     }
+}
+
+// 新增函数：获取自然循环出口
+llvm::BasicBlock* WorkList::getNaturalLoopExit(llvm::Loop* loop) {
+    auto* header = loop->getHeader();
+    auto* terminator = header->getTerminator();
+
+    // 检查循环头是否是条件分支
+    if (auto* br = llvm::dyn_cast<llvm::BranchInst>(terminator)) {
+        if (br->isConditional()) {
+            // 获取两个后继块
+            auto* true_succ = br->getSuccessor(0);
+            auto* false_succ = br->getSuccessor(1);
+
+            // 检查哪个后继块在循环外（这就是自然出口）
+            if (!loop->contains(true_succ)) {
+                return true_succ;
+            }
+            if (!loop->contains(false_succ)) {
+                return false_succ;
+            }
+        }
+    }
+
+    return nullptr;
 }
 
 void WorkList::initializeGlobals() {

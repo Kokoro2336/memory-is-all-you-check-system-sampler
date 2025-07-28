@@ -91,14 +91,18 @@ class WorkList {
                                            bool unknown = false) {
         llvm::Loop* current_loop =
             getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
-        bool true_exits_loop =
-            (current_loop != nullptr) && !current_loop->contains(exit_bb);
-        // 如果约束循环的条件是一个编译期不明的表达式,避免多次循环产生大量状态
-        int visit_count = true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
-        visit_count =
-            unknown
-                ? visit_count + (CONFIG.program_config.max_loop_times / 3 + 1)
-                : visit_count;
-        return visit_count;
+        // 如果当前基本块不在循环中，直接返回0
+        if (current_loop == nullptr)
+            return 0;
+        bool true_exits_loop = !current_loop->contains(exit_bb);
+        if (true_exits_loop) {
+            // 如果跳出循环，也返回0
+            return 0;
+        }
+        int visit_count = item.getLoopHeaderVisitCount();
+        return unknown ? visit_count +
+                             (CONFIG.program_config.max_loop_times / 3 + 1)
+                       : visit_count;
     }
+    static llvm::BasicBlock* getNaturalLoopExit(llvm::Loop* loop);
 };
