@@ -8,7 +8,6 @@
 #include <llvm/Support/Casting.h>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include "Analyzer.h"
 #include "Log.h"
 #include "MemoryRegionFactory.h"
@@ -174,14 +173,6 @@ void WorkList::initializeFunctionParameters(
             LOG_DEBUG("Initialize pointer parameter: {} as unknown pointer",
                       arg.getName().str());
 
-        } else if (arg_type->isStructTy() || arg_type->isArrayTy()) {
-            // 结构体或数组类型参数 - 创建一个符号区域
-            uint64_t size = DL.getTypeAllocSize(arg_type);
-            auto size_expr = createConst(size);
-            auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, size_expr);
-            // 创建一个指针
-            init_expr = SymExprFactory::createLoc(region);
         } else {
             // 其他类型参数 - 可以根据需要扩展
             init_expr = SymExprFactory::createVar(
