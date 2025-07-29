@@ -48,8 +48,10 @@ class SymExprFactory {
                                   const SymExprPtr& rhs) {
         return std::make_shared<RangeSymExpr>(lhs, rhs);
     }
-    static SymExprPtr createLoc(const MemoryRegionPtr& region) {
-        return std::make_shared<LocSymExpr>(region);
+    static SymExprPtr createLoc(
+        const MemoryRegionPtr& region,
+        LocSymExpr::State state = LocSymExpr::State::CONFIRMED) {
+        return std::make_shared<LocSymExpr>(region, state);
     }
 
    private:

@@ -20,9 +20,12 @@
 struct ConstraintNode {
     const SymExprPtr constraint;
     const std::shared_ptr<ConstraintNode> parent;
+    int depth = 0;
     ConstraintNode(const SymExprPtr& constraint,
                    const std::shared_ptr<ConstraintNode>& parent)
-        : constraint(constraint), parent(parent) {}
+        : constraint(constraint),
+          parent(parent),
+          depth(parent ? parent->depth + 1 : 1) {}
 };
 using ConstraintNodePtr = std::shared_ptr<ConstraintNode>;
 

@@ -9,14 +9,16 @@ import time
 import shutil
 import itertools
 import concurrent.futures
+import random
 
 # --- 配置区域 ---
 # 请根据您的项目结构和环境进行调整
 CONFIG = {
     "C_GENERATOR_SCRIPT": "CGener.py",
-    "MIAYC_EXECUTABLE": "../../miayc",  # 假设相对于此脚本的路径
+    "MIAYC_EXECUTABLE": "../../miayc",
     "DEFAULT_RESULTS_CSV": "full_benchmark_results.csv",
-    "TEMP_DIR": "temp_benchmarks"
+    "TEMP_DIR": "temp_benchmarks",
+    "SEED_LOG_FILE": "benchmark_seeds.json"  # 新增
 }
 
 # 脚本支持的所有可配置参数及其默认值
@@ -84,16 +86,22 @@ def run_analysis(c_file_path, num_runs):
                 results.append({"Run": run_index, "Tool": tool, "CPUTime_s": -1, "MaxMemory_KB": -1})
     return results
 
-def process_combination(combo_index, current_params, num_runs):
+def process_combination(combo_index, current_params, num_runs, base_seed):
     """
     处理单个参数组合：生成代码、运行分析并返回结果。
     此函数设计为在单独的线程中运行。
     """
-    print(f"[Worker] Processing combination {combo_index+1}: {current_params}")
+    # 为每个组合生成确定性种子
+    random.seed(base_seed)
+    for _ in range(combo_index + 1):
+        combo_seed = random.randint(1, 2**31 - 1)
+    
+    print(f"[Worker] Processing combination {combo_index+1}: {current_params} (seed: {combo_seed})")
     
     c_file = os.path.join(CONFIG["TEMP_DIR"], f"bench_combo_{combo_index}.c")
     
-    gen_cmd = [sys.executable, CONFIG["C_GENERATOR_SCRIPT"], "-o", c_file]
+    # 在生成命令中添加种子参数
+    gen_cmd = [sys.executable, CONFIG["C_GENERATOR_SCRIPT"], "-o", c_file, "--seed", str(combo_seed)]
     for p, v in current_params.items():
         gen_cmd.extend([f"--{p.replace('_', '-')}", str(v)])
     
@@ -112,7 +120,8 @@ def process_combination(combo_index, current_params, num_runs):
             "FileLines": file_lines,
             "Tool": res["Tool"],
             "CPUTime_s": res["CPUTime_s"],
-            "MaxMemory_MB": round(res["MaxMemory_KB"] / 1024, 2) if res["MaxMemory_KB"] > 0 else 0.0
+            "MaxMemory_MB": round(res["MaxMemory_KB"] / 1024, 2) if res["MaxMemory_KB"] > 0 else 0.0,
+            "ComboSeed": combo_seed  # 新增：记录组合种子
         })
         rows_to_write.append(row_data)
         
@@ -127,6 +136,12 @@ def main():
     parser.add_argument("-o", "--output", default=CONFIG["DEFAULT_RESULTS_CSV"], help=f"Output CSV file name (default: {CONFIG['DEFAULT_RESULTS_CSV']})")
     parser.add_argument("--num-runs", type=int, default=1, help="Number of times to run each tool per test case.")
     parser.add_argument("--workers", type=int, default=4, help="Number of parallel worker threads to use.")
+    
+    # 新增种子参数
+    parser.add_argument("--base-seed", type=int, default=None,
+                       help="Base seed for reproducible benchmark generation. If not specified, uses current time.")
+    parser.add_argument("--print-seed", action="store_true",
+                       help="Print the seed being used.")
 
     for param, default_val in DEFAULT_PARAMS.items():
         param_hyphen = param.replace('_', '-')
@@ -134,6 +149,16 @@ def main():
         parser.add_argument(f"--{param_hyphen}-range", nargs=3, type=int, metavar=('S', 'T', 'P'), help=f"Set a range (start, stop, step) for {param}. Overrides the fixed value.")
 
     args = parser.parse_args()
+    
+    # 处理种子
+    if args.base_seed is None:
+        base_seed = int(time.time())
+    else:
+        base_seed = args.base_seed
+    
+    if args.print_seed:
+        print(f"Using base seed: {base_seed}")
+    
     os.makedirs(CONFIG["TEMP_DIR"], exist_ok=True)
 
     try:
@@ -154,8 +179,11 @@ def main():
         print(f"Number of runs per tool per combination: {args.num_runs}")
         print(f"Using {args.workers} parallel workers.")
         print(f"Output file: '{args.output}'")
+        if not args.print_seed:
+            print(f"Base seed: {base_seed} (use --base-seed {base_seed} to reproduce)")
 
-        fieldnames = ["Run", "FileLines", "Tool", "CPUTime_s", "MaxMemory_MB"] + list(DEFAULT_PARAMS.keys())
+        # 更新CSV字段，包含种子信息
+        fieldnames = ["Run", "FileLines", "Tool", "CPUTime_s", "MaxMemory_MB", "ComboSeed"] + list(DEFAULT_PARAMS.keys())
         with open(args.output, 'w', newline='') as csvfile:
             writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
             writer.writeheader()
@@ -164,7 +192,8 @@ def main():
                 futures = []
                 for i, combo in enumerate(all_combinations):
                     current_params = dict(zip(param_keys, combo))
-                    future = executor.submit(process_combination, i, current_params, args.num_runs)
+                    # 传递base_seed参数
+                    future = executor.submit(process_combination, i, current_params, args.num_runs, base_seed)
                     futures.append(future)
                 
                 print("\n[Main] All tasks submitted. Waiting for results...")

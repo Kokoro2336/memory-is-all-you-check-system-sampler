@@ -10,43 +10,68 @@ void Solver::synTo(const std::shared_ptr<ConstraintNode>& targetHead) {
     if (head_ == targetHead) {
         return;  // 已经同步到目标节点
     }
-
-    // 把路径转化为向量
-    std::vector<ConstraintNodePtr> current_path;
-    for (auto node = head_; node; node = node->parent) {
-        current_path.push_back(node);
+    if (head_ == nullptr) {
+        // 如果当前头节点为空，直接推到目标节点
+        std::vector<ConstraintNodePtr> target_path;
+        for (auto node = targetHead; node; node = node->parent) {
+            target_path.push_back(node);
+        }
+        std::ranges::reverse(target_path);
+        for (const auto& node : target_path) {
+            solver_.push();
+            LOG_INFO("[synTo] : Pushing node: {}",
+                     node->constraint->toString());
+            solver_.add(symbolCache_.getZ3Expr(node->constraint));
+        }
+        head_ = targetHead;
+        return;
     }
-    std::ranges::reverse(current_path);
-    std::vector<ConstraintNodePtr> target_path;
-    for (auto node = targetHead; node; node = node->parent) {
-        target_path.push_back(node);
-    }
-    std::ranges::reverse(target_path);
-
-    // 寻找公共祖先
-    unsigned int common_index = 0;
-    while (common_index < current_path.size() &&
-           common_index < target_path.size() &&
-           current_path[common_index] == target_path[common_index]) {
-        ++common_index;
-    }
-
-    // pop到公共祖先
-    unsigned pops_count = current_path.size() - common_index;
-    if (pops_count > 0) {
-        LOG_INFO("[synTo] : Popping {} nodes to sync to target head",
-                 pops_count);
+    if (targetHead == nullptr) {
+        // pop
+        unsigned int pops_count = head_->depth;
+        LOG_INFO("[synTo] : Popping {} nodes to sync to nullptr", pops_count);
         solver_.pop(pops_count);
+        head_ = nullptr;
+        return;
     }
 
+    // 都不空
+    std::vector<ConstraintNodePtr> target_path;
+    int pop_count = 0;
+    ConstraintNodePtr current = head_;
+    ConstraintNodePtr target = targetHead;
+    int current_depth = head_->depth;
+    int target_depth = targetHead->depth;
+
+    // 先让当前头节点和目标头节点的深度一致
+    while (target_depth > current_depth) {
+        target_path.push_back(target);
+        target = target->parent;
+        target_depth--;
+    }
+    while (current_depth > target_depth) {
+        pop_count++;
+        current = current->parent;
+        current_depth--;
+    }
+    while (current != target) {
+        target_path.push_back(target);
+        pop_count++;
+        target = target->parent;
+        current = current->parent;
+    }
+
+    if (pop_count > 0) {
+        LOG_INFO("[synTo] : Popping {} nodes to sync to target", pop_count);
+        solver_.pop(pop_count);
+    }
     // push到目标节点
-    for (unsigned i = common_index; i < target_path.size(); ++i) {
+    std::ranges::reverse(target_path);
+    for (const auto& node : target_path) {
         solver_.push();
-        LOG_INFO("[synTo] : Pushing node: {}",
-                 target_path[i]->constraint->toString());
-        solver_.add(symbolCache_.getZ3Expr(target_path[i]->constraint));
+        LOG_INFO("[synTo] : Pushing node: {}", node->constraint->toString());
+        solver_.add(symbolCache_.getZ3Expr(node->constraint));
     }
-
     // 更新头节点
     head_ = targetHead;
 }

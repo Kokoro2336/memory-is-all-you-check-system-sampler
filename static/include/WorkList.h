@@ -26,37 +26,8 @@ class WorkList {
     llvm::DataLayout DL;
 
     std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
-    void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack, llvm::BasicBlock* bb,
-                 llvm::Function* currFunc, const int loopHeaderVisitCount = 0) {
-        workList_.emplace(state, callStack, bb, currFunc, loopHeaderVisitCount);
-    }
-    void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack,
-                 const WorkItemState& workState) {
-        workList_.emplace(state, callStack, workState);
-    }
-    // 现在Solver由WorkList管理
-    Solver& getSolver() { return solver_; }
-    bool isFeasible(const SymExprPtr& expr) {
-        return solver_.checkFeasible(expr);
-    }
-    bool isFeasible() { return solver_.checkFeasible(); }
-    int getVisitCountWhenLeavingBasicBlock(WorkItem& item,
-                                           llvm::BasicBlock* exit_bb,
-                                           bool unknown = false) {
-        llvm::Loop* current_loop =
-            getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
-        bool true_exits_loop =
-            (current_loop != nullptr) && !current_loop->contains(exit_bb);
-        // 如果约束循环的条件是一个编译期不明的表达式,避免多次循环产生大量状态
-        int visit_count = true_exits_loop ? 0 : item.getLoopHeaderVisitCount();
-        visit_count =
-            unknown
-                ? visit_count + (CONFIG.program_config.max_loop_times / 3 + 1)
-                : visit_count;
-        return visit_count;
-    }
+
+    friend class TransferVisitor;
 
    private:
     std::unique_ptr<llvm::Module> M_;
@@ -70,6 +41,12 @@ class WorkList {
 
     void processWorkItem(WorkItem& item);
     void processLoopHeader(WorkItem& item, llvm::Loop* l);
+    void analyzeEntryPointFunctions();
+    void analyzeFromEntryFunction(const std::string& start_name);
+    void analyzeFunction(llvm::Function* func);
+    std::vector<llvm::Function*> findEntryPointFunctions();
+    void initializeFunctionParameters(
+        llvm::Function* func, const ProgramState::ProgramStatePtr& state) const;
 
     void initializeGlobals();
 
@@ -92,4 +69,40 @@ class WorkList {
         dt.recalculate(*F);
         return dt;
     }
+
+    void addWork(const ProgramState::ProgramStatePtr& state,
+                 const WorkItem::CallStack_t& callStack, llvm::BasicBlock* bb,
+                 llvm::Function* currFunc, const int loopHeaderVisitCount = 0) {
+        workList_.emplace(state, callStack, bb, currFunc, loopHeaderVisitCount);
+    }
+    void addWork(const ProgramState::ProgramStatePtr& state,
+                 const WorkItem::CallStack_t& callStack,
+                 const WorkItemState& workState) {
+        workList_.emplace(state, callStack, workState);
+    }
+    // 现在Solver由WorkList管理
+    Solver& getSolver() { return solver_; }
+    bool isFeasible(const SymExprPtr& expr) {
+        return solver_.checkFeasible(expr);
+    }
+    bool isFeasible() { return solver_.checkFeasible(); }
+    int getVisitCountWhenLeavingBasicBlock(WorkItem& item,
+                                           llvm::BasicBlock* exit_bb,
+                                           bool unknown = false) {
+        llvm::Loop* current_loop =
+            getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
+        // 如果当前基本块不在循环中，直接返回0
+        if (current_loop == nullptr)
+            return 0;
+        bool true_exits_loop = !current_loop->contains(exit_bb);
+        if (true_exits_loop) {
+            // 如果跳出循环，也返回0
+            return 0;
+        }
+        int visit_count = item.getLoopHeaderVisitCount();
+        return unknown ? visit_count +
+                             (CONFIG.program_config.max_loop_times / 3 + 1)
+                       : visit_count;
+    }
+    static llvm::BasicBlock* getNaturalLoopExit(llvm::Loop* loop);
 };

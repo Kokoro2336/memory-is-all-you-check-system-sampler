@@ -219,14 +219,40 @@ def main():
         default=5,
         help="Number of pointer aliases pointing to the same variable.",
     )
+    # 新增：随机种子参数
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Random seed for reproducible code generation. If not specified, uses current time.",
+    )
+    parser.add_argument(
+        "--print-seed",
+        action="store_true",
+        help="Print the seed being used for this generation.",
+    )
 
     args = parser.parse_args()
+
+    # 处理随机种子
+    if args.seed is None:
+        import time
+        seed = int(time.time())
+    else:
+        seed = args.seed
+    
+    # 设置Python的随机种子
+    random.seed(seed)
+    
+    if args.print_seed:
+        print(f"Using random seed: {seed}")
 
     generator = CCodeGenerator(
         num_functions=args.num_functions,
         workload_per_func=args.workload_per_func,
         branch_depth=args.branch_depth,
         num_aliases=args.num_aliases,
+        seed=seed,  # 传递种子给生成器
     )
 
     c_code = generator.generate()
@@ -235,6 +261,8 @@ def main():
         with open(args.output, "w") as f:
             f.write(c_code)
         print(f"Successfully generated benchmark code to '{args.output}'")
+        if not args.print_seed:
+            print(f"Random seed used: {seed} (use --seed {seed} to reproduce)")
     except IOError as e:
         print(f"Error writing to file {args.output}: {e}", file=sys.stderr)
         sys.exit(1)

@@ -1,18 +1,45 @@
 #include <stdlib.h>
 
-void memory_leak() {
-    // 模拟内存泄漏
-    int* leak = (int*)malloc(sizeof(int) * 100);
-    // 忘记释放内存
+// 测试ir分析中为函数添加初始值的功能
+void test1(int* a, int b, int c) {
+    if (a != NULL) {
+        *a = b;  // not report error
+    }
+    *a = b;  // not report error
+    if (c > 0) {
+        a[c] = b;  // report error : may out of bounds
+    }
+    if (c < 0) {
+        a[b] = c;  // report error : may out of bounds
+    }
+    if (b == 0) {
+        a[b] = c;  // not report error
+    }
 }
 
-int main(int argc, char* argv[]) {
-    // 调用内存泄漏函数
-    memory_leak();
-    // 这里可以添加更多代码来模拟其他内存操作
-    // 例如，分配内存、释放内存等
+struct S {
+    int a;
+    int b;
+};
 
-    // 注意：在实际应用中，应该使用智能指针或RAII来管理内存，
-    // 以避免内存泄漏。
-    return 0;
+void test_struct(struct S* s, int c) {
+    s->a = c;  // not report error
+    if (c > 0) {
+        s->b = c;
+    }
+    if (c < 0) {
+        s->b = c;
+    }
+    if (c == 0) {
+        s->b = c;  // not report error
+    }
+}
+
+void test_array(int a[10], int b) {
+    if (b > 0) {
+        a[b] = b;  // report error : may out of bounds
+    }
+    if (b < 9 && b >= 0) {
+        a[b] = b;  // not report error
+    }
 }

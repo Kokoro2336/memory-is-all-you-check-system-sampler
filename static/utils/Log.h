@@ -45,7 +45,8 @@ inline void init_logger(const std::string& log_file = "") {
             spdlog::async_overflow_policy::block);
 
         async_logger->set_level(spdlog::level::debug);
-        async_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%s:%#] %v");
+        async_logger->set_pattern(
+            "[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%s:%#] [%!] %v");
 
         spdlog::set_default_logger(async_logger);
         spdlog::flush_on(spdlog::level::err);
