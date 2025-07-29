@@ -24,6 +24,7 @@ struct data_t {
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
+    void* alloc_site;           // address of the allocation site
 
     void* prev_ptr;             // Pointer to the previous memory block's addr (for realloc)
 } alloc_data_t;
@@ -116,6 +117,7 @@ int malloc_ret(struct pt_regs *ctx) {
     data.timestamp = timestamp;
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
+    data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
 
     if (data.size % 4096 == 0) {
         return 0; // 忽略大于4096字节的分配，因为大概率就是缓冲区分配或者其它系统的分配
@@ -204,6 +206,7 @@ int calloc_ret(struct pt_regs *ctx) {
     data.timestamp = timestamp;
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
+    data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
 
     if (data.size % 4096 == 0) {
         return 0; // 忽略大于4096字节的分配，因为大概率就是缓冲区分配或者其它系统的分配
@@ -299,6 +302,7 @@ int realloc_ret(struct pt_regs *ctx) {
     data.timestamp = timestamp;
     data.addr = (void*)addr;
     data.prev_ptr = ctx_data->prev_ptr; // 保存上一个分配的指针
+    data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
 
     if (data.size % 4096 == 0) {
         return 0; // 忽略大于4096字节的分配，因为大概率就是缓冲区分配或者其它系统的分配

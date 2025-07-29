@@ -7,6 +7,9 @@ REALLOC = 2
 FREE = 3
 OTHER = 4
 
+# define epoch length
+EPOCH = 1000_000  # 1 milisecond as an epoch
+
 alloc_types = [
     "MALLOC",
     "CALLOC",

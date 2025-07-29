@@ -29,3 +29,7 @@ juliet-test-suite-c/*
 juliet-test-suite-c/**
 __pycache__/
 __pycache__/*
+__pycache__/**
+cpu2006/
+cpu2006/*
+cpu2006/**

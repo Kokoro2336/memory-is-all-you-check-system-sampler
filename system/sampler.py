@@ -17,10 +17,8 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# save all features for model training - 改为按PID分组的字典
-all_features = {}
 # load model artifacts
-model_artifacts = load_model(ARTIFACTS_PATH)
+model_artifacts = load_temporal_model(ARTIFACTS_PATH)
 
 # create lsan output fifo
 def create_lsan_output_fifo():
@@ -219,25 +217,42 @@ def trace_alloc_events(bpf):
 
                             # simulate mem state after the alloc
                             update_mem_state(alloc_data)
-                            process = data_processing(alloc_data, mem_state, target_processes)
-                            if process and process.features:
-                                # 按PID存储features
-                                pid = process.pid
-                                if pid not in all_features:
-                                    all_features[pid] = []
-                                all_features[pid].append(process.features)
-                                
-                                # predict mem leak - 使用该进程的历史features和新的预测函数
-                                if model_artifacts and pid in all_features:
-                                    predictions, probability = predict_with_process_history(model_artifacts, all_features[pid])
-                                    if predictions is not None and len(predictions) > 0:
-                                        latest_prediction = predictions[-1]
-                                        f.write(f"内存泄漏预测: {latest_prediction:.4f}\n")
+                            
+                            # 使用新的时序特征提取架构
+                            # 创建 AllocEvent 对象
+                            alloc_event = AllocEvent(
+                                pid=alloc_data.pid,
+                                timestamp=alloc_data.timestamp,
+                                addr=alloc_data.addr,
+                                size=alloc_data.size,
+                                is_alloc=alloc_data.op_type == 1,
+                                call_stack=getattr(alloc_data, 'call_stack', '')
+                            )
+                            
+                            # 调用新的特征提取函数
+                            features = extract_features_from_event(alloc_event, mem_state)
+                            
+                            if features:
+                                # 使用时序模型进行预测
+                                if model_artifacts:
+                                    try:
+                                        prediction = predict_allocation_site_leak(
+                                            model_artifacts, 
+                                            alloc_data.pid, 
+                                            alloc_data.addr
+                                        )
                                         
-                                        # 如果预测值超过阈值，记录警告
-                                        if latest_prediction > 0.5:  # 可调整的阈值
-                                            print(f"⚠️  PID {pid} 内存泄漏风险较高: {latest_prediction:.4f}")
-                                            f.write(f"⚠️  内存泄漏警告: 风险值 {latest_prediction:.4f}\n")
+                                        if prediction is not None:
+                                            f.write(f"内存泄漏预测概率: {prediction:.4f}\n")
+                                            
+                                            # 如果预测值超过阈值，记录警告
+                                            if prediction > 0.5:  # 可调整的阈值
+                                                print(f"⚠️  PID {alloc_data.pid} Addr {alloc_data.addr:x} 内存泄漏风险较高: {prediction:.4f}")
+                                                f.write(f"⚠️  内存泄漏警告: 地址 {alloc_data.addr:x} 风险值 {prediction:.4f}\n")
+                                        else:
+                                            f.write("预测失败: 数据不足或模型错误\n")
+                                    except Exception as e:
+                                        f.write(f"预测失败: {str(e)}\n")
                             
                             # TODO: if mem leak found, then send signal to the target process
 

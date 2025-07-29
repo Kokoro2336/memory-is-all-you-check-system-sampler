@@ -19,12 +19,19 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# save all features for model training - 改为按PID分组的字典
-all_features = {}
 # 存储每个进程的LSAN结果
 lsan_results = {}
 # lock for lsan_results
 lsan_results_lock = threading.Lock()
+
+class LSANResult:
+    def __init__(self, key, result):
+        self.pid = result.pid  # 进程ID
+        self.timestamp = key.value  # 时间戳
+        self.leak_bytes = result.leak_bytes  # 泄漏的字节数
+
+    def __repr__(self):
+        return f"LSANResult(pid={self.pid}, leak_bytes={self.leak_bytes}, processed={self.processed})"
 
 def polling_lsan_output_map(bpf):
     """轮询LSAN输出BPF map，解析泄漏信息"""
@@ -43,13 +50,18 @@ def polling_lsan_output_map(bpf):
                                 # 添加到结果字典
                                 if result.pid not in lsan_results.keys():
                                     lsan_results[result.pid] = []
-                                lsan_results[result.pid].append(result.leak_bytes)
+                                lsan_result = LSANResult(key, result)
+                                lsan_results[result.pid].append(lsan_result)
+                                # resort the results by timestamp
+                                lsan_results[result.pid].sort(key=lambda x: x.timestamp)
                                 
                                 # 标记为已处理
                                 result.processed = 1
                                 lsan_map[key] = result
                                 
                                 print(f"LSAN result processed: PID={result.pid}, leak_bytes={result.leak_bytes}")
+
+                            # 训练模型
                                 
                         except Exception as e:
                             print(f"Error processing LSAN map entry: {e}")
@@ -372,25 +384,33 @@ def trace_alloc_events(bpf):
                         # simulate mem state after the alloc
                         update_mem_state(alloc_data)
 
-                        # while (not pid in lsan_results.keys()) or len(lsan_results[pid]) == 0:
-                        #     # if there is no lsan result in the queue, temporarily yield
-                        #     time.sleep(0.1)
-
+                        # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
                         with lsan_results_lock:
-                            leak_bytes = lsan_results[pid].pop(0).leak_bytes if pid in lsan_results.keys() else 0
+                            leak_bytes = 0
+                            if pid in lsan_results.keys():
+                                lsan_result_list = [lsan_result for lsan_result in lsan_results[pid] if lsan_result.timestamp == alloc_data.timestamp]
+                                if len(lsan_result_list) != 0:
+                                    lsan_result = lsan_result_list[0]
+                                    leak_bytes = lsan_result.leak_bytes
 
-                        process = data_processing(alloc_data, mem_state, target_processes, leak_bytes)
-                        if process and process.features:
-                            f.write(f"进程 {pid} 启用了LSAN，估算泄漏率: {leak_bytes}\n")
-                            
-                            save_feature(file, process.pid, process.features)
+                        # 使用新的时序特征提取架构
+                        # 创建 AllocEvent 对象
+                        alloc_event = AllocEvent(
+                            pid=alloc_data.pid,
+                            timestamp=alloc_data.timestamp,
+                            addr=alloc_data.addr,
+                            size=alloc_data.size,
+                            is_alloc=alloc_data.alloc_type == 1,
+                            call_stack=getattr(alloc_data, 'call_stack', ''),
+                            leak_bytes=leak_bytes
+                        )
+                        
+                        # 调用新的特征提取函数
+                        features = extract_features_from_event(alloc_event, mem_state)
+                        
+                        if features:
+                            save_feature(file, alloc_data.pid, features)
 
-                            # 按PID存储features
-                            if pid not in all_features:
-                                # 如果PID不存在，说明此次是该进程第一个数据，创建列表并直接跳过
-                                all_features[pid] = []
-
-                            all_features[pid].append(process.features)                        # print mem in use
                         f.write("\n------------------------------mem in use------------------------------\n")
                         for mem_block in mem_state:
                             f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
@@ -407,6 +427,9 @@ def trace_alloc_events(bpf):
                     exit(0)
         # store the allocation events and the analysis results in a file
         print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
+        # change the mode and owner of features file
+        os.system(f"sudo chmod 666 {features_path + features_filename}")
+        os.system(f"sudo chown Kokoro2336 {features_path + features_filename}")
 
     except Exception as e:
         traceback.print_exc()
@@ -502,60 +525,35 @@ if __name__ == "__main__":
     t2.join()
     t3.join()
 
-    # start training model
-    if all_features:
-        print("Start training model...")
-        print(f"收集到 {len(all_features)} 个进程的特征数据:")
-        for pid, features_list in all_features.items():
-            print(f"  PID {pid}: {len(features_list)} 个特征样本")
+    # 启动时序模型训练
+    if final_features:
+        print("开始时序模型训练...")
+        print(f"收集到 {len(final_features)} 个进程的时序特征数据:")
+        for pid, sites in final_features.items():
+            total_epochs = sum(len(epochs) for epochs in sites.values())
+            print(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
         
-        # 按进程分组进行历史状态增强，然后合并训练
-        combined_features = []
+        # 使用新的时序模型训练函数
+        print("调用 train_temporal_leak_model 进行训练...")
+        model_artifacts = train_temporal_leak_model(
+            window_size=5,          # 历史窗口大小
+            prediction_horizon=1,   # 预测下一个epoch
+            test_size=0.2,          # 测试集比例
+            auto_mode=True          # 自动模式
+        )
         
-        for pid, features_list in all_features.items():
-            print(f"正在处理 PID {pid} 的 {len(features_list)} 个样本...")
-            
-            # 为该进程的特征序列添加历史状态信息
-            history_window = min(5, len(features_list) // 2)  # 动态调整历史窗口
-            
-            if len(features_list) > history_window:
-                # 使用历史状态增强特征
-                for i in range(history_window, len(features_list)):
-                    current_sample = features_list[i]
-                    history_samples = pd.DataFrame(features_list[i-history_window:i])
-                    
-                    # 增强当前样本
-                    from model import enhance_features_with_history
-                    enhanced_sample = enhance_features_with_history(current_sample, history_samples, i)
-                    combined_features.append(enhanced_sample)
-                    
-                print(f"  PID {pid}: 生成 {len(features_list) - history_window} 个增强样本")
-            else:
-                # 如果样本太少，直接使用原始特征
-                combined_features.extend(features_list)
-                print(f"  PID {pid}: 样本数量不足，使用原始特征")
-        
-        print(f"总共 {len(combined_features)} 个训练样本（包含历史状态增强）")
-        
-        # 检查是否有leak_ratio标签
-        has_leak_ratio = any('leak_ratio' in sample for sample in combined_features)
-        
-        if has_leak_ratio:
-            print("使用LSAN提供的leak_ratio作为目标变量进行训练...")
-            # 使用leak_ratio作为目标变量进行训练
-            best_model, model_artifacts = model_training(
-                combined_features, 
-                target='leak_ratio',  # 使用LSAN的真实泄漏率
-                use_history=False     # 已经增强过了
-            )
+        if model_artifacts:
+            print("时序模型训练完成！")
+            print(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
+            print(f"测试样本数: {model_artifacts.get('test_samples_count', 'unknown')}")
+            print(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
+            print(f"特征数量: {len(model_artifacts.get('feature_names', []))}")
         else:
-            print("未找到leak_ratio标签，使用recycle_ratio作为目标变量...")
-            # 回退到使用recycle_ratio
-            best_model, model_artifacts = model_training(combined_features, use_history=False)
+            print("时序模型训练失败!")
         
         print("Training finished.")
     else:
-        print("No features found, start training failed.")
+        print("No temporal features found, start training failed.")
 
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
