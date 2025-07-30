@@ -18,13 +18,11 @@ class ProgramState {
     using ProgramStatePtr = std::shared_ptr<ProgramState>;
 
    private:
-    ConstraintNodePtr constraintHead_ = nullptr;
-
-    BindMap<llvm::Value*, SymExprPtr> env_;
     ProgramStatePtr parent_ = nullptr;
-
+    ConstraintNodePtr constraintHead_ = nullptr;
+    BindMap<llvm::Value*, SymExprPtr> env_;
     BindMap<IdType, SymExprPtr> store_;
-    std::unordered_map<IdType, std::vector<ElementRegionPtr>> subRegionMap_;
+
     std::set<MemoryRegionPtr> mallocatedRegions_;
     std::set<MemoryRegionPtr> freedRegions_;
     const llvm::DataLayout& dataLayout_;
@@ -79,25 +77,6 @@ class ProgramState {
         mallocatedRegions_.erase(region);
     }
     auto& getMallocedRegions() const { return mallocatedRegions_; }
-
-    void addSubRegion(const MemoryRegionPtr& base,
-                      const ElementRegionPtr& ele) {
-        subRegionMap_[base->getId()].push_back(ele);
-    }
-
-    const std::vector<ElementRegionPtr>* getSubRegions(
-        const MemoryRegionPtr& base) const {
-        auto it = subRegionMap_.find(base->getId());
-        if (it == subRegionMap_.end()) {
-            return nullptr;
-        }
-        return &it->second;
-    }
-
-    std::vector<ElementRegionPtr>& getOrCreateSubRegions(
-        const MemoryRegionPtr& base) {
-        return subRegionMap_[base->getId()];
-    }
 
     // env
     auto& getEnv() { return env_; }

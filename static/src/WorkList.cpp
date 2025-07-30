@@ -10,10 +10,10 @@
 #include <memory>
 #include "Analyzer.h"
 #include "Log.h"
-#include "MemoryRegionFactory.h"
+#include "MemRegionManager.h"
 #include "ProgramState.h"
 #include "SymExpr.h"
-#include "SymExprFactory.h"
+#include "SymExprManager.h"
 #include "utils.h"
 namespace {}  // namespace
 
@@ -157,26 +157,18 @@ void WorkList::initializeFunctionParameters(
         auto* arg_type = arg.getType();
         if (auto* _ = llvm::dyn_cast<llvm::IntegerType>(arg_type)) {
             // 整数类型参数 - 创建未知符号变量
-            auto symbol_name =
-                "param_" + func->getName().str() + "_" + arg.getName().str();
-            init_expr = SymExprFactory::createVar(symbol_name);
-
-            LOG_DEBUG("Initialize integer parameter: {} as symbol {}",
-                      arg.getName().str(), symbol_name);
+            init_expr = createVar(func);
         } else if (llvm::isa<llvm::PointerType>(arg_type)) {
 
             // 绑定一个未知指针和一个最小的区域
-            auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, createConst(1));
-            init_expr =
-                SymExprFactory::createLoc(region, LocSymExpr::State::UNKNOWN);
+            auto region = createSymbolicRegion(nullptr, createConst(1));
+            init_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
             LOG_DEBUG("Initialize pointer parameter: {} as unknown pointer",
                       arg.getName().str());
 
         } else {
             // 其他类型参数 - 可以根据需要扩展
-            init_expr = SymExprFactory::createVar(
-                "param_" + func->getName().str() + "_" + arg.getName().str());
+            init_expr = createVar(func);
         }
         // 直接绑定符号值
         state->envBind(&arg, init_expr);
@@ -263,7 +255,7 @@ void WorkList::initializeGlobals() {
             uint64_t size = DL.getTypeAllocSize(gv.getValueType());
             auto size_expr = createConst(size);
             // 创建全局变量区域
-            auto region = MemoryRegionFactory::createGlobal(&gv, size_expr);
+            auto region = createGlobalRegion(&gv, size_expr);
             // 为变量设置初始值
             auto* initializer = gv.getInitializer();
             LOG_INFO("Initialize global variable: {} ,size = {}",
@@ -277,21 +269,20 @@ void WorkList::initializeGlobals() {
                 // 整数常量初始化
                 init_expr = createConst(ci->getZExtValue());
             } else if (auto* f = llvm::dyn_cast<llvm::Function>(initializer)) {
-                auto func_region = MemoryRegionFactory::createFunction(
-                    f, createConst(DL.getPointerSize()));
-                init_expr = SymExprFactory::createLoc(func_region);
+                auto func_region =
+                    createFunctionRegion(f, createConst(DL.getPointerSize()));
+                init_expr = createLoc(func_region);
             } else if (auto* _ = llvm::dyn_cast<llvm::ConstantPointerNull>(
                            initializer)) {
                 // 空指针初始化
-                init_expr = SymExprFactory::createLoc(nullptr);
+                init_expr = createLoc(nullptr);
             } else {
                 // 其他类型初始化 - 可以根据需要扩展
-                auto symbol_name = "global_" + gv.getName().str();
-                init_expr = SymExprFactory::createVar(symbol_name);
+                init_expr = createVar(nullptr);
             }
             // 绑定到环境
             globalInitState_->storeBind(region, init_expr);
-            globalInitState_->envBind(&gv, SymExprFactory::createLoc(region));
+            globalInitState_->envBind(&gv, createLoc(region));
         }
     }
 }

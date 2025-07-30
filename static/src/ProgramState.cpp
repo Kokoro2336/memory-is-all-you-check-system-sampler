@@ -5,9 +5,9 @@
 #include <llvm/IR/Module.h>
 #include <llvm/Support/Casting.h>
 #include <cstdint>
-#include "MemoryRegionFactory.h"
+#include "MemRegionManager.h"
 #include "SymExpr.h"
-#include "SymExprFactory.h"
+#include "SymExprManager.h"
 
 SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     // 首先尝试从环境中查找
@@ -25,8 +25,8 @@ SymExprPtr ProgramState::value2SymExpr(llvm::Value* V) {
     if (auto* f = llvm::dyn_cast<llvm::Function>(V)) {
         uint64_t size = dataLayout_.getPointerSize();
         auto size_expr = createConst(size);
-        auto region = MemoryRegionFactory::createFunction(f, size_expr);
-        ptr = SymExprFactory::createLoc(region);
+        auto region = createFunctionRegion(f, size_expr);
+        ptr = createLoc(region);
     }
     return ptr;
 }
@@ -37,5 +37,5 @@ SymExprPtr ProgramState::value2SymExprOrNew(llvm::Value* V) {
     if (ptr) {
         return ptr;
     }
-    return SymExprFactory::createVar(V->getName().str());
+    return createVar(V);
 }

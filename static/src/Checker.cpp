@@ -7,7 +7,7 @@
 #include "ProgramState.h"
 #include "Solver.h"
 #include "SymExpr.h"
-#include "SymExprFactory.h"
+#include "SymExprManager.h"
 #include "config.h"
 #include "utils.h"
 
@@ -121,13 +121,13 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         cumulativeOffset = createConst(0);
     }
 
-    auto off_add_access = SymExprFactory::createBinary(
-        cumulativeOffset, accessSize, BinarySymExpr::Op::Add);
+    auto off_add_access =
+        createBinary(cumulativeOffset, accessSize, BinarySymExpr::Op::Add);
     auto size = region->size;
 
     // 是否可能溢出
-    auto size_check = SymExprFactory::createCompare(off_add_access, size,
-                                                    CompareSymExpr::Op::Gt);
+    auto size_check =
+        createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
     if (solver.checkFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
@@ -137,8 +137,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
         return CheckerResult::GenError(Error::HeapOverflow);
     }
     // 是否可能小于0
-    auto down_check = SymExprFactory::createCompare(
-        off_add_access, createConst(0), CompareSymExpr::Op::Le);
+    auto down_check =
+        createCompare(off_add_access, createConst(0), CompareSymExpr::Op::Le);
     if (solver.checkFeasible(down_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {
@@ -152,8 +152,8 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     if (region->getKind() == MemoryRegion::Kind::Element) {
         auto element_region = std::static_pointer_cast<ElementRegion>(region);
         auto offset = element_region->offset;
-        auto new_cumulative_offset = SymExprFactory::createBinary(
-            cumulativeOffset, offset, BinarySymExpr::Op::Add);
+        auto new_cumulative_offset =
+            createBinary(cumulativeOffset, offset, BinarySymExpr::Op::Add);
         auto base = element_region->base;
         return recursiveCheckHeapOverflow(solver, base, accessSize,
                                           new_cumulative_offset);
@@ -196,9 +196,9 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
             ElementRegion::ElementKind::StructElement) {
             // 如果是结构体元素，需要检测偏移量相对结构体是否溢出，因为可能会覆盖其他字段，这一般都是错误
             // 反正，如果是数组元素，则只需要检测偏移量相对数组的大小是否溢出，不需要考虑字段的溢出，因为覆盖是允许的
-            auto off_add_access = SymExprFactory::createBinary(
-                cumulative_offset, accessSize, BinarySymExpr::Op::Add);
-            auto size_check = SymExprFactory::createCompare(
+            auto off_add_access = createBinary(cumulative_offset, accessSize,
+                                               BinarySymExpr::Op::Add);
+            auto size_check = createCompare(
                 off_add_access, element_region->size, CompareSymExpr::Op::Gt);
             LOG_INFO("Check struct element heap overflow:{}",
                      size_check->toString());
@@ -212,17 +212,17 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
                 return CheckerResult::GenError(Error::HeapOverflow);
             }
         }
-        cumulative_offset = SymExprFactory::createBinary(
+        cumulative_offset = createBinary(
             cumulative_offset,
             std::static_pointer_cast<ElementRegion>(base_loc)->offset,
             BinarySymExpr::Op::Add);
 
         base_loc = element_region->base;
     }
-    auto off_add_access = SymExprFactory::createBinary(
-        cumulative_offset, accessSize, BinarySymExpr::Op::Add);
-    auto size_check = SymExprFactory::createCompare(
-        off_add_access, base_loc->size, CompareSymExpr::Op::Gt);
+    auto off_add_access =
+        createBinary(cumulative_offset, accessSize, BinarySymExpr::Op::Add);
+    auto size_check =
+        createCompare(off_add_access, base_loc->size, CompareSymExpr::Op::Gt);
     LOG_INFO("Check base region heap overflow:{}", size_check->toString());
     if (solver.checkFeasible(size_check)) {
         if (!CONFIG.program_config.treat_warnings_as_errors &&

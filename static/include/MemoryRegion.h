@@ -6,8 +6,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instruction.h"
 
-class ElementRegion;
-using ElementRegionPtr = std::shared_ptr<ElementRegion>;
 // 对内存位置的建模
 class MemoryRegion {
    public:
@@ -26,6 +24,11 @@ class MemoryRegion {
         return "MemoryRegion: " + getKindString() + ", ElementKind: " +
                std::to_string(static_cast<int>(elementKind)) +
                ", Size: " + (size ? size->toString() : "Unknown");
+    }
+
+    template <Kind K>
+    bool is() const {
+        return getKind() == K;
     }
 
     SymExprPtr size = nullptr;
@@ -63,9 +66,7 @@ class MemoryRegionBase : public MemoryRegion {
     friend Derived;
 
    protected:
-    explicit MemoryRegionBase(const SymExprPtr& size,
-                              ElementKind kind = ElementKind::BaseElement)
-        : MemoryRegion(size, kind) {}
+    explicit MemoryRegionBase(const SymExprPtr& size) : MemoryRegion(size) {}
 };
 // 动态分配的内存区域(malloc)
 class SymbolicRegion
@@ -96,15 +97,15 @@ class GlobalRegion
 };
 using GlobalRegionPtr = std::shared_ptr<GlobalRegion>;
 
-// 子区域
+// 数组子区域
 class ElementRegion
     : public MemoryRegionBase<ElementRegion, MemoryRegion::Kind::Element> {
    public:
     const MemoryRegionPtr base;
     const SymExprPtr offset;
     ElementRegion(const MemoryRegionPtr& base, const SymExprPtr& offset,
-                  const SymExprPtr& size, ElementKind kind)
-        : MemoryRegionBase(size, kind), base(base), offset(offset) {}
+                  const SymExprPtr& size)
+        : MemoryRegionBase(size), base(base), offset(offset) {}
 
     Kind getKind() const override { return KindT; }
     SymExprPtr getOffset() const { return offset; }
@@ -117,7 +118,7 @@ class FunctionRegion
    public:
     const llvm::Function* getFunction() const { return func_; }
     explicit FunctionRegion(const llvm::Function* f, const SymExprPtr& size)
-        : MemoryRegionBase(size, ElementKind::BaseElement), func_(f) {}
+        : MemoryRegionBase(size), func_(f) {}
     std::string toString() const {
         return "FunctionRegion: " + func_->getName().str();
     }
@@ -126,3 +127,25 @@ class FunctionRegion
     const llvm::Function* func_;
 };
 using FunctionRegionPtr = std::shared_ptr<FunctionRegion>;
+
+struct RegionOffset {
+    MemoryRegionPtr region;
+    SymExprPtr offset;
+
+    bool operator==(const RegionOffset& other) const {
+        return region == other.region && offset == other.offset;
+    }
+
+    RegionOffset(const MemoryRegionPtr& r, const SymExprPtr& o)
+        : region(r), offset(o) {}
+};
+
+// hash
+template <>
+struct std::hash<RegionOffset> {
+    size_t operator()(const RegionOffset& key) const {
+        size_t h1 = std::hash<MemoryRegionPtr>{}(key.region);
+        size_t h2 = std::hash<SymExprPtr>{}(key.offset);
+        return h1 ^ (h2 << 1);  // 简单组合哈希
+    }
+};
