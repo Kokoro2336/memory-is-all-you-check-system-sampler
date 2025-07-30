@@ -19,8 +19,6 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# 存储每个进程的LSAN结果
-lsan_results = {}
 # lock for lsan_results
 lsan_results_lock = threading.Lock()
 
@@ -54,6 +52,9 @@ def polling_lsan_output_map(bpf):
                                 lsan_results[result.pid].append(lsan_result)
                                 # resort the results by timestamp
                                 lsan_results[result.pid].sort(key=lambda x: x.timestamp)
+                                
+                                # 记录LSAN检测结果用于监督学习
+                                record_lsan_detection(result.pid, key.value, result.leak_bytes)
                                 
                                 # 标记为已处理
                                 result.processed = 1
@@ -525,16 +526,68 @@ if __name__ == "__main__":
     t2.join()
     t3.join()
 
-    # 启动时序模型训练
+    # 启动模型训练
     if final_features:
-        print("开始时序模型训练...")
+        print("="*60)
+        print("开始模型训练...")
         print(f"收集到 {len(final_features)} 个进程的时序特征数据:")
         for pid, sites in final_features.items():
             total_epochs = sum(len(epochs) for epochs in sites.values())
             print(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
         
-        # 使用新的时序模型训练函数
-        print("调用 train_temporal_leak_model 进行训练...")
+        # 检查是否有LSAN检测结果
+        if lsan_detection_timestamps:
+            print("\n基于LSAN检测结果进行监督学习训练...")
+            print(f"发现 {len(lsan_detection_timestamps)} 个进程的LSAN检测记录:")
+            for pid, detections in lsan_detection_timestamps.items():
+                print(f"  PID {pid}: {len(detections)} 次LSAN检测")
+            
+            # 生成监督学习训练数据
+            lsan_training_samples = prepare_lsan_supervised_training_data(time_window_seconds=60)
+            
+            if lsan_training_samples:
+                print(f"\n成功生成 {len(lsan_training_samples)} 个监督学习训练样本")
+                
+                # 训练基于LSAN标签的模型
+                print("开始训练基于LSAN标签的监督学习模型...")
+                try:
+                    # 导入并调用新的监督学习训练函数
+                    from model import train_lsan_supervised_model
+                    
+                    # 训练回归模型（预测泄漏字节数）
+                    regression_model = train_lsan_supervised_model(
+                        lsan_training_samples, 
+                        test_size=0.2, 
+                        model_type='regression'
+                    )
+                    
+                    # 训练分类模型（预测是否泄漏）
+                    classification_model = train_lsan_supervised_model(
+                        lsan_training_samples, 
+                        test_size=0.2, 
+                        model_type='classification'
+                    )
+                    
+                    if regression_model:
+                        print("✓ 回归模型训练成功")
+                        print(f"  特征数量: {regression_model['training_info']['n_features']}")
+                        print(f"  R²得分: {regression_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+                    
+                    if classification_model:
+                        print("✓ 分类模型训练成功")
+                        print(f"  准确率: {classification_model['evaluation_metrics'].get('accuracy', 'N/A'):.4f}")
+                    
+                    print("监督学习模型训练完成")
+                    
+                except Exception as e:
+                    print(f"监督学习模型训练失败: {e}")
+                    import traceback
+                    traceback.print_exc()
+            else:
+                print("无法生成监督学习训练样本")
+        
+        # 原有的时序模型训练
+        print("\n使用时序预测模型进行训练...")
         model_artifacts = train_temporal_leak_model(
             window_size=5,          # 历史窗口大小
             prediction_horizon=1,   # 预测下一个epoch
@@ -551,7 +604,8 @@ if __name__ == "__main__":
         else:
             print("时序模型训练失败!")
         
-        print("Training finished.")
+        print("="*60)
+        print("所有模型训练完成.")
     else:
         print("No temporal features found, start training failed.")
 

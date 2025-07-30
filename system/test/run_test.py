@@ -167,15 +167,33 @@ def should_skip_compilation(cwe_number, force_recompile):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Automates code injection, compilation and running of Juliet Test Suite.",
+        description="Automates code injection, compilation and running of test suites (Juliet Test Suite and SPEC CPU2006).",
         formatter_class=argparse.RawTextHelpFormatter,
     )
-    parser.add_argument("cwe", type=int, help="The CWE number to test (e.g., 121).")
+    
+    # 测试集选择 (互斥组)
+    test_group = parser.add_mutually_exclusive_group(required=True)
+    test_group.add_argument(
+        "--juliet",
+        action="store_true",
+        help="Run Juliet Test Suite with specified CWE number.",
+    )
+    test_group.add_argument(
+        "--cpu2006",
+        action="store_true",
+        help="Run SPEC CPU2006 benchmarks.",
+    )
+    
+    # 位置参数 - 使用通用名称，根据选择的测试集类型来解释
+    parser.add_argument("targets", nargs='*', 
+                       help="For --juliet: CWE number (required, e.g., 121). For --cpu2006: benchmark names (e.g., 401.bzip2, 435.gromacs).")
+    
+    # 通用参数
     parser.add_argument(
         "-c",
         "--clean",
         action="store_true",
-        help="Clean all generated files for the specified CWE and exit.",
+        help="Clean all generated files for the specified test suite and exit.",
     )
     parser.add_argument(
         "-j",
@@ -185,9 +203,21 @@ def main():
         help="Number of parallel jobs to use.",
     )
     parser.add_argument(
+        "--compile-only",
+        action="store_true",
+        help="Only compile the test cases, do not run them.",
+    )
+    parser.add_argument(
+        "--recompile-all",
+        action="store_true",
+        help="Force recompilation of all test cases, even if binaries already exist.",
+    )
+    
+    # Juliet 特定参数
+    parser.add_argument(
         "--inject-code",
         action="store_true",
-        help="Inject monitoring code into C files before compilation.",
+        help="Inject monitoring code into source files before compilation (supports both Juliet and CPU2006).",
     )
     parser.add_argument(
         "--injection-script",
@@ -196,36 +226,100 @@ def main():
         help="Path to the code injection script (default: changes/injected_code.py).",
     )
     parser.add_argument(
-        "--compile-only",
+        "--random-free",
         action="store_true",
-        help="Only compile the test cases, do not run them.",
-    )
-    parser.add_argument(
-        "--recompile-all",
-        action="store_true",
-        help="Force recompilation of all C test cases (.c files only, ignoring .cpp), even if binaries already exist.",
+        help="Replace free() calls with probabilistic free() to introduce controlled memory leaks (50% probability).",
     )
     parser.add_argument(
         "--ahead",
         type=int,
         metavar="N",
-        help="Only run the first N test programs (useful for debugging and quick testing).",
+        help="[Juliet] Only run the first N test programs (useful for debugging and quick testing).",
     )
     parser.add_argument(
         "--only-good",
         type=int,
         metavar="N",
-        help="Only run the first N good test programs (ignores bad tests).",
+        help="[Juliet] Only run the first N good test programs (ignores bad tests).",
     )
     parser.add_argument(
         "--only-bad",
         type=int,
         metavar="N",
-        help="Only run the first N bad test programs (ignores good tests).",
+        help="[Juliet] Only run the first N bad test programs (ignores good tests).",
+    )
+    
+    # CPU2006 特定参数
+    parser.add_argument(
+        "--cpu2006-dir",
+        default="cpu2006/cpu2006-1.2",
+        help="[CPU2006] Path to CPU2006 installation directory (default: cpu2006/cpu2006-1.2).",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=['C', 'F', 'CXX'],
+        help="[CPU2006] Filter benchmarks by language (C, F=Fortran, CXX=C++).",
+    )
+    parser.add_argument(
+        "--list-cpu2006",
+        action="store_true",
+        help="[CPU2006] List all available benchmarks and exit.",
+    )
+    parser.add_argument(
+        "--all-cpu2006",
+        action="store_true",
+        help="[CPU2006] Target all available benchmarks.",
+    )
+    parser.add_argument(
+        "-k",
+        "--keep-going",
+        action="store_true",
+        help="Keep going and try to build as much as possible even if some targets fail.",
     )
 
     args = parser.parse_args()
+    
+    # 验证参数组合和解析targets
+    if args.juliet:
+        # 对于Juliet，需要一个CWE数字
+        if not args.targets:
+            parser.error("--juliet requires a CWE number to be specified")
+        if len(args.targets) != 1:
+            parser.error("--juliet requires exactly one CWE number")
+        try:
+            args.cwe = int(args.targets[0])
+        except ValueError:
+            parser.error(f"--juliet requires a valid CWE number, got: {args.targets[0]}")
+    
+    elif args.cpu2006:
+        # 对于CPU2006，targets是benchmark名称列表
+        args.benchmarks = args.targets
+        if not args.benchmarks and not args.all_cpu2006 and not args.list_cpu2006:
+            parser.error("--cpu2006 requires benchmark names, --all-cpu2006, or --list-cpu2006")
+    
+    # CPU2006 列表模式
+    if args.list_cpu2006:
+        print_info("Listing available SPEC CPU2006 benchmarks...")
+        # 确定CPU2006目录和脚本路径
+        if os.path.isabs(args.cpu2006_dir):
+            cpu2006_dir = args.cpu2006_dir
+        else:
+            cpu2006_dir = os.path.join(PWD, args.cpu2006_dir)
+        
+        cpu2006_script = os.path.join(cpu2006_dir, "cpu2006.py")
+        list_cmd = ["python3", cpu2006_script, "--list", "--cpu2006-dir", "."]
+        subprocess.run(list_cmd, cwd=cpu2006_dir)
+        sys.exit(0)
+    
+    # 根据测试集类型设置不同的处理逻辑
+    if args.juliet:
+        return run_juliet_tests(args)
+    elif args.cpu2006:
+        return run_cpu2006_tests(args)
 
+
+def run_juliet_tests(args):
+    """运行Juliet测试集"""
     if args.clean:
         print_info(f"--- Starting cleanup for CWE{args.cwe} ---")
         # We still need the cwe_name to find all related report files
@@ -249,7 +343,7 @@ def main():
     os.makedirs(cwe_report_dir, exist_ok=True)
     
     # Display configuration info
-    config_info = f"测试配置: CWE{args.cwe}"
+    config_info = f"测试配置: Juliet CWE{args.cwe}"
     if args.ahead:
         config_info += f", 限制前{args.ahead}个程序"
     if args.only_good:
@@ -258,6 +352,8 @@ def main():
         config_info += f", 仅运行前{args.only_bad}个bad程序"
     if args.inject_code:
         config_info += f", 代码注入: 启用"
+    if args.random_free:
+        config_info += f", 随机free(): 启用"
     if args.compile_only:
         config_info += f", 仅编译模式"
     print_info(config_info)
@@ -266,7 +362,7 @@ def main():
 
     # --- 2. Code Injection and Compilation ---
     # Step 0: Code Injection (if enabled)
-    if args.inject_code:
+    if args.inject_code or args.random_free:
         print("\n" + "=" * 20 + " Step 1: Injecting Monitoring Code " + "=" * 20)
         injection_script_path = args.injection_script
         
@@ -281,6 +377,10 @@ def main():
                 JULIET_DIR,  # base_dir
                 str(args.cwe)  # cwe_number
             ]
+            
+            # Add --random-free flag if specified
+            if args.random_free:
+                inject_cmd.append("--random-free")
             
             success = run_command(
                 inject_cmd,
@@ -328,111 +428,452 @@ def main():
     
     # Step 3: Run Test Cases (if not compile-only)
     if not args.compile_only:
-        print("\n" + "=" * 20 + " Step 3: Running Test Cases " + "=" * 20)
-        
-        # Find compiled executables
-        bin_dir = os.path.join(JULIET_DIR, "bin", f"CWE{args.cwe}")
-        if not os.path.exists(bin_dir):
-            print_error(f"Binary directory not found: {bin_dir}")
-            sys.exit(1)
-        
-        # Find all executables in both good/ and bad/ subdirectories
-        good_executables = []
-        bad_executables = []
-        
-        for subdir in ["good", "bad"]:
-            subdir_path = os.path.join(bin_dir, subdir)
-            if os.path.exists(subdir_path):
-                pattern = os.path.join(subdir_path, "*")
-                found_files = glob.glob(pattern)
-                subdir_executables = [f for f in found_files if os.path.isfile(f) and os.access(f, os.X_OK)]
-                
-                if subdir == "good":
-                    good_executables = subdir_executables
-                    print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
-                else:  # bad
-                    bad_executables = subdir_executables
-                    print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
-        
-        # Apply filtering based on arguments
-        executables = []
-        
-        # Handle --only-good option
-        if args.only_good and args.only_good > 0:
-            if args.only_good < len(good_executables):
-                good_executables = good_executables[:args.only_good]
-                print_info(f"Using only first {args.only_good} good executables (out of {len(good_executables)} total)")
-            else:
-                print_info(f"Only-good limit ({args.only_good}) is greater than total good executables ({len(good_executables)}), using all good")
-            executables = good_executables
-            print_info(f"Running only good test cases: {len(executables)} executables")
-        
-        # Handle --only-bad option
-        elif args.only_bad and args.only_bad > 0:
-            if args.only_bad < len(bad_executables):
-                bad_executables = bad_executables[:args.only_bad]
-                print_info(f"Using only first {args.only_bad} bad executables (out of {len(bad_executables)} total)")
-            else:
-                print_info(f"Only-bad limit ({args.only_bad}) is greater than total bad executables ({len(bad_executables)}), using all bad")
-            executables = bad_executables
-            print_info(f"Running only bad test cases: {len(executables)} executables")
-        
-        # Default behavior: run both good and bad
-        else:
-            executables = good_executables + bad_executables
-            
-            # Apply legacy --ahead limit (for backward compatibility)
-            if args.ahead and args.ahead > 0:
-                total_executables = len(executables)
-                if args.ahead < total_executables:
-                    executables = executables[:args.ahead]
-                    print_info(f"Limiting to first {args.ahead} executables (out of {total_executables} total)")
-                else:
-                    print_info(f"Ahead limit ({args.ahead}) is greater than total executables ({total_executables}), running all")
-            
-            print_info(f"Running both good and bad test cases: {len(executables)} executables")
-        
-        if not executables:
-            print_error(f"No executable files found or selected")
-            sys.exit(1)
-        
-        # Run each executable
-        for i, executable in enumerate(executables, 1):
-
-            exe_name = os.path.basename(executable)
-            # Determine if this is a good or bad test case
-            exe_type = "good" if "/good/" in executable else "bad"
-            print_info(f"Running executable {i}/{len(executables)}: {exe_name} ({exe_type})")
-            
-            run_cmd = ["sudo", executable]
-            log_file = os.path.join(cwe_report_dir, f"run_{exe_type}_{exe_name}.log")
-            
-            # Run without timeout limitation
-            try:
-                with open(log_file, "w") as f:
-                    result = subprocess.run(
-                        run_cmd,
-                        stdout=f,
-                        stderr=f,
-                        cwd=os.path.dirname(executable)
-                    )
-                
-                if result.returncode == 0:
-                    print_info(f"✓ {exe_name} ({exe_type}) completed successfully")
-                else:
-                    print_info(f"⚠ {exe_name} ({exe_type}) exited with code {result.returncode}")
-                    
-            except Exception as e:
-                print_error(f"✗ {exe_name} ({exe_type}) failed: {e}")
-        
-        print_info("Test execution completed.")
+        run_juliet_executables(args, cwe_report_dir)
     
-    print("\n" + "=" * 20 + " All tasks completed " + "=" * 20)
+    print("\n" + "=" * 20 + " Juliet Test Completed " + "=" * 20)
     print_info(f"Check logs in: '{os.path.abspath(cwe_report_dir)}'")
     
     if args.inject_code:
         print_info("监控代码已注入，程序运行时会向挂载的 target_processes 写入进程信息")
         print_info("请确保你的监控程序正在读取 target_processes 内存段")
+
+
+def run_cpu2006_tests(args):
+    """运行SPEC CPU2006测试集"""
+    # CPU2006脚本现在在cpu2006-1.2目录下
+    cpu2006_script = os.path.join(PWD, args.cpu2006_dir, "cpu2006.py")
+    
+    if not os.path.exists(cpu2006_script):
+        print_error(f"CPU2006 script not found: {cpu2006_script}")
+        sys.exit(1)
+    
+    # 确定CPU2006目录
+    if os.path.isabs(args.cpu2006_dir):
+        cpu2006_dir = args.cpu2006_dir
+    else:
+        cpu2006_dir = os.path.join(PWD, args.cpu2006_dir)
+    
+    if not os.path.exists(cpu2006_dir):
+        print_error(f"CPU2006 directory not found: {cpu2006_dir}")
+        sys.exit(1)
+    
+    # 确定目标benchmarks
+    if args.all_cpu2006:
+        target_benchmarks = []
+        build_args = ["--all"]
+        injection_target = "all"
+    else:
+        target_benchmarks = args.benchmarks
+        build_args = target_benchmarks
+        injection_target = ",".join(target_benchmarks) if target_benchmarks else ""
+    
+    # 设置报告目录
+    if target_benchmarks:
+        benchmark_names = "_".join([b.replace('.', '_') for b in target_benchmarks])
+        report_dir = os.path.join(REPORTS_DIR, f"CPU2006_{benchmark_names}")
+    else:
+        report_dir = os.path.join(REPORTS_DIR, "CPU2006_all")
+    
+    os.makedirs(report_dir, exist_ok=True)
+    
+    # Display configuration info
+    config_info = f"测试配置: SPEC CPU2006"
+    if args.all_cpu2006:
+        config_info += " (所有benchmarks)"
+    else:
+        config_info += f" ({', '.join(target_benchmarks)})"
+    if args.lang:
+        config_info += f", 语言过滤: {args.lang}"
+    if args.inject_code:
+        config_info += f", 代码注入: 启用"
+    if args.random_free:
+        config_info += f", 随机free(): 启用"
+    if args.compile_only:
+        config_info += f", 仅编译模式"
+    print_info(config_info)
+    
+    print_info(f"All logs will be saved in: {os.path.abspath(report_dir)}")
+    
+    if args.clean:
+        print_info("--- Starting CPU2006 cleanup ---")
+        clean_cmd = ["python3", cpu2006_script, "--cpu2006-dir", ".", "-c"] + build_args
+        success = run_command(
+            clean_cmd,
+            log_file=os.path.join(report_dir, "cleanup.log"),
+            cwd=cpu2006_dir,
+            time_verbose=False,
+        )
+        if success:
+            print_info("--- CPU2006 cleanup completed ---")
+        else:
+            print_error("CPU2006 cleanup failed")
+        sys.exit(0)
+    
+    # Step 0: Code Injection (if enabled)
+    if args.inject_code or args.random_free:
+        print("\n" + "=" * 20 + " Step 0: Injecting Monitoring Code " + "=" * 20)
+        injection_script_path = args.injection_script
+        
+        # Check if injection script exists
+        if not os.path.exists(injection_script_path):
+            print_error(f"Injection script not found: {injection_script_path}")
+            print_info("Skipping code injection...")
+        else:
+            inject_cmd = [
+                "python3", 
+                injection_script_path, 
+                args.cpu2006_dir,  # CPU2006 base directory
+                injection_target   # benchmark target(s)
+            ]
+            
+            # Add --random-free flag if specified
+            if args.random_free:
+                inject_cmd.append("--random-free")
+            
+            success = run_command(
+                inject_cmd,
+                log_file=os.path.join(report_dir, "code_injection.log"),
+                cwd=".",
+                time_verbose=False,
+            )
+            
+            if success:
+                print_info("Code injection completed successfully.")
+            else:
+                print_error("Code injection failed. Check the log for details.")
+                print_info("Continuing with compilation anyway...")
+    
+    # Step 1: Generate Makefiles
+    print("\n" + "=" * 20 + " Step 1: Generating Makefiles " + "=" * 20)
+    
+    generate_cmd = ["python3", cpu2006_script, "--cpu2006-dir", ".", "-g", "--enable-lsan"]
+    if args.lang:
+        generate_cmd.extend(["--lang", args.lang])
+    if args.keep_going:
+        generate_cmd.append("-k")
+    generate_cmd.extend(build_args)
+    
+    success = run_command(
+        generate_cmd,
+        log_file=os.path.join(report_dir, "generate.log"),
+        cwd=cpu2006_dir,
+    )
+    
+    if not success:
+        print_error("Makefile generation failed. Check the log for details.")
+        sys.exit(1)
+    
+    print_info("Makefile generation completed successfully.")
+    
+    # Step 2: Compile Benchmarks
+    print("\n" + "=" * 20 + " Step 2: Compiling Benchmarks " + "=" * 20)
+    
+    # Handle --recompile-all: clean first if forced recompilation
+    if args.recompile_all:
+        print_info("--recompile-all flag detected, cleaning existing build files first")
+        clean_cmd = ["python3", cpu2006_script, "--cpu2006-dir", ".", "-c"]
+        if args.lang:
+            clean_cmd.extend(["--lang", args.lang])
+        if args.keep_going:
+            clean_cmd.append("-k")
+        clean_cmd.extend(build_args)
+        
+        clean_success = run_command(
+            clean_cmd,
+            log_file=os.path.join(report_dir, "forced_cleanup.log"),
+            cwd=cpu2006_dir,
+            time_verbose=False,
+        )
+        
+        if clean_success:
+            print_info("Forced cleanup completed, proceeding with fresh compilation")
+        else:
+            print_info("Forced cleanup had issues, but proceeding with compilation anyway")
+    
+    compile_cmd = ["python3", cpu2006_script, "--cpu2006-dir", ".", "-m", "-j", str(args.jobs)]
+    if args.lang:
+        compile_cmd.extend(["--lang", args.lang])
+    if args.keep_going:
+        compile_cmd.append("-k")
+    compile_cmd.extend(build_args)
+    
+    success = run_command(
+        compile_cmd,
+        log_file=os.path.join(report_dir, "compilation.log"),
+        cwd=cpu2006_dir,
+    )
+    
+    if not success:
+        print_error("Compilation failed. Check the log for details.")
+        sys.exit(1)
+    
+    print_info("Compilation completed successfully.")
+    
+    # Step 3: Install Benchmarks
+    print("\n" + "=" * 20 + " Step 3: Installing Benchmarks " + "=" * 20)
+    
+    install_cmd = ["python3", cpu2006_script, "--cpu2006-dir", ".", "-i"]
+    if args.lang:
+        install_cmd.extend(["--lang", args.lang])
+    if args.keep_going:
+        install_cmd.append("-k")
+    install_cmd.extend(build_args)
+    
+    success = run_command(
+        install_cmd,
+        log_file=os.path.join(report_dir, "installation.log"),
+        cwd=cpu2006_dir,
+    )
+    
+    if not success:
+        print_error("Installation failed. Check the log for details.")
+        sys.exit(1)
+    
+    print_info("Installation completed successfully.")
+    
+    # Step 4: Run Benchmarks (if not compile-only)
+    if not args.compile_only:
+        run_cpu2006_executables(args, report_dir)
+    
+    print("\n" + "=" * 20 + " CPU2006 Test Completed " + "=" * 20)
+    print_info(f"Check logs in: '{os.path.abspath(report_dir)}'")
+
+
+def run_juliet_executables(args, cwe_report_dir):
+    """运行Juliet可执行文件"""
+    print("\n" + "=" * 20 + " Step 3: Running Test Cases " + "=" * 20)
+    
+    # Find compiled executables
+    bin_dir = os.path.join(JULIET_DIR, "bin", f"CWE{args.cwe}")
+    if not os.path.exists(bin_dir):
+        print_error(f"Binary directory not found: {bin_dir}")
+        sys.exit(1)
+    
+    # Find all executables in both good/ and bad/ subdirectories
+    good_executables = []
+    bad_executables = []
+    
+    for subdir in ["good", "bad"]:
+        subdir_path = os.path.join(bin_dir, subdir)
+        if os.path.exists(subdir_path):
+            pattern = os.path.join(subdir_path, "*")
+            found_files = glob.glob(pattern)
+            subdir_executables = [f for f in found_files if os.path.isfile(f) and os.access(f, os.X_OK)]
+            
+            if subdir == "good":
+                good_executables = subdir_executables
+                print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
+            else:  # bad
+                bad_executables = subdir_executables
+                print_info(f"Found {len(subdir_executables)} executables in {subdir}/ directory")
+    
+    # Apply filtering based on arguments
+    executables = []
+    
+    # Handle --only-good option
+    if args.only_good and args.only_good > 0:
+        if args.only_good < len(good_executables):
+            good_executables = good_executables[:args.only_good]
+            print_info(f"Using only first {args.only_good} good executables (out of {len(good_executables)} total)")
+        else:
+            print_info(f"Only-good limit ({args.only_good}) is greater than total good executables ({len(good_executables)}), using all good")
+        executables = good_executables
+        print_info(f"Running only good test cases: {len(executables)} executables")
+    
+    # Handle --only-bad option
+    elif args.only_bad and args.only_bad > 0:
+        if args.only_bad < len(bad_executables):
+            bad_executables = bad_executables[:args.only_bad]
+            print_info(f"Using only first {args.only_bad} bad executables (out of {len(bad_executables)} total)")
+        else:
+            print_info(f"Only-bad limit ({args.only_bad}) is greater than total bad executables ({len(bad_executables)}), using all bad")
+        executables = bad_executables
+        print_info(f"Running only bad test cases: {len(executables)} executables")
+    
+    # Default behavior: run both good and bad
+    else:
+        executables = good_executables + bad_executables
+        
+        # Apply legacy --ahead limit (for backward compatibility)
+        if args.ahead and args.ahead > 0:
+            total_executables = len(executables)
+            if args.ahead < total_executables:
+                executables = executables[:args.ahead]
+                print_info(f"Limiting to first {args.ahead} executables (out of {total_executables} total)")
+            else:
+                print_info(f"Ahead limit ({args.ahead}) is greater than total executables ({total_executables}), running all")
+        
+        print_info(f"Running both good and bad test cases: {len(executables)} executables")
+    
+    if not executables:
+        print_error(f"No executable files found or selected")
+        sys.exit(1)
+    
+    # Run each executable
+    for i, executable in enumerate(executables, 1):
+        exe_name = os.path.basename(executable)
+        # Determine if this is a good or bad test case
+        exe_type = "good" if "/good/" in executable else "bad"
+        print_info(f"Running executable {i}/{len(executables)}: {exe_name} ({exe_type})")
+        
+        run_cmd = ["sudo", executable]
+        log_file = os.path.join(cwe_report_dir, f"run_{exe_type}_{exe_name}.log")
+        
+        # Run without timeout limitation
+        try:
+            with open(log_file, "w") as f:
+                result = subprocess.run(
+                    run_cmd,
+                    stdout=f,
+                    stderr=f,
+                    cwd=os.path.dirname(executable)
+                )
+            
+            if result.returncode == 0:
+                print_info(f"✓ {exe_name} ({exe_type}) completed successfully")
+            else:
+                print_info(f"⚠ {exe_name} ({exe_type}) exited with code {result.returncode}")
+                
+        except Exception as e:
+            print_error(f"✗ {exe_name} ({exe_type}) failed: {e}")
+    
+    print_info("Test execution completed.")
+
+
+def run_cpu2006_executables(args, report_dir):
+    """运行CPU2006可执行文件"""
+    print("\n" + "=" * 20 + " Step 4: Running Benchmarks " + "=" * 20)
+    
+    # CPU2006的二进制文件位于cpu2006_dir/test_bin目录下
+    if os.path.isabs(args.cpu2006_dir):
+        cpu2006_dir = args.cpu2006_dir
+    else:
+        cpu2006_dir = os.path.join(PWD, args.cpu2006_dir)
+    
+    bin_dir = os.path.join(cpu2006_dir, "test_bin")
+    if not os.path.exists(bin_dir):
+        print_error(f"Binary directory not found: {bin_dir}")
+        sys.exit(1)
+    
+    # Find all compiled benchmarks
+    benchmark_dirs = []
+    for item in os.listdir(bin_dir):
+        item_path = os.path.join(bin_dir, item)
+        if os.path.isdir(item_path):
+            benchmark_dirs.append(item)
+    
+    if not benchmark_dirs:
+        print_error("No compiled benchmarks found")
+        sys.exit(1)
+    
+    print_info(f"Found {len(benchmark_dirs)} compiled benchmark(s): {', '.join(benchmark_dirs)}")
+    
+    # Run each benchmark
+    for i, benchmark_name in enumerate(benchmark_dirs, 1):
+        benchmark_bin_dir = os.path.join(bin_dir, benchmark_name)
+        
+        # Look for executables in the benchmark directory
+        executables = []
+        for file in os.listdir(benchmark_bin_dir):
+            file_path = os.path.join(benchmark_bin_dir, file)
+            if os.path.isfile(file_path) and os.access(file_path, os.X_OK):
+                executables.append(file_path)
+        
+        if not executables:
+            print_info(f"⚠ No executables found in {benchmark_name}")
+            continue
+        
+        print_info(f"Running benchmark {i}/{len(benchmark_dirs)}: {benchmark_name}")
+        
+        for executable in executables:
+            exe_name = os.path.basename(executable)
+            print_info(f"  Running executable: {exe_name}")
+            
+            # Special handling for 403.gcc:
+            # Use SPEC standard input files for compilation testing
+            if benchmark_name == "403.gcc" and exe_name == "gcc":
+                exe_dir = os.path.dirname(executable)
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/cccp.in")
+                train_input = os.path.join(bench_dir, "data/train/input/integrate.in")
+                test_output = os.path.join(bench_dir, "data/test/output/cccp.s")
+                train_output = os.path.join(bench_dir, "data/train/output/integrate.s")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_file_path = test_output
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_file_path = test_output
+                else:
+                    print_error(f"  No standard input files found for 403.gcc")
+                    continue
+
+                print_info(f"  Using input file: {input_file_path}")
+                print_info(f"  Expected output file: {output_file_path}")
+
+                run_cmd = [executable, "-S", input_file_path, "-o", output_file_path]
+                print_info(f"  GCC compilation command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_compile.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        result = subprocess.run(
+                            run_cmd,
+                            stdout=f,
+                            stderr=f,
+                            cwd=exe_dir,  # Run in executable's directory
+                            timeout=30,
+                            text=True
+                        )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} compilation completed successfully")
+                        if os.path.exists(output_file_path):
+                            print_info(f"  ✓ Output file created: {output_file_path}")
+                        else:
+                            print_info(f"  ⚠ Output file not found: {output_file_path}")
+                    else:
+                        print_info(f"  ⚠ {exe_name} compilation exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} compilation timed out after 30 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} compilation failed: {e}")
+            
+            else:
+                # Standard execution for other benchmarks
+                run_cmd = ["sudo", executable]
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}.log")
+                
+                try:
+                    with open(log_file, "w") as f:
+                        # For CPU2006 benchmarks, especially compilers like GCC,
+                        # we just want to test if they start up properly and initialize our monitoring code
+                        # Use a short timeout to avoid hanging on interactive programs
+                        result = subprocess.run(
+                            run_cmd,
+                            stdout=f,
+                            stderr=f,
+                            cwd=benchmark_bin_dir,
+                            timeout=10,  # Short 10 second timeout for quick initialization test
+                            input="",    # Provide empty input to avoid hanging on stdin
+                            text=True
+                        )
+                    
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} completed successfully")
+                    else:
+                        print_info(f"  ⚠ {exe_name} exited with code {result.returncode} (this may be expected for compilers without input)")
+                        
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} timed out after 10 seconds (monitoring code should have been initialized)")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} failed: {e}")
+    
+    print_info("Benchmark execution completed.")
 
 
 if __name__ == "__main__":

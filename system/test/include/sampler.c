@@ -1,3 +1,4 @@
+#define _BPF_SAMPLER_INTERNAL_
 #include "sampler.h"
 #include <sanitizer/lsan_interface.h>
 #include <signal.h>

@@ -568,3 +568,204 @@ def predict_with_legacy_model(model_artifacts, new_data):
         import traceback
         traceback.print_exc()
         return None, None
+
+def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='regression'):
+    """训练基于LSAN检测结果的监督学习模型
+    
+    Args:
+        training_samples: prepare_lsan_supervised_training_data()生成的训练样本
+        test_size: 测试集比例
+        model_type: 'regression' 或 'classification'
+    
+    Returns:
+        model_artifacts: 训练好的模型和相关信息
+    """
+    import pandas as pd
+    import numpy as np
+    from sklearn.model_selection import train_test_split
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.metrics import (
+        mean_squared_error, r2_score, mean_absolute_error,
+        accuracy_score, classification_report, confusion_matrix
+    )
+    import logging
+    
+    if not training_samples:
+        print("No training samples provided")
+        return None
+    
+    print(f"Training {model_type} model with {len(training_samples)} samples")
+    
+    # 构建特征矩阵和标签向量
+    feature_vectors = []
+    labels = []
+    sample_info = []
+    
+    for sample in training_samples:
+        # 将每个allocation site的特征展平为一个特征向量
+        sample_features = sample['features']
+        
+        # 聚合所有allocation sites的特征
+        if sample_features:
+            # 方案1：对所有allocation sites的特征求平均
+            aggregated_features = aggregate_allocation_site_features(sample_features)
+            feature_vectors.append(aggregated_features)
+            
+            if model_type == 'regression':
+                labels.append(sample['leak_bytes'])
+            else:  # classification
+                labels.append(sample['has_leak'])
+            
+            sample_info.append({
+                'pid': sample['pid'], 
+                'timestamp': sample['detection_timestamp'],
+                'num_sites': len(sample_features)
+            })
+    
+    if not feature_vectors:
+        print("No valid feature vectors extracted")
+        return None
+    
+    # 转换为numpy数组
+    X = np.array(feature_vectors)
+    y = np.array(labels)
+    
+    print(f"Feature matrix shape: {X.shape}")
+    print(f"Label distribution: {np.bincount(y) if model_type == 'classification' else f'mean={np.mean(y):.2f}, std={np.std(y):.2f}'}")
+    
+    # 分割训练和测试集
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=42, 
+        stratify=y if model_type == 'classification' else None
+    )
+    
+    # 特征标准化
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_test_scaled = scaler.transform(X_test)
+    
+    # 选择和训练模型
+    if model_type == 'regression':
+        model = RandomForestRegressor(n_estimators=100, random_state=42)
+        model.fit(X_train_scaled, y_train)
+        
+        # 评估
+        y_pred = model.predict(X_test_scaled)
+        mse = mean_squared_error(y_test, y_pred)
+        r2 = r2_score(y_test, y_pred)
+        mae = mean_absolute_error(y_test, y_pred)
+        
+        print(f"Regression Results:")
+        print(f"  MSE: {mse:.4f}")
+        print(f"  R²: {r2:.4f}")
+        print(f"  MAE: {mae:.4f}")
+        
+        evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
+        
+    else:  # classification
+        model = RandomForestClassifier(n_estimators=100, random_state=42)
+        model.fit(X_train_scaled, y_train)
+        
+        # 评估
+        y_pred = model.predict(X_test_scaled)
+        accuracy = accuracy_score(y_test, y_pred)
+        
+        print(f"Classification Results:")
+        print(f"  Accuracy: {accuracy:.4f}")
+        print(f"  Classification Report:")
+        print(classification_report(y_test, y_pred))
+        
+        evaluation_metrics = {
+            'accuracy': accuracy,
+            'classification_report': classification_report(y_test, y_pred, output_dict=True)
+        }
+    
+    # 特征重要性分析
+    feature_names = get_aggregated_feature_names()
+    if hasattr(model, 'feature_importances_'):
+        feature_importance = dict(zip(feature_names, model.feature_importances_))
+        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:10]
+        print(f"\nTop 10 Important Features:")
+        for name, importance in top_features:
+            print(f"  {name}: {importance:.4f}")
+    
+    # 保存模型
+    model_artifacts = {
+        'model': model,
+        'scaler': scaler,
+        'model_type': model_type,
+        'feature_names': feature_names,
+        'evaluation_metrics': evaluation_metrics,
+        'training_info': {
+            'n_samples': len(training_samples),
+            'n_features': X.shape[1],
+            'n_train': len(X_train),
+            'n_test': len(X_test),
+        },
+        'training_timestamp': time.time(),
+        'model_version': '1.0_lsan_supervised'
+    }
+    
+    return model_artifacts
+
+def aggregate_allocation_site_features(sample_features):
+    """聚合多个allocation site的特征为单个特征向量
+    
+    Args:
+        sample_features: {alloc_site_addr: features_dict} 字典
+    
+    Returns:
+        aggregated_features: 聚合后的特征向量
+    """
+    if not sample_features:
+        return []
+    
+    # 获取所有特征名称
+    all_feature_names = set()
+    for features in sample_features.values():
+        all_feature_names.update(features.keys())
+    
+    feature_names = sorted(all_feature_names)
+    
+    # 计算聚合特征
+    aggregated = []
+    
+    for feature_name in feature_names:
+        values = []
+        for features in sample_features.values():
+            value = features.get(feature_name, 0)
+            if isinstance(value, (int, float)) and not np.isnan(value):
+                values.append(value)
+        
+        if values:
+            # 计算统计特征
+            aggregated.extend([
+                np.mean(values),    # 均值
+                np.std(values),     # 标准差
+                np.max(values),     # 最大值
+                np.min(values),     # 最小值
+                len(values)         # 有效值数量
+            ])
+        else:
+            aggregated.extend([0, 0, 0, 0, 0])
+    
+    return aggregated
+
+def get_aggregated_feature_names():
+    """获取聚合特征的名称列表"""
+    # 这里需要根据实际的特征名称来构建
+    # 简化版本，实际使用时需要动态生成
+    base_features = [
+        'current_num_allocs', 'current_num_frees', 'current_size_alloc',
+        'current_size_free', 'current_net_memory', 'current_net_objects',
+        'alloc_trend', 'free_trend', 'memory_trend', 'alloc_mean',
+        'alloc_std', 'memory_mean', 'memory_std', 'window_length'
+    ]
+    
+    feature_names = []
+    for base_name in base_features:
+        for stat in ['mean', 'std', 'max', 'min', 'count']:
+            feature_names.append(f"{base_name}_{stat}")
+    
+    return feature_names

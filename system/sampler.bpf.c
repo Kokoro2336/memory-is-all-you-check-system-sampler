@@ -9,18 +9,19 @@
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
 #define LSAN_RUNNING 1
 #define LSAN_IDLE 0
+#define CHECK_FREQUENCY 5
 
 struct data_t {
     enum type {
-        MALLOC,       // malloc
-        CALLOC,       // calloc
-        REALLOC,      // realloc
-        FREE,        // kfree    
+        MALLOC,                 // malloc
+        CALLOC,                 // calloc
+        REALLOC,                // realloc
+        FREE,                   // kfree    
         OTHER,                  // Other types of allocations
     } alloc_type;               // Type of allocation
 
     u32 pid;                    // Process ID
-    char comm[256];              // Process name
+    char comm[256];             // Process name
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
@@ -132,7 +133,7 @@ int malloc_ret(struct pt_regs *ctx) {
     alloc_counter.update(&pid_key, &count);
     
     // 每100次分配触发一次检测
-    if (count % 1 == 0) {
+    if (count % CHECK_FREQUENCY == 0) {
         int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
         if (ret < 0) {
             bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
@@ -221,7 +222,7 @@ int calloc_ret(struct pt_regs *ctx) {
     alloc_counter.update(&pid_key, &count);
     
     // 每100次分配触发一次检测
-    if (count % 1 == 0) {
+    if (count % CHECK_FREQUENCY == 0) {
         int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
         if (ret < 0) {
             bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
@@ -322,7 +323,7 @@ int realloc_ret(struct pt_regs *ctx) {
     alloc_counter.update(&pid_key, &count);
     
     // 每100次分配触发一次检测
-    if (count % 1 == 0) {
+    if (count % CHECK_FREQUENCY == 0) {
         int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
         if (ret < 0) {
             bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
@@ -411,7 +412,7 @@ int munmap_exit(struct pt_regs *ctx) {
     alloc_counter.update(&pid_key, &count);
     
     // 每100次分配触发一次检测
-    if (count % 1 == 0) {
+    if (count % CHECK_FREQUENCY == 0) {
         int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
         if (ret < 0) {
             bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);

@@ -1,6 +1,77 @@
 #ifndef SAMPLER_H
 #define SAMPLER_H
 
+/*
+ * ============================================================================
+ * Public API for Instrumented Programs (e.g., SPEC CPU2006)
+ * ============================================================================
+ * This is the part that will be included by the benchmark code.
+ * It is minimal and has NO dependencies on other system headers to avoid
+ * compilation conflicts.
+ */
+
+#ifndef _BPF_SAMPLER_INTERNAL_
+
+#include <stdio.h> /* For fprintf */
+#include <unistd.h> /* For getpid() */
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <bpf/bpf.h>
+#include <bpf/libbpf.h>
+#include <linux/types.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <sys/file.h>
+#include <signal.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* 
+ * Declaration of the initialization function. The implementation will be in a 
+ * separate .c/.cpp file and linked with the final executable.
+ */
+int set_target_process(void);
+
+/* 
+ * Declaration of the signal handling setup function
+ */
+void setup_lsan_signal_handler(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+/* 
+ * The macro to be injected into the main function of the target programs.
+ */
+#define INJECTED_CODE   /* Set up LSAN signal handler and environment */ \
+                        setup_lsan_signal_handler(); \
+                        printf("MIAYC Sampler: Initializing monitoring for PID %d\n", getpid()); \
+                        /* Set the current process as the target process for sampling */ \
+                        if (set_target_process() != 0) {    \
+                            fprintf(stderr, "MIAYC Sampler: Failed to set the target process.\n");  \
+                        } else { \
+                            printf("MIAYC Sampler: Successfully initialized for PID %d\n", getpid()); \
+                        } \
+                        /* srand for randomly triggering free() */ \
+                        srand((unsigned int)time(NULL) ^ getpid());
+
+#endif /* _BPF_SAMPLER_INTERNAL_ */
+
+
+/*
+ * ============================================================================
+ * Internal Definitions for the Sampler Library
+ * ============================================================================
+ * This part is only used when compiling the sampler's own source code.
+ * It is guarded by _BPF_SAMPLER_INTERNAL_, which should be defined in the build flags
+ * for the sampler library.
+ */
+
+#ifdef _BPF_SAMPLER_INTERNAL_
+
 #define _GNU_SOURCE
 #include <time.h>
 #include <stdio.h>
@@ -36,10 +107,6 @@
 
 // LSAN detection signal (SIGRTMIN+1 = 35)
 #define LSAN_DETECTION_SIGNAL (SIGRTMIN+1)
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef unsigned long int u64;
 typedef unsigned int u32;
@@ -86,19 +153,6 @@ int call_lsan_leak_check(void);
 double calculate_leak_rate_from_lsan_output(void);
 void write_leak_rate_to_log(double leak_rate);
 
-#define INJECTED_CODE   /* Set up LSAN signal handler and environment */ \
-                        setup_lsan_signal_handler(); \
-                        setenv("LSAN_OPTIONS", "detect_leaks=1:print_stats=1:verbosity=1:log_path=./system/lsan_log/lsan", 1); \
-                        setenv("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=0:abort_on_error=0", 1); \
-                        printf("LSAN signal handler setup successfully for PID %d\n", getpid()); \
-                        /* Set the current process as the target process for sampling */ \
-                        if (set_target_process() != 0) {    \
-                            fprintf(stderr, "Failed to set the target process.\n");  \
-                            return 1;   \
-                        }   \
-
-#ifdef __cplusplus
-}
-#endif
+#endif /* _BPF_SAMPLER_INTERNAL_ */
 
 #endif /* SAMPLER_H */
