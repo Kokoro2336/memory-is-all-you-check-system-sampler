@@ -132,7 +132,7 @@ class BinOpSymExpr : public SymExprBase<Derived, K> {
 };
 
 // 二元运算符表达式
-enum class BinarySymExprOp { Add, Sub, Mul, Div };
+enum class BinarySymExprOp { Add, Sub, Mul, Div, And, Or, Xor, Shl, Shr, Mod };
 class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                                           BinarySymExprOp> {
    public:
@@ -147,8 +147,45 @@ class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                 return "*";
             case Op::Div:
                 return "/";
+            case Op::And:
+                return "&";
+            case Op::Or:
+                return "|";
+            case Op::Xor:
+                return "^";
+            case Op::Shl:
+                return "<<";
+            case Op::Shr:
+                return ">>";
+            case Op::Mod:
+                return "%";
             default:
                 return "UnknownOp";
+        }
+    }
+    template <typename T>
+    static T ApplyBinary(T lhs, T rhs, Op op) {
+        switch (op) {
+            case Op::Add:
+                return lhs + rhs;
+            case Op::Sub:
+                return lhs - rhs;
+            case Op::Mul:
+                return lhs * rhs;
+            case Op::Div:
+                return lhs / rhs;
+            case Op::And:
+                return lhs & rhs;
+            case Op::Or:
+                return lhs | rhs;
+            case Op::Xor:
+                return lhs ^ rhs;
+            case Op::Shl:
+                return lhs << rhs;
+            case Op::Shr:
+                return lhs >> rhs;
+            case Op::Mod:
+                return lhs % rhs;
         }
     }
 

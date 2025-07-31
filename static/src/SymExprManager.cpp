@@ -18,6 +18,22 @@ inline ConstType SymExprManager::BinTwoConst(ConstType lhs, ConstType rhs,
                 return 0;
             }
             return lhs / rhs;
+        case BinarySymExpr::Op::And:
+            return lhs & rhs;
+        case BinarySymExpr::Op::Or:
+            return lhs | rhs;
+        case BinarySymExpr::Op::Xor:
+            return lhs ^ rhs;
+        case BinarySymExpr::Op::Shl:
+            return lhs << rhs;
+        case BinarySymExpr::Op::Shr:
+            return lhs >> rhs;
+        case BinarySymExpr::Op::Mod:
+            if (rhs == 0) {
+                // 除以零的情况，返回一个未知的表达式
+                return 0;
+            }
+            return lhs % rhs;
         default:
             return 0;
     }
@@ -38,23 +54,33 @@ SymExprPtr SymExprManager::BinOneConst(const SymExprPtr& lhs, ConstType rhs,
             // 目前只考虑相同操作符合并
             if (bin_op == op) {
                 switch (op) {
-                    case BinarySymExpr::Op::Add:
-                        new_rhs += bin_rhs;  // 合并加法
+                    case BinarySymExpr::Op::Add:  // a + 1 + 2 = a + 3
+                    case BinarySymExpr::Op::Sub:  // a - 1 - 2 = a - 3
+                    case BinarySymExpr::Op::Shl:  // a << 1 << 2 = a << 3
+                    case BinarySymExpr::Op::Shr:  // a >> 1 >> 2 = a >> 3
+                        new_rhs += bin_rhs;
                         break;
-                    case BinarySymExpr::Op::Mul:
-                        new_rhs *= bin_rhs;  // 合并乘法
+                    case BinarySymExpr::Op::Mul:  // a * 2 * 3 = a * 6
+                    case BinarySymExpr::Op::Div:  // a / 2 / 3 = a / 6
+                        new_rhs *= bin_rhs;
                         break;
-                    case BinarySymExpr::Op::Sub:
-                        new_rhs = bin_rhs + new_rhs;  // 合并减法
+                    case BinarySymExpr::Op::And:  // a & 1 & 2 = a & (1 & 2)
+                        new_rhs &= bin_rhs;
                         break;
-                    case BinarySymExpr::Op::Div:
-                        new_rhs = bin_rhs * rhs;
+                    case BinarySymExpr::Op::Or:  // a | 1 | 2 = a | (1 | 2)
+                        new_rhs |= bin_rhs;      // 合并或操作
                         break;
+                    case BinarySymExpr::Op::Xor:  // a ^ 1 ^ 2 = a ^ (1 ^ 2)
+                        new_rhs ^= bin_rhs;       // 合并异或操作
+                        break;
+                    default:
+                        goto skip;  // 其他操作不处理
                 }
                 new_lhs = binary_expr->getLhs();  // 更新左表达式
             }
         }
     }
+skip:
     // 检查吸收性
     switch (op) {
         case BinarySymExpr::Op::Add:

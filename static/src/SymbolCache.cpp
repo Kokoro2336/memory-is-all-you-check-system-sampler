@@ -1,6 +1,7 @@
 #include "SymbolCache.h"
 #include "Log.h"
 #include "MemoryRegion.h"
+#include "SymExpr.h"
 
 namespace {
 int64_t unique_var_id = 0;
@@ -76,8 +77,16 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
             return left_expr * right_expr;
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
+        case BinarySymExpr::Op::And:
+            return left_expr && right_expr;
+        case BinarySymExpr::Op::Or:
+            return left_expr || right_expr;
+        case BinarySymExpr::Op::Xor:
+            return left_expr ^ right_expr;
+        case BinarySymExpr::Op::Mod:
+            return left_expr % right_expr;
         default:
-            LOG_ERROR("Unsupported BinarySymExpr kind");
+            LOG_ERROR("Unsupported BinarySymExpr operation");
             return z3::expr(ctx_);
     }
 }
@@ -85,21 +94,22 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
 z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
+
     switch (expr->getOp()) {
         case CompareSymExpr::Op::Eq:
             return left_expr == right_expr;
         case CompareSymExpr::Op::Ne:
             return left_expr != right_expr;
-        case CompareSymExpr::Op::Lt:
-            return left_expr < right_expr;
-        case CompareSymExpr::Op::Le:
-            return left_expr <= right_expr;
         case CompareSymExpr::Op::Gt:
             return left_expr > right_expr;
         case CompareSymExpr::Op::Ge:
             return left_expr >= right_expr;
+        case CompareSymExpr::Op::Lt:
+            return left_expr < right_expr;
+        case CompareSymExpr::Op::Le:
+            return left_expr <= right_expr;
         default:
-            LOG_ERROR("Unsupported CompareSymExpr kind");
+            LOG_ERROR("Unsupported CompareSymExpr operation");
             return z3::expr(ctx_);
     }
 }

@@ -35,10 +35,25 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::Mul:
             return BinarySymExpr::Op::Mul;
         case llvm::Instruction::UDiv:
+        case llvm::Instruction::SDiv:
             return BinarySymExpr::Op::Div;
+        case llvm::Instruction::URem:
+        case llvm::Instruction::SRem:
+            return BinarySymExpr::Op::Mod;
+        case llvm::Instruction::And:
+            return BinarySymExpr::Op::And;
+        case llvm::Instruction::Or:
+            return BinarySymExpr::Op::Or;
+        case llvm::Instruction::Xor:
+            return BinarySymExpr::Op::Xor;
+        case llvm::Instruction::Shl:
+            return BinarySymExpr::Op::Shl;
+        case llvm::Instruction::LShr:
+        case llvm::Instruction::AShr:
+            return BinarySymExpr::Op::Shr;  // AShr treated as logical shift
         default:
-            LOG_ERROR("Unsupported binary operation");
-            return BinarySymExpr::Op::Add;  // Default case
+            LOG_ERROR("Unsupported binary operation: {}", op);
+            return BinarySymExpr::Op::Add;  // Default case, should not happen
     }
 }
 

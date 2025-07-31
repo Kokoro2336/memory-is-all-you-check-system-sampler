@@ -155,11 +155,7 @@ void WorkList::initializeFunctionParameters(
         // 为每个参数创建未知符号
         SymExprPtr init_expr = nullptr;
         auto* arg_type = arg.getType();
-        if (auto* _ = llvm::dyn_cast<llvm::IntegerType>(arg_type)) {
-            // 整数类型参数 - 创建未知符号变量
-            init_expr = createVar(func);
-        } else if (llvm::isa<llvm::PointerType>(arg_type)) {
-
+        if (llvm::isa<llvm::PointerType>(arg_type)) {
             // 绑定一个未知指针和一个最小的区域
             auto region = createSymbolicRegion(nullptr, createConst(1));
             init_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
@@ -272,8 +268,7 @@ void WorkList::initializeGlobals() {
                 auto func_region =
                     createFunctionRegion(f, createConst(DL.getPointerSize()));
                 init_expr = createLoc(func_region);
-            } else if (auto* _ = llvm::dyn_cast<llvm::ConstantPointerNull>(
-                           initializer)) {
+            } else if (llvm::dyn_cast<llvm::ConstantPointerNull>(initializer)) {
                 // 空指针初始化
                 init_expr = createLoc(nullptr);
             } else {
