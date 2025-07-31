@@ -85,7 +85,7 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
         subregion_map;
     // 构建子区域map来获得高校的子区域查询
     for (const auto& [mem, sym] : store_.getMap()) {
-        if (sym->is<LocSymExpr>()) {
+        if (sym && sym->is<LocSymExpr>()) {
             auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);
             if (loc_sym->getRegion()) {
                 subregion_map[loc_sym->getRegion()].push_back(mem);
