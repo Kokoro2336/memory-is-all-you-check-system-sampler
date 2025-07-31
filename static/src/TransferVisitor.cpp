@@ -49,8 +49,9 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::Shl:
             return BinarySymExpr::Op::Shl;
         case llvm::Instruction::LShr:
+            return BinarySymExpr::Op::LShr;
         case llvm::Instruction::AShr:
-            return BinarySymExpr::Op::Shr;  // AShr treated as logical shift
+            return BinarySymExpr::Op::AShr;  // AShr treated as logical shift
         default:
             LOG_ERROR("Unsupported binary operation: {}", op);
             return BinarySymExpr::Op::Add;  // Default case, should not happen

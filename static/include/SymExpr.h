@@ -16,7 +16,7 @@ using SymExprPtr = std::shared_ptr<SymExpr>;
 // 符号表达式的基类
 class SymExpr {
    public:
-    enum class Kind { Const, Var, Binary, Compare, Loc };
+    enum class Kind { Const, Var, Binary, Compare, Loc, Unary };
 
     explicit SymExpr(Kind k, bool unknown = false);
     virtual ~SymExpr();
@@ -132,7 +132,19 @@ class BinOpSymExpr : public SymExprBase<Derived, K> {
 };
 
 // 二元运算符表达式
-enum class BinarySymExprOp { Add, Sub, Mul, Div, And, Or, Xor, Shl, Shr, Mod };
+enum class BinarySymExprOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    And,
+    Or,
+    Xor,
+    Shl,
+    AShr,
+    LShr,
+    Mod
+};
 class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                                           BinarySymExprOp> {
    public:
@@ -155,7 +167,8 @@ class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                 return "^";
             case Op::Shl:
                 return "<<";
-            case Op::Shr:
+            case Op::AShr:
+            case Op::LShr:
                 return ">>";
             case Op::Mod:
                 return "%";
@@ -182,7 +195,8 @@ class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                 return lhs ^ rhs;
             case Op::Shl:
                 return lhs << rhs;
-            case Op::Shr:
+            case Op::AShr:
+            case Op::LShr:
                 return lhs >> rhs;
             case Op::Mod:
                 return lhs % rhs;
@@ -224,6 +238,41 @@ class CompareSymExpr
         : BinOpSymExpr(lhs, rhs, op) {}
 };
 using CompareSymExprPtr = std::shared_ptr<CompareSymExpr>;
+
+// 单目运算符
+enum class UnarySymExprOp { Not, Neg, BitwiseNot };
+class UnarySymExpr : public SymExprBase<UnarySymExpr, SymExpr::Kind::Unary> {
+   public:
+    using Op = UnarySymExprOp;
+    std::string toString() const override {
+        return "([" + this->KindToString() + "] " + OptoString() + " " +
+               operand_->toString() + ")";
+    }
+    std::string OptoString() const {
+        switch (op_) {
+            case Op::Not:
+                return "!";
+            case Op::Neg:
+                return "-";
+            case Op::BitwiseNot:
+                return "~";
+            default:
+                return "UnknownOp";
+        }
+    }
+    Op getOp() const { return op_; }
+    SymExprPtr getOperand() const { return operand_; }
+
+    UnarySymExpr(Op op, const SymExprPtr& operand)
+        : SymExprBase<UnarySymExpr, SymExpr::Kind::Unary>(operand->unknown),
+          op_(op),
+          operand_(operand) {}
+
+   private:
+    Op op_;
+    SymExprPtr operand_;
+};
+using UnarySymExprPtr = std::shared_ptr<UnarySymExpr>;
 
 // 指针表达式
 class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {
