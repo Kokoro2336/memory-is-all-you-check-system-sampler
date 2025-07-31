@@ -38,6 +38,7 @@ class WorkList {
     WorkItem currentItem_;
     Solver solver_;
     TransferVisitor transferVisitor_{*this};
+    std::string currentInstructionDebugInfo_;  // 用于debug
 
     void processWorkItem(WorkItem& item);
     void processLoopHeader(WorkItem& item, llvm::Loop* l);

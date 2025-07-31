@@ -15,7 +15,19 @@
 #include "SymExpr.h"
 #include "SymExprManager.h"
 #include "utils.h"
-namespace {}  // namespace
+namespace {
+
+// 统计给定状态的大小
+void logStateSize(const ProgramState::ProgramStatePtr& state) {
+    auto env_size = state->getEnvMap().size();
+    auto store_size = state->getStore().size();
+    auto mallocated_size = state->getMallocedRegions().size();
+    auto freed_size = state->getFreedRegions().size();
+    LOG_DEBUG("Current state size: env={}, store={}, mallocated={}, freed={}",
+              env_size, store_size, mallocated_size, freed_size);
+}
+
+}  // namespace
 
 std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
     // 初始化全局变量
@@ -135,6 +147,8 @@ void WorkList::analyzeFunction(llvm::Function* func) {
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
     while (!workList_.empty()) {
         auto item = std::move(workList_.top());
+        // 统计当前状态的大小
+        logStateSize(item.getState());
         workList_.pop();
 
         auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
@@ -181,11 +195,12 @@ void WorkList::processWorkItem(WorkItem& item) {
     ProgramState::ProgramStatePtr state = item.getState();
     for (auto it = item.getNextIt(); it != bb->end(); ++it) {
         auto& i = *it;
-        LOG_DEBUG("Process instruction : {} ", getInstructionWithDebugInfo(&i));
+        currentInstructionDebugInfo_ = getInstructionWithDebugInfo(&i);
+        LOG_DEBUG("Process instruction : {} ", currentInstructionDebugInfo_);
         if (transferVisitor_.visitInst(i, &item)) {
             // 返回true表示需要退出当前基本块的处理(内联call , Branch , ret等等)
             LOG_DEBUG("Exit current work item after instruction : {}",
-                      getInstructionWithDebugInfo(&i));
+                      currentInstructionDebugInfo_);
             return;
         }
     }

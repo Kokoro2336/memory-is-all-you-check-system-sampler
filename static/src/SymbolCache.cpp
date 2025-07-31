@@ -78,9 +78,9 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
         case BinarySymExpr::Op::And:
-            return left_expr && right_expr;
+            return left_expr & right_expr;
         case BinarySymExpr::Op::Or:
-            return left_expr || right_expr;
+            return left_expr | right_expr;
         case BinarySymExpr::Op::Xor:
             return left_expr ^ right_expr;
         case BinarySymExpr::Op::Mod:
