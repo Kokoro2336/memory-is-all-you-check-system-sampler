@@ -3,7 +3,7 @@
 import sys, os, re, argparse, shutil, subprocess, pathlib, glob
 
 
-root_dir = str(pathlib.Path(__file__).parent)
+root_dir = str(pathlib.Path(__file__).parent.resolve())
 
 
 def cpu2006_print(string):
@@ -340,10 +340,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     # 确定CPU2006目录
-    if os.path.isabs(args.cpu2006_dir):
-        cpu2006_dir = args.cpu2006_dir
-    else:
-        cpu2006_dir = os.path.join(root_dir, args.cpu2006_dir)
+    cpu2006_dir = os.path.abspath(args.cpu2006_dir)
+
     
     benchspec_dir = os.path.join(cpu2006_dir, "benchspec", "CPU2006")
     

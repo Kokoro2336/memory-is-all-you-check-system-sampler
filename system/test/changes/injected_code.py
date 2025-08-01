@@ -72,41 +72,175 @@ def inject_code_to_single_benchmark(benchmarks_dir, benchmark_dir, random_free=F
     
     print(f"Processing benchmark: {benchmark_dir}")
     
-    # 读取object.pm文件获取源文件列表
-    object_pm_path = os.path.join(benchmark_path, "Spec", "object.pm")
-    main_files = find_main_files_from_object_pm(object_pm_path, src_dir)
+    # 对于SPEC CPU2006，我们强制使用预定义的映射来查找主文件
+    main_files = find_main_files_fallback(src_dir)
     
     if not main_files:
-        # 如果没找到object.pm或解析失败，尝试查找常见的main文件
-        main_files = find_main_files_fallback(src_dir)
-    
-    if not main_files:
-        print(f"Warning: No main files found for {benchmark_dir}")
+        print(f"ERROR: No main file mapping found for {benchmark_dir} in the script's dictionary.")
+        print("Please update the 'benchmark_to_main_files' dictionary in 'find_main_files_fallback'.")
         return
-    
+
     print(f"Found {len(main_files)} main file(s) in {benchmark_dir}: {[os.path.basename(f) for f in main_files]}")
     
-    if random_free:
-        # Random free mode: 注入所有源文件
-        all_c_files = []
-        for file in os.listdir(src_dir):
-            if file.endswith('.c'):
-                file_path = os.path.join(src_dir, file)
-                all_c_files.append(file_path)
+    # Normal mode: 只在main文件中注入代码
+    for main_file in main_files:
+        inject_code_to_file(main_file, random_free)
+
+
+def find_main_files_fallback(src_dir):
+    """通过预定义的映射查找包含main函数的文件。"""
+    
+    # benchmark名称到其主程序文件的映射
+    # 这是查找主文件的权威来源
+    benchmark_to_main_files = {
+        '401.bzip2': ['spec.c'],
+        '403.gcc': ['main.c'],
+        '429.mcf': ['mcf.c'],
+        '433.milc': ['main.c'],
+        '444.namd': ['main.C'],
+        '445.gobmk': ['main.c'],
+        '450.soplex': ['main.cc'],
+        '453.povray': ['main.cpp'],
+        '456.hmmer': ['main.c'],
+        '458.sjeng': ['main.c'],
+        '462.libquantum': ['main.c'],
+        '464.h264ref': ['h264.c'],
+        '470.lbm': ['main.c'],
+        '471.omnetpp': ['main.cc'],
+        '473.astar': ['main.cc'],
+        '482.sphinx3': ['main.c'],
+        '483.xalancbmk': ['Xalan.cpp'],
+        # Fortran benchmarks
+        '410.bwaves': ['main.f'],
+        '416.gamess': ['gamess.f'],
+        '434.zeusmp': ['zeusmp.f'],
+        '435.gromacs': ['main.f'],
+        '436.cactusADM': ['main.F'],
+        '437.leslie3d': ['main.f'],
+        '447.dealII': ['main.cc'],
+        '454.calculix': ['calculix.f'],
+        '459.GemsFDTD': ['main.f'],
+        '465.tonto': ['tonto.f'],
+        '481.wrf': ['main.f']
+    }
+    
+    # 从src_dir路径中提取benchmark的名称
+    benchmark_name = os.path.basename(os.path.dirname(src_dir))
+    main_filenames = benchmark_to_main_files.get(benchmark_name)
+    
+    if not main_filenames:
+        return []
+
+    found_files = []
+    for main_filename in main_filenames:
+        file_path = os.path.join(src_dir, main_filename)
+        if os.path.exists(file_path):
+            found_files.append(file_path)
+        else:
+            print(f"Warning: Mapped main file {file_path} does not exist.")
+            
+    # 我们信任此映射，不再调用has_main_function
+    return found_files
+
+
+def find_main_files_from_object_pm(object_pm_path, src_dir):
+    """
+    (DEPRECATED for main file finding, can be used for other purposes)
+    从object.pm文件中找到main函数所在的源文件
+    """
+    main_files = []
+    
+    if not os.path.exists(object_pm_path):
+        return main_files
+    
+    try:
+        with open(object_pm_path, 'r') as f:
+            content = f.read()
         
-        print(f"Random free mode: processing all {len(all_c_files)} C files in {benchmark_dir}")
+        # 解析@sources数组
+        sources_match = re.search(r'@sources\s*=\s*qw\((.*?)\);', content, re.DOTALL)
+        if not sources_match:
+            # 尝试另一种格式
+            sources_match = re.search(r'@sources\s*=\s*\((.*?)\);', content, re.DOTALL)
         
-        # 首先在main文件中注入正常代码（sampler.h + INJECTED_CODE）
-        for main_file in main_files:
-            inject_code_to_file(main_file, random_free=False)  # 先进行正常注入
-        
-        # 然后在所有文件（包括main文件）中进行random free注入
-        for c_file in all_c_files:
-            inject_random_free_only(c_file)
-    else:
-        # Normal mode: 只在main文件中注入代码
-        for main_file in main_files:
-            inject_code_to_file(main_file, random_free)
+        if sources_match:
+            sources_text = sources_match.group(1)
+            # 提取所有源文件名
+            source_files = re.findall(r'(\w+\.c)', sources_text)
+            
+            # 优先检查 'spec.c'
+            if 'spec.c' in source_files:
+                file_path = os.path.join(src_dir, 'spec.c')
+                if os.path.exists(file_path) and has_main_function(file_path):
+                    return [file_path]  # 找到spec.c，立即返回
+
+            # 如果没有spec.c，再检查其他文件
+            for source_file in source_files:
+                file_path = os.path.join(src_dir, source_file)
+                if os.path.exists(file_path) and has_main_function(file_path):
+                    print(f"Found main in {source_file}, returning.")
+                    return [file_path] # 找到任何一个main文件就返回
+    
+    except Exception as e:
+        print(f"Error parsing {object_pm_path}: {e}")
+    
+    return []
+
+
+def find_main_files_fallback(src_dir):
+    """通过预定义的映射查找包含main函数的文件。"""
+    
+    # benchmark名称到其主程序文件的映射
+    # 这是查找主文件的权威来源
+    benchmark_to_main_files = {
+        '401.bzip2': ['spec.c'],
+        '403.gcc': ['main.c'],
+        '429.mcf': ['mcf.c'],
+        '433.milc': ['main.c'],
+        '444.namd': ['main.C'],
+        '445.gobmk': ['main.c'],
+        '450.soplex': ['main.cc'],
+        '453.povray': ['main.cpp'],
+        '456.hmmer': ['main.c'],
+        '458.sjeng': ['main.c'],
+        '462.libquantum': ['main.c'],
+        '464.h264ref': ['h264.c'],
+        '470.lbm': ['main.c'],
+        '471.omnetpp': ['main.cc'],
+        '473.astar': ['main.cc'],
+        '482.sphinx3': ['main.c'],
+        '483.xalancbmk': ['Xalan.cpp'],
+        # Fortran benchmarks
+        '410.bwaves': ['main.f'],
+        '416.gamess': ['gamess.f'],
+        '434.zeusmp': ['zeusmp.f'],
+        '435.gromacs': ['main.f'],
+        '436.cactusADM': ['main.F'],
+        '437.leslie3d': ['main.f'],
+        '447.dealII': ['main.cc'],
+        '454.calculix': ['calculix.f'],
+        '459.GemsFDTD': ['main.f'],
+        '465.tonto': ['tonto.f'],
+        '481.wrf': ['main.f']
+    }
+    
+    # 从src_dir路径中提取benchmark的名称
+    benchmark_name = os.path.basename(os.path.dirname(src_dir))
+    main_filenames = benchmark_to_main_files.get(benchmark_name)
+    
+    if not main_filenames:
+        return []
+
+    found_files = []
+    for main_filename in main_filenames:
+        file_path = os.path.join(src_dir, main_filename)
+        if os.path.exists(file_path):
+            found_files.append(file_path)
+        else:
+            print(f"Warning: Mapped main file {file_path} does not exist.")
+            
+    # 我们信任此映射，不再调用has_main_function
+    return found_files
 
 def find_main_files_from_object_pm(object_pm_path, src_dir):
     """从object.pm文件中找到main函数所在的源文件"""
@@ -158,41 +292,93 @@ def find_main_files_from_object_pm(object_pm_path, src_dir):
     return main_files
 
 def find_main_files_fallback(src_dir):
-    """当无法从object.pm解析时，查找包含main函数的文件"""
-    main_files = []
+    """当无法从object.pm解析时，通过预定义的映射查找包含main函数的文件。"""
     
-    # 常见的main文件名 - 优先使用这些文件
-    common_main_files = ['main.c', 'spec.c', 'bzip2.c', 'mcf.c']
+    # benchmark名称到其主程序文件的映射
+    # key是benchmark目录名中数字和名称的部分
+    benchmark_to_main_file = {
+        '401.bzip2': 'spec.c',
+        '403.gcc': 'main.c',
+        '429.mcf': 'mcf.c',
+        '433.milc': 'main.c',
+        '444.namd': 'main.C',
+        '445.gobmk': 'main.c',
+        '450.soplex': 'main.cc',
+        '453.povray': 'main.cpp',
+        '456.hmmer': 'main.c',
+        '458.sjeng': 'main.c',
+        '462.libquantum': 'main.c',
+        '464.h264ref': 'h264.c',
+        '470.lbm': 'main.c',
+        '471.omnetpp': 'main.cc',
+        '473.astar': 'main.cc',
+        '482.sphinx3': 'main.c',
+        '483.xalancbmk': 'Xalan.cpp',
+        # Fortran benchmarks - a full list might be needed if they are ever processed
+        '410.bwaves': 'main.f',
+        '416.gamess': 'gamess.f',
+        '434.zeusmp': 'zeusmp.f',
+        '435.gromacs': 'main.f',
+        '436.cactusADM': 'main.F',
+        '437.leslie3d': 'main.f',
+        '447.dealII': 'main.cc',
+        '454.calculix': 'calculix.f',
+        '459.GemsFDTD': 'main.f',
+        '465.tonto': 'tonto.f',
+        '481.wrf': 'main.f'
+    }
     
-    # 首先检查常见的main文件名
+    # 从src_dir路径中提取benchmark的名称
+    # e.g., /path/to/benchspec/CPU2006/401.bzip2/src -> 401.bzip2
+    benchmark_name = os.path.basename(os.path.dirname(src_dir))
+
+    main_filename = benchmark_to_main_file.get(benchmark_name)
+    
+    if main_filename:
+        file_path = os.path.join(src_dir, main_filename)
+        if os.path.exists(file_path) and has_main_function(file_path):
+            print(f"Found main function in '{main_filename}' for benchmark '{benchmark_name}' via predefined map.")
+            return [file_path]
+        else:
+            print(f"Warning: Predefined main file '{main_filename}' not found or has no main function for '{benchmark_name}'.")
+
+    # 如果映射中没有或者文件不存在，则退回到原来的通用搜索逻辑
+    print(f"Warning: No predefined main file for '{benchmark_name}', falling back to generic search.")
+    
+    # 常见的main文件名 - 优先使用这些文件, spec.c 具有最高优先级
+    common_main_files = ['spec.c', 'main.c', 'bzip2.c', 'mcf.c', 'control.c']
+    
+    # 首先检查常见的main文件名，找到第一个就返回
     for filename in common_main_files:
         file_path = os.path.join(src_dir, filename)
         if os.path.exists(file_path) and has_main_function(file_path):
-            main_files.append(file_path)
-    
-    # 如果在常见文件中找到了main函数，就不再搜索其他文件
-    if main_files:
-        return main_files
+            print(f"Found main function in '{filename}' via fallback, selecting it for injection.")
+            return [file_path]
     
     # 只有在常见文件中没有找到main函数时，才搜索所有.c文件
     print(f"Warning: No main function found in common files, searching all .c files in {src_dir}")
     for file in os.listdir(src_dir):
-        if file.endswith('.c'):
+        if file.endswith(('.c', '.C', '.cc', '.cpp', '.cxx')):
             file_path = os.path.join(src_dir, file)
             if has_main_function(file_path):
-                main_files.append(file_path)
+                print(f"Warning: Found main function in non-common file: {os.path.basename(file_path)}. Injecting it.")
+                return [file_path]
     
-    return main_files
+    return []
 
 def has_main_function(file_path):
     """检查文件是否包含main函数"""
     try:
-        with open(file_path, 'r') as f:
+        # 对于Fortran文件，我们假设它们包含主程序，暂时不进行检查
+        if file_path.endswith(('.f', '.F', '.f90', '.F90')):
+            return True
+            
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
             content = f.read()
         
         # 查找main函数的多种可能形式
         main_patterns = [
-            # 现代C函数定义
+            # 现代C/C++函数定义
             r'\bint\s+main\s*\([^)]*\)\s*{',
             r'\bvoid\s+main\s*\([^)]*\)\s*{',
             r'\bmain\s*\([^)]*\)\s*{',

@@ -228,7 +228,7 @@ def main():
     parser.add_argument(
         "--random-free",
         action="store_true",
-        help="Replace free() calls with probabilistic free() to introduce controlled memory leaks (50% probability).",
+        help="Replace free() calls with probabilistic free() to introduce controlled memory leaks (50%% probability).",
     )
     parser.add_argument(
         "--ahead",
@@ -755,18 +755,67 @@ def run_cpu2006_executables(args, report_dir):
         print_error(f"Binary directory not found: {bin_dir}")
         sys.exit(1)
     
-    # Find all compiled benchmarks
-    benchmark_dirs = []
-    for item in os.listdir(bin_dir):
-        item_path = os.path.join(bin_dir, item)
-        if os.path.isdir(item_path):
-            benchmark_dirs.append(item)
-    
-    if not benchmark_dirs:
-        print_error("No compiled benchmarks found")
-        sys.exit(1)
-    
-    print_info(f"Found {len(benchmark_dirs)} compiled benchmark(s): {', '.join(benchmark_dirs)}")
+    # Determine which benchmarks to run based on user specification
+    if args.all_cpu2006:
+        # Find all compiled benchmarks when --all-cpu2006 is specified
+        benchmark_dirs = []
+        for item in os.listdir(bin_dir):
+            item_path = os.path.join(bin_dir, item)
+            if os.path.isdir(item_path):
+                benchmark_dirs.append(item)
+        
+        if not benchmark_dirs:
+            print_error("No compiled benchmarks found")
+            sys.exit(1)
+        
+        print_info(f"Running all compiled benchmarks: {', '.join(benchmark_dirs)}")
+    else:
+        # Only run the specifically requested benchmarks
+        benchmark_dirs = []
+        requested_benchmarks = args.benchmarks
+        
+        for benchmark in requested_benchmarks:
+            # Handle both full names (e.g., "403.gcc") and short names (e.g., "gcc")
+            # test_bin directories use short names like "gcc", "sjeng", etc.
+            benchmark_dir = None
+            
+            # First try the exact name (for cases where user provides short name directly)
+            exact_path = os.path.join(bin_dir, benchmark)
+            if os.path.isdir(exact_path):
+                benchmark_dir = benchmark
+            else:
+                # Try to extract short name from full benchmark name (e.g., "403.gcc" -> "gcc")
+                if '.' in benchmark:
+                    short_name = benchmark.split('.')[-1]  # Extract part after the last dot
+                    short_path = os.path.join(bin_dir, short_name)
+                    if os.path.isdir(short_path):
+                        benchmark_dir = short_name
+                
+                # If still not found, try to find a matching directory
+                if not benchmark_dir:
+                    for item in os.listdir(bin_dir):
+                        item_path = os.path.join(bin_dir, item)
+                        if os.path.isdir(item_path):
+                            # Check if the item matches the benchmark name or is contained in it
+                            if (item == benchmark or 
+                                benchmark.endswith(f'.{item}') or
+                                item in benchmark):
+                                benchmark_dir = item
+                                break
+            
+            if benchmark_dir:
+                benchmark_dirs.append(benchmark_dir)
+                print_info(f"Found compiled benchmark: {benchmark} -> {benchmark_dir}")
+            else:
+                print_error(f"Requested benchmark '{benchmark}' not found in compiled binaries")
+                print_info(f"Available compiled benchmarks in {bin_dir}:")
+                available = [item for item in os.listdir(bin_dir) 
+                           if os.path.isdir(os.path.join(bin_dir, item))]
+                for available_benchmark in available:
+                    print_info(f"  - {available_benchmark}")
+                sys.exit(1)
+        
+        print_info(f"Running specified benchmark(s): {', '.join(benchmark_dirs)}")
     
     # Run each benchmark
     for i, benchmark_name in enumerate(benchmark_dirs, 1):
@@ -900,6 +949,226 @@ def run_cpu2006_executables(args, report_dir):
                     print_info(f"  ⏰ {exe_name} optimization timed out after 60 seconds")
                 except Exception as e:
                     print_error(f"  ✗ {exe_name} optimization failed: {e}")
+            
+            # Special handling for 458.sjeng (benchmark_name might be just "sjeng"):
+            # Use SPEC standard input files for chess engine testing
+            elif benchmark_name == "sjeng" and exe_name == "sjeng":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "458.sjeng" if benchmark_name == "sjeng" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/test.txt")
+                train_input = os.path.join(bench_dir, "data/train/input/train.txt")
+                test_output = os.path.join(bench_dir, "data/test/output/test.out")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_file_path = test_output
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_file_path = test_output
+                else:
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using input file: {input_file_path}")
+                print_info(f"  Expected output file: {output_file_path}")
+
+                run_cmd = [executable, input_file_path]
+                print_info(f"  Sjeng chess engine command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_chess.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        result = subprocess.run(
+                            run_cmd,
+                            stdout=f,
+                            stderr=f,
+                            cwd=exe_dir,  # Run in executable's directory
+                            timeout=45,   # Chess analysis might take some time
+                            text=True
+                        )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} chess analysis completed successfully")
+                        # Check if any output was generated (sjeng might generate analysis output)
+                        if os.path.getsize(log_file) > 0:
+                            print_info(f"  ✓ Analysis output generated in log file")
+                        else:
+                            print_info(f"  ⚠ No analysis output generated")
+                    else:
+                        print_info(f"  ⚠ {exe_name} chess analysis exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} chess analysis timed out after 45 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} chess analysis failed: {e}")
+            
+            # Special handling for 433.milc (benchmark_name might be just "milc"):
+            # Use SPEC standard input files for lattice QCD simulation
+            elif benchmark_name == "milc" and exe_name == "milc":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "433.milc" if benchmark_name == "milc" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/su3imp.in")
+                train_input = os.path.join(bench_dir, "data/train/input/su3imp.in")
+                test_output = os.path.join(bench_dir, "data/test/output/su3imp.out")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_file_path = test_output
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_file_path = test_output
+                else:
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using input file: {input_file_path}")
+                print_info(f"  Expected output file: {output_file_path}")
+
+                run_cmd = [executable]
+                print_info(f"  MILC lattice QCD command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_lattice.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        with open(input_file_path, "r") as input_f:
+                            result = subprocess.run(
+                                run_cmd,
+                                stdin=input_f,   # Redirect input file to stdin
+                                stdout=f,        # Capture stdout to log file
+                                stderr=f,        # Capture stderr to log file
+                                cwd=exe_dir,     # Run in executable's directory
+                                timeout=90,      # MILC simulation might take some time
+                                text=True
+                            )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} lattice QCD simulation completed successfully")
+                        # Check if meaningful output was generated
+                        if os.path.getsize(log_file) > 100:  # More than just startup messages
+                            print_info(f"  ✓ Simulation output generated in log file")
+                        else:
+                            print_info(f"  ⚠ Limited simulation output generated")
+                    else:
+                        print_info(f"  ⚠ {exe_name} simulation exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} simulation timed out after 90 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} simulation failed: {e}")
+            
+            # Special handling for 401.bzip2 (benchmark_name might be just "bzip2"):
+            # Use SPEC standard input files for compression/decompression testing
+            elif benchmark_name == "bzip2" and exe_name == "bzip2":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "401.bzip2" if benchmark_name == "bzip2" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_control = os.path.join(bench_dir, "data/test/input/control")
+                train_control = os.path.join(bench_dir, "data/train/input/control")
+                
+                if os.path.exists(test_control):
+                    control_file = test_control
+                    input_dir = os.path.join(bench_dir, "data/test/input")
+                elif os.path.exists(train_control):
+                    control_file = train_control
+                    input_dir = os.path.join(bench_dir, "data/train/input")
+                else:
+                    print_error(f"  No control file found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using control file: {control_file}")
+                print_info(f"  Input directory: {input_dir}")
+
+                # Read control file to get list of files to process
+                try:
+                    with open(control_file, 'r') as f:
+                        control_lines = f.read().strip().split('\n')
+                    
+                    success_count = 0
+                    total_files = len([line for line in control_lines if line.strip() and not line.strip().startswith('#')])
+                    
+                    for line in control_lines:
+                        line = line.strip()
+                        if not line or line.startswith('#'):
+                            continue
+                        
+                        parts = line.split()
+                        if len(parts) >= 2:
+                            filename = parts[0]
+                            size_mb = parts[1]
+                            
+                            # Copy input file to executable directory for processing
+                            input_file = os.path.join(input_dir, filename)
+                            local_input = os.path.join(exe_dir, filename)
+                            
+                            if not os.path.exists(input_file):
+                                print_info(f"    ⚠ Input file not found: {input_file}")
+                                continue
+                            
+                            # Copy input file to working directory
+                            try:
+                                import shutil
+                                shutil.copy2(input_file, local_input)
+                                print_info(f"    Copied {input_file} to {local_input}")
+                            except Exception as e:
+                                print_error(f"    ✗ Failed to copy input file: {e}")
+                                continue
+                            
+                            # BZIP2 command: bzip2 filename size_mb
+                            run_cmd = [executable, filename, size_mb]
+                            print_info(f"    BZIP2 command: {' '.join(run_cmd)}")
+                            
+                            log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_{filename}_{size_mb}MB.log")
+                            
+                            try:
+                                with open(log_file, "w") as f:
+                                    result = subprocess.run(
+                                        run_cmd,
+                                        stdout=f,
+                                        stderr=f,
+                                        cwd=exe_dir,  # Run in executable's directory
+                                        timeout=120,  # Give more time for larger files
+                                        text=True
+                                    )
+                                
+                                if result.returncode == 0:
+                                    print_info(f"    ✓ {filename} ({size_mb}MB) processed successfully")
+                                    success_count += 1
+                                    
+                                    # Check if output file was created
+                                    output_file = os.path.join(exe_dir, f"{filename}.out")
+                                    if os.path.exists(output_file):
+                                        print_info(f"    ✓ Output file created: {output_file}")
+                                    else:
+                                        print_info(f"    ℹ No output file created (data processed in memory)")
+                                else:
+                                    print_info(f"    ⚠ {filename} processing exited with code {result.returncode}")
+                            except subprocess.TimeoutExpired:
+                                print_info(f"    ⏰ {filename} processing timed out after 120 seconds")
+                            except Exception as e:
+                                print_error(f"    ✗ {filename} processing failed: {e}")
+                            finally:
+                                # Clean up local input file
+                                if os.path.exists(local_input):
+                                    try:
+                                        os.remove(local_input)
+                                    except:
+                                        pass
+                    
+                    print_info(f"  BZIP2 processing summary: {success_count}/{total_files} files processed successfully")
+                    
+                except Exception as e:
+                    print_error(f"  ✗ Failed to read control file {control_file}: {e}")
             
             else:
                 # Standard execution for other benchmarks
