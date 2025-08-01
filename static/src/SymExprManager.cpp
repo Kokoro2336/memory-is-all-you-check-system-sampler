@@ -26,7 +26,8 @@ inline ConstType SymExprManager::BinTwoConst(ConstType lhs, ConstType rhs,
             return lhs ^ rhs;
         case BinarySymExpr::Op::Shl:
             return lhs << rhs;
-        case BinarySymExpr::Op::Shr:
+        case BinarySymExpr::Op::AShr:
+        case BinarySymExpr::Op::LShr:
             return lhs >> rhs;
         case BinarySymExpr::Op::Mod:
             if (rhs == 0) {
@@ -54,10 +55,11 @@ SymExprPtr SymExprManager::BinOneConst(const SymExprPtr& lhs, ConstType rhs,
             // 目前只考虑相同操作符合并
             if (bin_op == op) {
                 switch (op) {
-                    case BinarySymExpr::Op::Add:  // a + 1 + 2 = a + 3
-                    case BinarySymExpr::Op::Sub:  // a - 1 - 2 = a - 3
-                    case BinarySymExpr::Op::Shl:  // a << 1 << 2 = a << 3
-                    case BinarySymExpr::Op::Shr:  // a >> 1 >> 2 = a >> 3
+                    case BinarySymExpr::Op::Add:   // a + 1 + 2 = a + 3
+                    case BinarySymExpr::Op::Sub:   // a - 1 - 2 = a - 3
+                    case BinarySymExpr::Op::Shl:   // a << 1 << 2 = a << 3
+                    case BinarySymExpr::Op::LShr:  // a >> 1 >> 2 = a >> 3
+                    case BinarySymExpr::Op::AShr:
                         new_rhs += bin_rhs;
                         break;
                     case BinarySymExpr::Op::Mul:  // a * 2 * 3 = a * 6

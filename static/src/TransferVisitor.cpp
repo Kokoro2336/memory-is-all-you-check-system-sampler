@@ -49,8 +49,9 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::Shl:
             return BinarySymExpr::Op::Shl;
         case llvm::Instruction::LShr:
+            return BinarySymExpr::Op::LShr;
         case llvm::Instruction::AShr:
-            return BinarySymExpr::Op::Shr;  // AShr treated as logical shift
+            return BinarySymExpr::Op::AShr;  // AShr treated as logical shift
         default:
             LOG_ERROR("Unsupported binary operation: {}", op);
             return BinarySymExpr::Op::Add;  // Default case, should not happen
@@ -535,12 +536,23 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
                  callee->getName().str());
         return;  // 避免递归调用
     }
-    auto callee_state = std::make_shared<ProgramState>(*ps_);
+    // 创建一个全新的空状态
+    auto callee_state = std::make_shared<ProgramState>(ps_);
+    // auto callee_state = std::make_shared<ProgramState>(*ps_);
     // 2) 绑定参数
     unsigned idx = 0;
     for (auto& formal : callee->args()) {
         auto* actual = call->getArgOperand(idx++);
-        callee_state->envBind(&formal, callee_state->value2SymExpr(actual));
+        // 把父状态的实际参数绑定为子状态的实际参数
+        auto actual_expr = ps_->value2SymExpr(actual);
+        callee_state->envBind(&formal, actual_expr);
+        // 检测是否为指针
+        if (actual_expr->is<LocSymExpr>()) {
+            auto loc_expr = std::static_pointer_cast<LocSymExpr>(actual_expr);
+            auto region = loc_expr->getRegion();
+            if (region)
+                callee_state->markEscaping(region);
+        }
     }
 
     CallFrame frame;
@@ -571,13 +583,14 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
               frame.callInst->getFunction()->getName().str());
     currentItem_->callStack.pop_back();
     // 2) 获取返回值
-    if (ret->getReturnValue()) {
-        auto ret_val = ps->value2SymExpr(ret->getReturnValue());
-        // 3) 绑定返回值
-        ps->envBind(frame.callInst, ret_val);
+    auto* ret_value = ret->getReturnValue();
+    ps->cleanDeadSymbols(ret_value);
+    auto new_state = ps->mergeToParent();
+    if (ret_value) {
+        new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));
     }
     // 4) 恢复状态
-    workList_.addWork(ps, currentItem_->callStack, frame.callState);
+    workList_.addWork(new_state, currentItem_->callStack, frame.callState);
 }
 
 void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {

@@ -7,7 +7,7 @@ main
 .vscode
 static/bin
 OSProject248
-miayc
+miayc*
 logs
 *.log
 psw

@@ -27,5 +27,11 @@ class BindMap {
 
     void clear() { map_.clear(); }
 
-    auto& getMap() const { return map_; }
+    auto& getMap() { return map_; }
+
+    void merge(const BindMap& other) {
+        map_.insert(other.map_.begin(), other.map_.end());
+    }
+
+    std::size_t size() const { return map_.size(); }
 };

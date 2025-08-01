@@ -30,6 +30,17 @@ struct hash<std::tuple<CompareSymExprOp, unsigned int, unsigned int>> {
         return h1 ^ (h2 << 1) ^ (h3 << 2);
     }
 };
+
+template <>
+struct hash<std::pair<UnarySymExprOp, unsigned int>> {
+    size_t operator()(
+        const std::pair<UnarySymExprOp, unsigned int>& key) const {
+        size_t h1 = std::hash<UnarySymExprOp>{}(key.first);
+        size_t h2 = std::hash<unsigned int>{}(key.second);
+        // 简单组合哈希
+        return h1 ^ (h2 << 1);
+    }
+};
 }  // namespace std
 
 // 全局单例的工厂类，拥有缓存与化简功能
@@ -55,7 +66,7 @@ class SymExprManager {
     }
 
     // 创建变量表达式
-    SymExprPtr createVar(const llvm::Value* value) {
+    static SymExprPtr createVar(const llvm::Value* value) {
         auto expr = std::make_shared<VarSymExpr>(value);
         return expr;
     }
@@ -78,8 +89,18 @@ class SymExprManager {
 
     // 创建比较表达式（用于条件判断）
     SymExprPtr createCompare(const CompareSymExprPtr& cond, bool isTrue) {
-        return createCompare(cond, isTrue ? createConst(1) : createConst(0),
-                             CompareSymExprOp::Eq);
+        return isTrue ? cond : createUnary(cond, UnarySymExpr::Op::Not);
+    }
+
+    // 创建单目运算符表达式
+    SymExprPtr createUnary(const SymExprPtr& expr, UnarySymExprOp op) {
+        UnaryKey key(op, expr->getId());
+        auto it = unaryCache_.find(key);
+        if (it != unaryCache_.end())
+            return it->second;
+        auto unary_expr = std::make_shared<UnarySymExpr>(op, expr);
+        unaryCache_[key] = unary_expr;
+        return unary_expr;
     }
 
     // 创建指针表达式
@@ -101,6 +122,7 @@ class SymExprManager {
    private:
     using BinaryKey = std::tuple<BinarySymExpr::Op, IdType, IdType>;
     using CompareKey = std::tuple<CompareSymExpr::Op, IdType, IdType>;
+    using UnaryKey = std::pair<UnarySymExprOp, IdType>;
 
     // 传入不能化简的lhs和rhs，缓存或拿取BinarySym
     SymExprPtr getBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
@@ -127,6 +149,7 @@ class SymExprManager {
     std::unordered_map<BinaryKey, SymExprPtr> binaryCache_;
     std::unordered_map<CompareKey, SymExprPtr> compareCache_;
     std::unordered_map<MemoryRegion*, LocSymExprPtr> locCache_;
+    std::unordered_map<UnaryKey, SymExprPtr> unaryCache_;
 };
 #define SYM_EXPR_MANAGER SymExprManager::getInstance()
 
@@ -152,4 +175,7 @@ inline SymExprPtr createLoc(
     const MemoryRegionPtr& region,
     LocSymExpr::State state = LocSymExpr::State::CONFIRMED) {
     return SYM_EXPR_MANAGER.createLoc(region, state);
+}
+inline SymExprPtr createUnary(const SymExprPtr& expr, UnarySymExprOp op) {
+    return SYM_EXPR_MANAGER.createUnary(expr, op);
 }
