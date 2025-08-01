@@ -1,5 +1,6 @@
 #pragma once
 
+#include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -15,7 +16,7 @@ using SymExprPtr = std::shared_ptr<SymExpr>;
 // 符号表达式的基类
 class SymExpr {
    public:
-    enum class Kind { Const, Var, Binary, Compare, Loc, Range };
+    enum class Kind { Const, Var, Binary, Compare, Loc, Unary };
 
     explicit SymExpr(Kind k, bool unknown = false);
     virtual ~SymExpr();
@@ -49,8 +50,6 @@ inline std::string KindToString(SymExpr::Kind kind) {
             return "Compare";
         case SymExpr::Kind::Loc:
             return "Loc";
-        case SymExpr::Kind::Range:
-            return "Range";
         default:
             return "Unknown";
     }
@@ -88,18 +87,17 @@ using ConstSymExprPtr = std::shared_ptr<ConstSymExpr>;
 // 变量表达式
 class VarSymExpr : public SymExprBase<VarSymExpr, SymExpr::Kind::Var> {
    public:
-    VarSymExpr() : SymExprBase(true), name_("Unnamed Var") {}
-    explicit VarSymExpr(std::string name)
-        : SymExprBase(true), name_(std::move(name)) {}
+    explicit VarSymExpr(const llvm::Value* value)
+        : SymExprBase(true), value_(value) {}
     ~VarSymExpr() override = default;
 
     std::string toString() const override {
-        return "([Var] name : " + name_ + ")";
+        return "([Var] name : " + std::to_string(getId()) + ")";
     }
-    std::string getName() const { return name_; }
+    const llvm::Value* getValue() const { return value_; }
 
    private:
-    std::string name_;
+    const llvm::Value* value_ = nullptr;  // 可选的LLVM值引用
 };
 using VarSymExprPtr = std::shared_ptr<VarSymExpr>;
 
@@ -120,7 +118,7 @@ class BinOpSymExpr : public SymExprBase<Derived, K> {
     friend Derived;
 
    protected:
-    BinOpSymExpr(OpEnum op, const SymExprPtr& lhs, const SymExprPtr& rhs)
+    BinOpSymExpr(const SymExprPtr& lhs, const SymExprPtr& rhs, OpEnum op)
         : SymExprBase<Derived, K>(lhs->unknown || rhs->unknown),
           op_(op),
           lhs_(lhs),
@@ -134,7 +132,19 @@ class BinOpSymExpr : public SymExprBase<Derived, K> {
 };
 
 // 二元运算符表达式
-enum class BinarySymExprOp { Add, Sub, Mul, Div };
+enum class BinarySymExprOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    And,
+    Or,
+    Xor,
+    Shl,
+    AShr,
+    LShr,
+    Mod
+};
 class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                                           BinarySymExprOp> {
    public:
@@ -149,13 +159,52 @@ class BinarySymExpr : public BinOpSymExpr<BinarySymExpr, SymExpr::Kind::Binary,
                 return "*";
             case Op::Div:
                 return "/";
+            case Op::And:
+                return "&";
+            case Op::Or:
+                return "|";
+            case Op::Xor:
+                return "^";
+            case Op::Shl:
+                return "<<";
+            case Op::AShr:
+            case Op::LShr:
+                return ">>";
+            case Op::Mod:
+                return "%";
             default:
                 return "UnknownOp";
         }
     }
+    template <typename T>
+    static T ApplyBinary(T lhs, T rhs, Op op) {
+        switch (op) {
+            case Op::Add:
+                return lhs + rhs;
+            case Op::Sub:
+                return lhs - rhs;
+            case Op::Mul:
+                return lhs * rhs;
+            case Op::Div:
+                return lhs / rhs;
+            case Op::And:
+                return lhs & rhs;
+            case Op::Or:
+                return lhs | rhs;
+            case Op::Xor:
+                return lhs ^ rhs;
+            case Op::Shl:
+                return lhs << rhs;
+            case Op::AShr:
+            case Op::LShr:
+                return lhs >> rhs;
+            case Op::Mod:
+                return lhs % rhs;
+        }
+    }
 
-    BinarySymExpr(Op op, const SymExprPtr& lhs, const SymExprPtr& rhs)
-        : BinOpSymExpr(op, lhs, rhs) {}
+    BinarySymExpr(const SymExprPtr& lhs, const SymExprPtr& rhs, Op op)
+        : BinOpSymExpr(lhs, rhs, op) {}
 };
 using BinarySymExprPtr = std::shared_ptr<BinarySymExpr>;
 
@@ -185,36 +234,45 @@ class CompareSymExpr
         }
     }
 
-    CompareSymExpr(Op op, const SymExprPtr& lhs, const SymExprPtr& rhs)
-        : BinOpSymExpr(op, lhs, rhs) {}
+    CompareSymExpr(const SymExprPtr& lhs, const SymExprPtr& rhs, Op op)
+        : BinOpSymExpr(lhs, rhs, op) {}
 };
 using CompareSymExprPtr = std::shared_ptr<CompareSymExpr>;
-// 范围表达式
-class RangeSymExpr : public SymExprBase<RangeSymExpr, SymExpr::Kind::Range> {
+
+// 单目运算符
+enum class UnarySymExprOp { Not, Neg, BitwiseNot };
+class UnarySymExpr : public SymExprBase<UnarySymExpr, SymExpr::Kind::Unary> {
    public:
+    using Op = UnarySymExprOp;
     std::string toString() const override {
-        return "([Range] name: " + name_ + ", " + low_->toString() + " to " +
-               high_->toString() + ")";
+        return "([" + this->KindToString() + "] " + OptoString() + " " +
+               operand_->toString() + ")";
     }
+    std::string OptoString() const {
+        switch (op_) {
+            case Op::Not:
+                return "!";
+            case Op::Neg:
+                return "-";
+            case Op::BitwiseNot:
+                return "~";
+            default:
+                return "UnknownOp";
+        }
+    }
+    Op getOp() const { return op_; }
+    SymExprPtr getOperand() const { return operand_; }
 
-    RangeSymExpr(std::string name, const SymExprPtr& low,
-                 const SymExprPtr& high)
-        : SymExprBase(true), name_(std::move(name)), low_(low), high_(high) {}
-    RangeSymExpr(const SymExprPtr& low, const SymExprPtr& high)
-        : SymExprBase(true), name_("Range"), low_(low), high_(high) {}
-    ~RangeSymExpr() override = default;
-
-    std::string getName() const { return name_; }
-    SymExprPtr getLow() const { return low_; }
-    SymExprPtr getHigh() const { return high_; }
+    UnarySymExpr(Op op, const SymExprPtr& operand)
+        : SymExprBase<UnarySymExpr, SymExpr::Kind::Unary>(operand->unknown),
+          op_(op),
+          operand_(operand) {}
 
    private:
-    std::string name_;
-    SymExprPtr low_;
-    SymExprPtr high_;
+    Op op_;
+    SymExprPtr operand_;
 };
-using RangeSymExprPtr = std::shared_ptr<RangeSymExpr>;
-using RangeSymExprPtr = std::shared_ptr<RangeSymExpr>;
+using UnarySymExprPtr = std::shared_ptr<UnarySymExpr>;
 
 // 指针表达式
 class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {

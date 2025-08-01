@@ -24,6 +24,6 @@ class SymbolCache {
     z3::expr getZ3(const VarSymExprPtr& expr);
     z3::expr getZ3(const BinarySymExprPtr& expr);
     z3::expr getZ3(const CompareSymExprPtr& expr);
-    z3::expr getZ3(const RangeSymExprPtr& expr);
     z3::expr getZ3(const LocSymExprPtr& expr);
+    z3::expr getZ3(const UnarySymExprPtr& expr);
 };

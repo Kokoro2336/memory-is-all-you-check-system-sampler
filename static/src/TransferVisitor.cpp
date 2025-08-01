@@ -4,19 +4,18 @@
 #include <llvm/IR/Type.h>
 #include <llvm/Support/Casting.h>
 #include <algorithm>
-#include <cstddef>
 #include <memory>
 #include "CheckResult.h"
 #include "Checker.h"
 #include "InstructionStateManager.h"
 #include "LibFunc.h"
 #include "Log.h"
+#include "MemRegionManager.h"
 #include "MemoryRegion.h"
-#include "MemoryRegionFactory.h"
 #include "ProgramState.h"
 #include "Solver.h"
 #include "SymExpr.h"
-#include "SymExprFactory.h"
+#include "SymExprManager.h"
 #include "WorkList.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
@@ -36,10 +35,26 @@ BinarySymExpr::Op ConvertBinaryOp(llvm::Instruction::BinaryOps op) {
         case llvm::Instruction::Mul:
             return BinarySymExpr::Op::Mul;
         case llvm::Instruction::UDiv:
+        case llvm::Instruction::SDiv:
             return BinarySymExpr::Op::Div;
+        case llvm::Instruction::URem:
+        case llvm::Instruction::SRem:
+            return BinarySymExpr::Op::Mod;
+        case llvm::Instruction::And:
+            return BinarySymExpr::Op::And;
+        case llvm::Instruction::Or:
+            return BinarySymExpr::Op::Or;
+        case llvm::Instruction::Xor:
+            return BinarySymExpr::Op::Xor;
+        case llvm::Instruction::Shl:
+            return BinarySymExpr::Op::Shl;
+        case llvm::Instruction::LShr:
+            return BinarySymExpr::Op::LShr;
+        case llvm::Instruction::AShr:
+            return BinarySymExpr::Op::AShr;  // AShr treated as logical shift
         default:
-            LOG_ERROR("Unsupported binary operation");
-            return BinarySymExpr::Op::Add;  // Default case
+            LOG_ERROR("Unsupported binary operation: {}", op);
+            return BinarySymExpr::Op::Add;  // Default case, should not happen
     }
 }
 
@@ -103,8 +118,8 @@ SymExprPtr GetAllocaInstSize(llvm::AllocaInst* allocInst, llvm::DataLayout& DL,
     SymExprPtr num_elements_expr = ps_.value2SymExprOrNew(num_elements);
 
     // 计算总大小 = 类型大小 * 元素数量
-    SymExprPtr total_size = SymExprFactory::createBinary(
-        num_elements_expr, type_size_expr, BinarySymExpr::Op::Mul);
+    SymExprPtr total_size =
+        createBinary(num_elements_expr, type_size_expr, BinarySymExpr::Op::Mul);
 
     LOG_DEBUG("AllocaInst size calculated: type={}, numElements={}", type_size,
               num_elements->getName().str());
@@ -125,8 +140,8 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
 
         uint64_t type_size = DL.getTypeAllocSize(base_type);
         auto type_expr = createConst(type_size);
-        auto offset_expr = SymExprFactory::createBinary(index_expr, type_expr,
-                                                        BinarySymExpr::Op::Mul);
+        auto offset_expr =
+            createBinary(index_expr, type_expr, BinarySymExpr::Op::Mul);
         s = offset_expr;
     } else {
         for (unsigned i = 1; i < GepInst->getNumIndices(); i++) {
@@ -144,18 +159,17 @@ SymExprPtr GetGEPOffsetExpr(llvm::GetElementPtrInst* GepInst,
                 uint64_t field_offset =
                     DL.getStructLayout(st)->getElementOffset(field);
                 // 直接添加偏移量，不乘以索引
-                s = SymExprFactory::createBinary(s, createConst(field_offset),
-                                                 BinarySymExpr::Op::Add);
+                s = createBinary(s, createConst(field_offset),
+                                 BinarySymExpr::Op::Add);
             } else {
                 // 数组或指针类型：计算 索引 * 元素大小
                 llvm::Type* elem_type = llvm::GetElementPtrInst::getTypeAtIndex(
                     current_type, index);
                 uint64_t elem_size = DL.getTypeAllocSize(elem_type);
 
-                auto offset = SymExprFactory::createBinary(
-                    index_expr, createConst(elem_size), BinarySymExpr::Op::Mul);
-                s = SymExprFactory::createBinary(s, offset,
-                                                 BinarySymExpr::Op::Add);
+                auto offset = createBinary(index_expr, createConst(elem_size),
+                                           BinarySymExpr::Op::Mul);
+                s = createBinary(s, offset, BinarySymExpr::Op::Add);
             }
             // 更新当前类型
             current_type =
@@ -202,11 +216,9 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
             LOG_DEBUG("Store to unknown pointer: {}",
                       getInstructionWithDebugInfo(store_inst));
             // 创建一个新的内存区域
-            auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, access_size_expr);
+            auto region = createSymbolicRegion(nullptr, access_size_expr);
             // 创建一个确定的指针
-            auto new_ptr_expr =
-                SymExprFactory::createLoc(region, LocSymExpr::State::CONFIRMED);
+            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
             // 绑定到环境
             ps_->envBind(ptr, new_ptr_expr);
             ptr_expr = new_ptr_expr;  // 更新指针表达式
@@ -222,7 +234,7 @@ bind:
     if (llvm::isa<llvm::ConstantPointerNull>(value)) {
         LOG_WARN("[handleStore] Store null pointer to {}",
                  getInstructionWithDebugInfo(store_inst));
-        value_expr = SymExprFactory::createLoc(nullptr);
+        value_expr = createLoc(nullptr);
     } else {
         // 否则正常绑定
         value_expr = ps_->value2SymExprOrNew(value);
@@ -273,11 +285,9 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
             LOG_DEBUG("Load from unknown pointer: {}",
                       getInstructionWithDebugInfo(load_inst));
             // 创建一个新的内存区域
-            auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, access_size_expr);
+            auto region = createSymbolicRegion(nullptr, access_size_expr);
             // 创建一个确定的指针
-            auto new_ptr_expr =
-                SymExprFactory::createLoc(region, LocSymExpr::State::CONFIRMED);
+            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
             // 绑定到环境
             ps_->envBind(ptr, new_ptr_expr);
             ptr_expr = new_ptr_expr;  // 更新指针表达式
@@ -317,7 +327,7 @@ void TransferVisitor::visitBinaryOperator(llvm::BinaryOperator& i) {
     auto rhs_expr = ps_->value2SymExprOrNew(rhs);
 
     BinarySymExpr::Op op = ConvertBinaryOp(bin_op->getOpcode());
-    auto result_expr = SymExprFactory::createBinary(lhs_expr, rhs_expr, op);
+    auto result_expr = createBinary(lhs_expr, rhs_expr, op);
     ps_->envBind(bin_op, result_expr);
 }
 
@@ -331,7 +341,7 @@ void TransferVisitor::visitICmpInst(llvm::ICmpInst& i) {
     auto lhs_expr = ps_->value2SymExprOrNew(lhs);
     auto rhs_expr = ps_->value2SymExprOrNew(rhs);
 
-    auto result_expr = SymExprFactory::createCompare(lhs_expr, rhs_expr, op);
+    auto result_expr = createCompare(lhs_expr, rhs_expr, op);
     LOG_INFO("[handleICmpInst] ICmp result: {}", result_expr->toString());
     ps_->envBind(icmp_inst, result_expr);
 }
@@ -340,8 +350,8 @@ void TransferVisitor::visitAllocaInst(llvm::AllocaInst& i) {
     auto* alloc_inst = &i;
     auto size_expr = GetAllocaInstSize(alloc_inst, workList_.DL, *ps_);
     LOG_DEBUG("[handleAllocaInst] alloc size is : {}", size_expr->toString());
-    auto region = MemoryRegionFactory::createVar(alloc_inst, size_expr);
-    auto loc_expr = SymExprFactory::createLoc(region);
+    auto region = createVarRegion(alloc_inst, size_expr);
+    auto loc_expr = createLoc(region);
     // Bind the loc to the environment
     ps_->envBind(alloc_inst, loc_expr);
 }
@@ -387,14 +397,12 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
             auto size_expr = createConst(base_type_size);
 
             // 创建一个新的确定内存区域
-            auto region =
-                MemoryRegionFactory::createSymbolic(nullptr, size_expr);
+            auto region = createSymbolicRegion(nullptr, size_expr);
             LOG_INFO("bind pointer {} to new region with size {}",
                      ptr->getName().str(), size_expr->toString());
 
             // 创建确定的指针表达式
-            auto new_ptr_expr =
-                SymExprFactory::createLoc(region, LocSymExpr::State::CONFIRMED);
+            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
 
             // 更新原指针的绑定
             ps_->envBind(ptr, new_ptr_expr);
@@ -457,11 +465,9 @@ process_confirmed_pointer:
     }
 
     auto size_expr = createConst(element_size);
-    auto element_region =
-        findOrCreateElementRegion(base_loc, offset_expr, size_expr,
-                                  element_kind, *ps_, workList_.getSolver());
+    auto element_region = createElementRegion(base_loc, offset_expr, size_expr);
     // 创建新的位置表达式并绑定
-    auto loc_expr = SymExprFactory::createLoc(element_region);
+    auto loc_expr = createLoc(element_region);
     ps_->envBind(gep_inst, loc_expr);
 }
 void TransferVisitor::visitSExtInst(llvm::SExtInst& i) {
@@ -469,18 +475,14 @@ void TransferVisitor::visitSExtInst(llvm::SExtInst& i) {
     // Handle sign extension
     Value* operand = sext_inst->getOperand(0);
     auto operand_expr = ps_->value2SymExprOrNew(operand);
-    auto result_expr = SymExprFactory::createBinary(
-        operand_expr, createConst(0), BinarySymExpr::Op::Add);
-    ps_->envBind(sext_inst, result_expr);
+    ps_->envBind(sext_inst, operand_expr);
 }
 void TransferVisitor::visitZExtInst(llvm::ZExtInst& i) {
     auto* zext_inst = &i;
     // Handle zero extension
     Value* operand = zext_inst->getOperand(0);
     auto operand_expr = ps_->value2SymExprOrNew(operand);
-    auto result_expr = SymExprFactory::createBinary(
-        operand_expr, createConst(0), BinarySymExpr::Op::Add);
-    ps_->envBind(zext_inst, result_expr);
+    ps_->envBind(zext_inst, operand_expr);
 }
 
 void TransferVisitor::visitCallInst(llvm::CallInst& i) {
@@ -534,12 +536,23 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
                  callee->getName().str());
         return;  // 避免递归调用
     }
-    auto callee_state = std::make_shared<ProgramState>(*ps_);
+    // 创建一个全新的空状态
+    auto callee_state = std::make_shared<ProgramState>(ps_);
+    // auto callee_state = std::make_shared<ProgramState>(*ps_);
     // 2) 绑定参数
     unsigned idx = 0;
     for (auto& formal : callee->args()) {
         auto* actual = call->getArgOperand(idx++);
-        callee_state->envBind(&formal, callee_state->value2SymExpr(actual));
+        // 把父状态的实际参数绑定为子状态的实际参数
+        auto actual_expr = ps_->value2SymExpr(actual);
+        callee_state->envBind(&formal, actual_expr);
+        // 检测是否为指针
+        if (actual_expr->is<LocSymExpr>()) {
+            auto loc_expr = std::static_pointer_cast<LocSymExpr>(actual_expr);
+            auto region = loc_expr->getRegion();
+            if (region)
+                callee_state->markEscaping(region);
+        }
     }
 
     CallFrame frame;
@@ -570,13 +583,14 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
               frame.callInst->getFunction()->getName().str());
     currentItem_->callStack.pop_back();
     // 2) 获取返回值
-    if (ret->getReturnValue()) {
-        auto ret_val = ps->value2SymExpr(ret->getReturnValue());
-        // 3) 绑定返回值
-        ps->envBind(frame.callInst, ret_val);
+    auto* ret_value = ret->getReturnValue();
+    ps->cleanDeadSymbols(ret_value);
+    auto new_state = ps->mergeToParent();
+    if (ret_value) {
+        new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));
     }
     // 4) 恢复状态
-    workList_.addWork(ps, currentItem_->callStack, frame.callState);
+    workList_.addWork(new_state, currentItem_->callStack, frame.callState);
 }
 
 void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
@@ -589,8 +603,8 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
 
         if (cond->getKind() == SymExpr::Kind::Compare) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
-            auto true_sym = SymExprFactory::createCompare(compare_expr, true);
-            auto false_sym = SymExprFactory::createCompare(compare_expr, false);
+            auto true_sym = createCompare(compare_expr, true);
+            auto false_sym = createCompare(compare_expr, false);
             bool unknown = true_sym->isUnknown() || false_sym->isUnknown();
             // 检查条件是否可行
             if (solver.checkFeasible(true_sym)) {
@@ -661,8 +675,8 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
         auto case_val_expr = createConst(case_val_const->getZExtValue());
 
         // 1. 处理 case 分支 (cond == case_val)
-        auto case_cond = SymExprFactory::createCompare(cond_expr, case_val_expr,
-                                                       CompareSymExpr::Op::Eq);
+        auto case_cond =
+            createCompare(cond_expr, case_val_expr, CompareSymExpr::Op::Eq);
 
         if (solver.checkFeasible(case_cond)) {
             // 如果 case 条件可行，创建新的状态并添加到工作列表
@@ -705,8 +719,8 @@ void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
     auto false_expr = ps_->value2SymExprOrNew(false_val);
 
     // 创建条件表达式
-    auto true_cond = SymExprFactory::createCompare(cond_comp, true);
-    auto false_cond = SymExprFactory::createCompare(cond_comp, false);
+    auto true_cond = createCompare(cond_comp, true);
+    auto false_cond = createCompare(cond_comp, false);
     // 检查条件是否可行
     if (workList_.getSolver().checkFeasible(true_cond)) {
         ps_->envBind(select_inst, true_expr);
@@ -720,6 +734,6 @@ void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
         LOG_WARN("[handleSelectInst] Select condition is not feasible: {}",
                  cond_expr->toString());
         // 如果条件不可行，绑定一个未定义的值
-        ps_->envBind(select_inst, SymExprFactory::createLoc(nullptr));
+        ps_->envBind(select_inst, createLoc(nullptr));
     }
 }

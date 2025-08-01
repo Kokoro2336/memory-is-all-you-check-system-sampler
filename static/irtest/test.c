@@ -1,45 +1,20 @@
 #include <stdlib.h>
+#include <string.h>
 
-// 测试ir分析中为函数添加初始值的功能
-void test1(int* a, int b, int c) {
-    if (a != NULL) {
-        *a = b;  // not report error
-    }
-    *a = b;  // not report error
-    if (c > 0) {
-        a[c] = b;  // report error : may out of bounds
-    }
-    if (c < 0) {
-        a[b] = c;  // report error : may out of bounds
-    }
-    if (b == 0) {
-        a[b] = c;  // not report error
-    }
+// 测试新的函数调用机制
+
+// 测试函数参数里有指针
+void hof_strcpy() {
+    const char* src = "This string is too long";  // 23 chars + null
+    // Allocate a buffer that is too small.
+    char* dest = (char*)malloc(10);
+    if (!dest)
+        return;
+    // ERROR: Heap Overflow. strcpy does not check buffer sizes and will write past the end of 'dest'.
+    strcpy(dest, src);
+    free(dest);
 }
 
-struct S {
-    int a;
-    int b;
-};
-
-void test_struct(struct S* s, int c) {
-    s->a = c;  // not report error
-    if (c > 0) {
-        s->b = c;
-    }
-    if (c < 0) {
-        s->b = c;
-    }
-    if (c == 0) {
-        s->b = c;  // not report error
-    }
-}
-
-void test_array(int a[10], int b) {
-    if (b > 0) {
-        a[b] = b;  // report error : may out of bounds
-    }
-    if (b < 9 && b >= 0) {
-        a[b] = b;  // not report error
-    }
+int main() {
+    hof_strcpy();
 }

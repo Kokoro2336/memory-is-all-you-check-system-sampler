@@ -7,10 +7,10 @@
 #include <utility>
 #include "Checker.h"
 #include "Log.h"
-#include "MemoryRegionFactory.h"
+#include "MemRegionManager.h"
 #include "Solver.h"
 #include "SymExpr.h"
-#include "SymExprFactory.h"
+#include "SymExprManager.h"
 #include "utils.h"
 
 namespace {
@@ -21,10 +21,9 @@ void handleMalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     Value* size = callInst->getArgOperand(0);
     auto size_expr = ps_->value2SymExpr(size);
     // Create a new symbolic region for the malloc
-    auto region = MemoryRegionFactory::createSymbolic(callInst, size_expr);
+    auto region = createSymbolicRegion(callInst, size_expr);
     // Create a new LocSymExpr for the ptr returned by malloc
-    auto ptr_expr =
-        SymExprFactory::createLoc(region);  // create a new LocSymExpr
+    auto ptr_expr = createLoc(region);  // create a new LocSymExpr
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
@@ -50,14 +49,12 @@ void handleCalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     Value* size = callInst->getArgOperand(1);
     auto num_expr = ps_->value2SymExpr(num);
     auto size_expr = ps_->value2SymExpr(size);
-    auto total_size_expr = SymExprFactory::createBinary(num_expr, size_expr,
-                                                        BinarySymExpr::Op::Mul);
+    auto total_size_expr =
+        createBinary(num_expr, size_expr, BinarySymExpr::Op::Mul);
     // Create a new symbolic region for the calloc
-    auto region =
-        MemoryRegionFactory::createSymbolic(callInst, total_size_expr);
+    auto region = createSymbolicRegion(callInst, total_size_expr);
     // Create a new LocSymExpr for the ptr returned by calloc
-    auto ptr_expr =
-        SymExprFactory::createLoc(region);  // create a new LocSymExpr
+    auto ptr_expr = createLoc(region);  // create a new LocSymExpr
     // Bind the ptr to the environment
     ps_->envBind(callInst, ptr_expr);
     // Add the region to the mallocated regions
@@ -79,10 +76,9 @@ void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     ps_->setFreed(symbolic_region);
 
     // Create a new symbolic region for the realloc
-    auto new_region = MemoryRegionFactory::createSymbolic(callInst, size_expr);
+    auto new_region = createSymbolicRegion(callInst, size_expr);
     // Create a new LocSymExpr for the ptr returned by realloc
-    auto new_ptr_expr =
-        SymExprFactory::createLoc(new_region);  // create a new LocSymExpr
+    auto new_ptr_expr = createLoc(new_region);  // create a new LocSymExpr
     // Bind the new ptr to the environment
     ps_->envBind(callInst, new_ptr_expr);
     // Add the region to the mallocated regions
@@ -100,7 +96,7 @@ void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
             auto loc = getLocFromPtr(ptr_expr);
             if (loc) {
                 // 为指针指向的内存区域绑定一个任意值
-                auto uninit_value = SymExprFactory::createVar("scanf");
+                auto uninit_value = createVar(callInst);
                 ps_->storeBind(loc, uninit_value);
             } else {
                 LOG_WARN("Cannot bind uninitialized value to non-pointer: {}",
@@ -171,8 +167,7 @@ void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     // 绑定strlen的结果
     auto size_expr = loc->size;
     // 保守估计除去字符串最后的'\0'字符
-    size_expr = SymExprFactory::createBinary(size_expr, createConst(1),
-                                             BinarySymExpr::Op::Sub);
+    size_expr = createBinary(size_expr, createConst(1), BinarySymExpr::Op::Sub);
     ps_->envBind(callInst, size_expr);
 }
 

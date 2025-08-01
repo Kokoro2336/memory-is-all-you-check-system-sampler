@@ -48,7 +48,7 @@ def analyze_single_file(file_path, miayc_extra_args, ir_dir):
     is_bad_file = "-bad.ll" in os.path.basename(file_path)
     relative_path = os.path.relpath(file_path, ir_dir)
 
-    command = ["/home/qiuy/2025OS-proj248/static/miayc", file_path, "-r"]
+    command = ["/home/qiuy/2025OS-proj248/static/miayc", file_path, "-r", "-s", "main"]
     command.extend(miayc_extra_args)
 
     try:
