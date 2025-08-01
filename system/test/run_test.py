@@ -789,11 +789,13 @@ def run_cpu2006_executables(args, report_dir):
             exe_name = os.path.basename(executable)
             print_info(f"  Running executable: {exe_name}")
             
-            # Special handling for 403.gcc:
+            # Special handling for 403.gcc (benchmark_name might be just "gcc"):
             # Use SPEC standard input files for compilation testing
-            if benchmark_name == "403.gcc" and exe_name == "gcc":
+            if benchmark_name == "gcc" and exe_name == "gcc":
                 exe_dir = os.path.dirname(executable)
-                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{benchmark_name}")
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "403.gcc" if benchmark_name == "gcc" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
                 
                 # Use test input by default, fallback to train input
                 test_input = os.path.join(bench_dir, "data/test/input/cccp.in")
@@ -808,13 +810,13 @@ def run_cpu2006_executables(args, report_dir):
                     input_file_path = train_input
                     output_file_path = test_output
                 else:
-                    print_error(f"  No standard input files found for 403.gcc")
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
                     continue
 
                 print_info(f"  Using input file: {input_file_path}")
                 print_info(f"  Expected output file: {output_file_path}")
 
-                run_cmd = [executable, "-S", input_file_path, "-o", output_file_path]
+                run_cmd = [executable, input_file_path, "-o", output_file_path]
                 print_info(f"  GCC compilation command: {' '.join(run_cmd)}")
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_compile.log")
@@ -842,6 +844,62 @@ def run_cpu2006_executables(args, report_dir):
                     print_info(f"  ⏰ {exe_name} compilation timed out after 30 seconds")
                 except Exception as e:
                     print_error(f"  ✗ {exe_name} compilation failed: {e}")
+            
+            # Special handling for 429.mcf (benchmark_name might be just "mcf"):
+            # Use SPEC standard input files for mcf optimization testing
+            elif benchmark_name == "mcf" and exe_name == "mcf":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "429.mcf" if benchmark_name == "mcf" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/inp.in")
+                train_input = os.path.join(bench_dir, "data/train/input/inp.in")
+                test_output = os.path.join(bench_dir, "data/test/output/inp.out")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_file_path = test_output
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_file_path = test_output
+                else:
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using input file: {input_file_path}")
+                print_info(f"  Expected output file: {output_file_path}")
+
+                run_cmd = [executable, input_file_path]
+                print_info(f"  MCF optimization command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_optimization.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        with open(output_file_path, "w") as output_f:
+                            result = subprocess.run(
+                                run_cmd,
+                                stdout=output_f,  # Redirect stdout to output file
+                                stderr=f,        # Redirect stderr to log file
+                                cwd=exe_dir,     # Run in executable's directory
+                                timeout=60,      # MCF might need more time than GCC
+                                text=True
+                            )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} optimization completed successfully")
+                        if os.path.exists(output_file_path):
+                            print_info(f"  ✓ Output file created: {output_file_path}")
+                        else:
+                            print_info(f"  ⚠ Output file not found: {output_file_path}")
+                    else:
+                        print_info(f"  ⚠ {exe_name} optimization exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} optimization timed out after 60 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} optimization failed: {e}")
             
             else:
                 # Standard execution for other benchmarks

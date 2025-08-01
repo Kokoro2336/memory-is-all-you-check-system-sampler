@@ -46,7 +46,7 @@ def generate_makefile(benchmark_path, output_dir, enable_lsan=False):
     if not benchmark_info:
         return False
     
-    # 创建输出目录
+    # 创建输出目录 - 使用test_bin作为根目录
     benchmark_output_dir = os.path.join(output_dir, benchmark_info['benchname'])
     os.makedirs(benchmark_output_dir, exist_ok=True)
     
@@ -402,7 +402,8 @@ if __name__ == "__main__":
     if os.path.isabs(args.output_dir):
         output_dir = args.output_dir
     else:
-        output_dir = os.path.join(root_dir, args.output_dir)
+        # 输出目录应该相对于CPU2006目录，而不是脚本目录
+        output_dir = os.path.join(cpu2006_dir, args.output_dir)
     
     # 处理每个benchmark
     for benchmark in valid_benchmarks:

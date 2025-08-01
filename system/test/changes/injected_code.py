@@ -87,17 +87,24 @@ def inject_code_to_single_benchmark(benchmarks_dir, benchmark_dir, random_free=F
     print(f"Found {len(main_files)} main file(s) in {benchmark_dir}: {[os.path.basename(f) for f in main_files]}")
     
     if random_free:
-        # For random-free mode, scan all source files in the src directory
-        print(f"Random-free mode: scanning all source files in {benchmark_dir}")
+        # Random free mode: 注入所有源文件
         all_c_files = []
         for file in os.listdir(src_dir):
             if file.endswith('.c'):
-                all_c_files.append(os.path.join(src_dir, file))
+                file_path = os.path.join(src_dir, file)
+                all_c_files.append(file_path)
         
+        print(f"Random free mode: processing all {len(all_c_files)} C files in {benchmark_dir}")
+        
+        # 首先在main文件中注入正常代码（sampler.h + INJECTED_CODE）
+        for main_file in main_files:
+            inject_code_to_file(main_file, random_free=False)  # 先进行正常注入
+        
+        # 然后在所有文件（包括main文件）中进行random free注入
         for c_file in all_c_files:
-            inject_code_to_file(c_file, random_free)
+            inject_random_free_only(c_file)
     else:
-        # Normal mode: only inject into main files
+        # Normal mode: 只在main文件中注入代码
         for main_file in main_files:
             inject_code_to_file(main_file, random_free)
 
@@ -185,12 +192,17 @@ def has_main_function(file_path):
         
         # 查找main函数的多种可能形式
         main_patterns = [
-            r'\bint\s+main\s*\(',
-            r'\bvoid\s+main\s*\(',
-            r'\bmain\s*\(',
-            # 添加对旧式C函数定义的支持
-            r'\bint\s*\n\s*main\s*\(',
+            # 现代C函数定义
+            r'\bint\s+main\s*\([^)]*\)\s*{',
+            r'\bvoid\s+main\s*\([^)]*\)\s*{',
+            r'\bmain\s*\([^)]*\)\s*{',
+            # 旧式C函数定义 - 更精确的匹配
+            r'\bint\s*\n\s*main\s*\([^)]*\)\s*\n[^{]*{',
             r'\bmain\s*\([^)]*\)\s*\n[^{]*{',
+            # 带PARAMS宏的定义
+            r'\bint\s+main\s+PARAMS\s*\([^)]*\)',
+            # 函数声明后面有函数体的情况
+            r'\bint\s+main\s*\([^)]*\)\s*;[\s\S]*?\bint\s*\n\s*main\s*\([^)]*\)\s*\n[^{]*{',
         ]
         
         for pattern in main_patterns:
@@ -210,22 +222,28 @@ def inject_code_to_file(file_path, random_free=False):
             content = f.read()
         
         # 检查是否已经注入过代码（避免重复注入）
-        if "/* INJECTED INCLUDES START */" in content or "/* RANDOM FREE INJECTION START */" in content:
+        already_has_includes = "/* INJECTED INCLUDES START */" in content
+        already_has_random_free = "/* RANDOM FREE INJECTION START */" in content
+        
+        # 如果要求random_free但已经有random_free注入，或者已经有正常注入，就跳过
+        if already_has_includes and (not random_free or already_has_random_free):
             print(f"Code already injected in {file_path}, skipping...")
             return
         
         modified_content = content
         
-        if random_free:
-            # Random free mode: replace free() calls with probabilistic ones
-            modified_content = inject_random_free(modified_content)
-        else:
-            # Normal mode: inject sampler.h and INJECTED_CODE macro
+        # 执行正常的代码注入（sampler.h和INJECTED_CODE），如果还没有注入的话
+        if not already_has_includes:
             # 1. 插入#include语句到最后一个#include后面
             modified_content = inject_includes(modified_content)
             
             # 2. 插入INJECTED_CODE宏到main函数的开头
             modified_content = inject_main_code(modified_content)
+        
+        # 如果启用了random_free模式，额外进行free()替换
+        if random_free and not already_has_random_free:
+            # Random free mode: replace free() calls with probabilistic ones
+            modified_content = inject_random_free(modified_content)
         
         # 写入修改后的文件
         with open(file_path, 'w') as f:
@@ -233,6 +251,31 @@ def inject_code_to_file(file_path, random_free=False):
         
         action_type = "Random free injection" if random_free else "Code injection"
         print(f"{action_type} completed for {file_path}")
+        
+    except Exception as e:
+        print(f"Error processing {file_path}: {e}")
+
+def inject_random_free_only(file_path):
+    """只在文件中进行random free注入，不进行sampler.h和INJECTED_CODE注入"""
+    try:
+        with open(file_path, 'r') as f:
+            content = f.read()
+        
+        # 检查是否已经注入过random free
+        already_has_random_free = "/* RANDOM FREE INJECTION START */" in content
+        
+        if already_has_random_free:
+            print(f"Random free already injected in {file_path}, skipping...")
+            return
+        
+        # 只进行random free注入
+        modified_content = inject_random_free(content)
+        
+        # 写入修改后的文件
+        with open(file_path, 'w') as f:
+            f.write(modified_content)
+        
+        print(f"Random free injection completed for {file_path}")
         
     except Exception as e:
         print(f"Error processing {file_path}: {e}")
@@ -251,29 +294,59 @@ def inject_includes(content):
     lines = content.split('\n')
     insert_line = -1
     
-    # 策略1: 查找连续的#include块的末尾
+    # 策略1: 查找连续的#include块的末尾，但要确保不在代码块内
     last_include_line = -1
-    for i, line in enumerate(lines):
-        if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', line.strip()):
-            last_include_line = i
+    last_safe_include_line = -1
+    in_block = False
+    brace_count = 0
+    paren_count = 0
     
-    if last_include_line >= 0:
-        # 检查最后一个#include之后的几行，确保不在数组或结构体定义中
-        for i in range(last_include_line + 1, min(len(lines), last_include_line + 10)):
-            line = lines[i].strip()
-            # 跳过空行和注释
-            if not line or line.startswith('//') or line.startswith('/*'):
-                continue
-            # 如果遇到数组初始化、结构体定义、枚举等，说明不适合插入
-            if ('{' in line and '}' not in line) or line.endswith(',') or 'static const' in line:
-                break
-            # 如果是函数声明、变量声明等，这里是合适的位置
-            if ';' in line or line.startswith('typedef') or line.startswith('extern'):
-                insert_line = i
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        
+        # 统计大括号和小括号的层级
+        brace_count += line.count('{') - line.count('}')
+        paren_count += line.count('(') - line.count(')')
+        
+        # 检查是否在代码块内（函数、数组、结构体等）
+        in_block = brace_count > 0 or paren_count > 0
+        
+        # 检查是否是#include行
+        if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped):
+            last_include_line = i
+            # 只有在不处于代码块内时，才认为是安全的插入位置
+            if not in_block:
+                last_safe_include_line = i
+    
+    # 优先使用安全的include位置
+    if last_safe_include_line >= 0:
+        insert_line = last_safe_include_line + 1
+    elif last_include_line >= 0:
+        # 如果最后的include在代码块内，向前查找第一个安全位置
+        for i in range(last_include_line, -1, -1):
+            line = lines[i]
+            stripped = line.strip()
+            
+            # 重新计算到这一行为止的括号层级
+            temp_brace_count = 0
+            temp_paren_count = 0
+            for j in range(i + 1):
+                temp_brace_count += lines[j].count('{') - lines[j].count('}')
+                temp_paren_count += lines[j].count('(') - lines[j].count(')')
+            
+            # 如果这一行是include且不在代码块内，就插入到它后面
+            if (re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped) and 
+                temp_brace_count == 0 and temp_paren_count == 0):
+                insert_line = i + 1
                 break
         
+        # 如果还是没找到安全位置，插入到所有include之前
         if insert_line == -1:
-            insert_line = last_include_line + 1
+            for i in range(len(lines)):
+                stripped = lines[i].strip()
+                if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped):
+                    insert_line = i
+                    break
     else:
         # 策略2: 如果没有#include，在第一个非注释、非预处理指令的行前插入
         for i, line in enumerate(lines):
@@ -306,12 +379,15 @@ def inject_main_code(content):
     """在main函数的开头插入INJECTED_CODE宏"""
     # 查找main函数的多种可能形式
     main_patterns = [
+        # 现代C函数定义 - 直接有大括号
         r'(int\s+main\s*\([^)]*\)\s*{)',
         r'(void\s+main\s*\([^)]*\)\s*{)',
         r'(main\s*\([^)]*\)\s*{)',
-        # 添加对旧式C函数定义的支持
+        # 旧式C函数定义 - 参数声明在函数体前
         r'(int\s*\n\s*main\s*\([^)]*\)\s*\n[^{]*{)',
         r'(main\s*\([^)]*\)\s*\n[^{]*{)',
+        # 更复杂的旧式C函数定义，如main.c中的情况
+        r'(int\s*\n\s*main\s*\([^)]*\)\s*\n(?:\s*\w+\s+\w+;\s*\n)*\s*{)',
     ]
     
     for pattern in main_patterns:
@@ -332,78 +408,115 @@ def inject_main_code(content):
     print("No main function found, cannot inject main code")
     return content
 
+def inject_stdlib_include(content):
+    """添加stdlib.h和time.h包含语句（用于rand()函数、free()和time()）"""
+    modified_content = content
+    
+    # 需要包含的头文件
+    required_includes = ['<stdlib.h>', '<time.h>']
+    
+    for include_header in required_includes:
+        # 检查是否已经包含了该头文件
+        header_name = include_header.strip('<>')
+        if re.search(rf'#include\s*[<"]{header_name}[>"]', modified_content):
+            print(f"{header_name} already included, skipping...")
+            continue
+        
+        # 要注入的include语句
+        injected_include = f'#include {include_header}'
+        
+        # 尝试找到合适的插入位置
+        lines = modified_content.split('\n')
+        insert_line = -1
+        
+        # 策略1: 查找连续的#include块的末尾
+        last_include_line = -1
+        for i, line in enumerate(lines):
+            if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', line.strip()):
+                last_include_line = i
+        
+        if last_include_line >= 0:
+            insert_line = last_include_line + 1
+        else:
+            # 策略2: 如果没有#include，在第一个非注释、非预处理指令的行前插入
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+                if (stripped and 
+                    not stripped.startswith('//') and 
+                    not stripped.startswith('/*') and 
+                    not stripped.startswith('#') and
+                    not stripped.startswith('*')):
+                    insert_line = i
+                    break
+        
+        if insert_line == -1:
+            # 如果都没找到，插入到开头
+            insert_line = 0
+        
+        # 直接插入头文件，不加多余的注释标记
+        new_lines = lines[:insert_line] + [injected_include] + lines[insert_line:]
+        modified_content = '\n'.join(new_lines)
+    
+    return modified_content
+
 def inject_random_free(content):
     """将free()函数替换为概率触发的版本"""
     # 首先添加必要的include
     modified_content = inject_stdlib_include(content)
     
-    # 查找并替换free()函数调用
-    # 匹配独立的free()调用，不匹配如myfree()等函数
-    free_pattern = r'\bfree\s*\(\s*([^)]+)\s*\)\s*;'
+    # 将内容按行分割，逐行处理以避免在注释中替换
+    lines = modified_content.split('\n')
+    replacement_count = 0
     
-    def replace_free(match):
-        freed_var = match.group(1)
-        replacement = f'''/* RANDOM FREE INJECTION START */
-    if (random() % 2 == 0) {{
-        free({freed_var});
-    }}
-    /* RANDOM FREE INJECTION END */'''
-        return replacement
+    for i, line in enumerate(lines):
+        # 跳过注释行
+        stripped_line = line.strip()
+        if (stripped_line.startswith('//') or 
+            stripped_line.startswith('/*') or 
+            stripped_line.startswith('*') or
+            '/*' in stripped_line):
+            continue
+            
+        # 查找并替换free()函数调用
+        # 只处理明确的free()语句
+        free_pattern = r'\bfree\s*\(\s*([^)]+)\s*\)\s*;'
+        
+        matches = list(re.finditer(free_pattern, line))
+        if matches:
+            # 从后往前替换，避免位置偏移问题
+            for match in reversed(matches):
+                freed_var = match.group(1).strip()
+                replacement_count += 1
+                
+                # 检测缩进
+                indent = ""
+                for char in line:
+                    if char in [' ', '\t']:
+                        indent += char
+                    else:
+                        break
+                
+                n = 8
+                replacement = f'''{indent}/* RANDOM FREE INJECTION START */
+{indent}if (!(rand() % {n} == 0)) {{
+{indent}    free({freed_var});
+{indent}}}
+{indent}/* RANDOM FREE INJECTION END */'''
+                
+                # 替换当前行
+                line = line[:match.start()] + replacement + line[match.end():]
+            
+            lines[i] = line
     
-    # 执行替换
-    modified_content = re.sub(free_pattern, replace_free, modified_content)
+    # 重新组合内容
+    modified_content = '\n'.join(lines)
+    
+    if replacement_count > 0:
+        print(f"Replaced {replacement_count} free() calls with probabilistic versions")
+    else:
+        print("No free() calls found to replace")
     
     return modified_content
-
-def inject_stdlib_include(content):
-    """添加stdlib.h包含语句（用于random()函数和free()）"""
-    # 检查是否已经包含了stdlib.h
-    if re.search(r'#include\s*[<"]stdlib\.h[>"]', content):
-        print("stdlib.h already included, skipping...")
-        return content
-    
-    # 要注入的include语句
-    injected_include = '#include <stdlib.h>'
-    
-    # 尝试找到合适的插入位置
-    lines = content.split('\n')
-    insert_line = -1
-    
-    # 策略1: 查找连续的#include块的末尾
-    last_include_line = -1
-    for i, line in enumerate(lines):
-        if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', line.strip()):
-            last_include_line = i
-    
-    if last_include_line >= 0:
-        insert_line = last_include_line + 1
-    else:
-        # 策略2: 如果没有#include，在第一个非注释、非预处理指令的行前插入
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-            if (stripped and 
-                not stripped.startswith('//') and 
-                not stripped.startswith('/*') and 
-                not stripped.startswith('#') and
-                not stripped.startswith('*')):
-                insert_line = i
-                break
-    
-    if insert_line == -1:
-        # 如果都没找到，插入到开头
-        insert_line = 0
-    
-    # 构造要插入的#include代码
-    injected_lines = [
-        "/* RANDOM FREE INJECTION START */",
-        injected_include,
-        "/* RANDOM FREE INJECTION END */",
-        ""
-    ]
-    
-    # 插入代码
-    new_lines = lines[:insert_line] + injected_lines + lines[insert_line:]
-    return '\n'.join(new_lines)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
