@@ -5,6 +5,7 @@
 #include <llvm/Support/Casting.h>
 #include <algorithm>
 #include <memory>
+#include "AnalysisManger.h"
 #include "CheckResult.h"
 #include "Checker.h"
 #include "InstructionStateManager.h"
@@ -617,7 +618,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 handlePHINodes(true_state, currentItem_->getBB(), true_block);
                 workList_.addWork(true_state, currentItem_->callStack,
                                   true_block, currentItem_->getCurrFunc(),
-                                  workList_.getVisitCountWhenLeavingBasicBlock(
+                                  getVisitCountWhenLeavingBasicBlock(
                                       *currentItem_, true_block, unknown));
             }
             if (solver.checkFeasible(false_sym)) {
@@ -630,7 +631,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 handlePHINodes(false_state, currentItem_->getBB(), false_block);
                 workList_.addWork(false_state, currentItem_->callStack,
                                   false_block, currentItem_->getCurrFunc(),
-                                  workList_.getVisitCountWhenLeavingBasicBlock(
+                                  getVisitCountWhenLeavingBasicBlock(
                                       *currentItem_, false_block, unknown));
             }
         } else {
@@ -640,27 +641,27 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
             // 添加 true 分支
             auto true_state = std::make_shared<ProgramState>(*ps_);
             handlePHINodes(true_state, currentItem_->getBB(), true_block);
-            workList_.addWork(true_state, currentItem_->callStack, true_block,
-                              currentItem_->getCurrFunc(),
-                              workList_.getVisitCountWhenLeavingBasicBlock(
-                                  *currentItem_, true_block));
+            workList_.addWork(
+                true_state, currentItem_->callStack, true_block,
+                currentItem_->getCurrFunc(),
+                getVisitCountWhenLeavingBasicBlock(*currentItem_, true_block));
             // 添加 false 分支
             auto false_state = std::make_shared<ProgramState>(*ps_);
             handlePHINodes(false_state, currentItem_->getBB(), false_block);
-            workList_.addWork(false_state, currentItem_->callStack, false_block,
-                              currentItem_->getCurrFunc(),
-                              workList_.getVisitCountWhenLeavingBasicBlock(
-                                  *currentItem_, false_block));
+            workList_.addWork(
+                false_state, currentItem_->callStack, false_block,
+                currentItem_->getCurrFunc(),
+                getVisitCountWhenLeavingBasicBlock(*currentItem_, false_block));
         }
     } else {
         // 无条件分支
         auto* target_block = br->getSuccessor(0);
         handlePHINodes(ps_, currentItem_->getBB(), target_block);
         // 检查无条件分支是否离开循环
-        workList_.addWork(ps_, currentItem_->callStack, target_block,
-                          currentItem_->getCurrFunc(),
-                          workList_.getVisitCountWhenLeavingBasicBlock(
-                              *currentItem_, target_block));
+        workList_.addWork(
+            ps_, currentItem_->callStack, target_block,
+            currentItem_->getCurrFunc(),
+            getVisitCountWhenLeavingBasicBlock(*currentItem_, target_block));
     }
 }
 void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
@@ -683,10 +684,10 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
             auto case_state = ps_->addConstraint(case_cond);
             auto* case_bb = case_handle.getCaseSuccessor();
             handlePHINodes(case_state, currentItem_->getBB(), case_bb);
-            workList_.addWork(case_state, currentItem_->callStack, case_bb,
-                              currentItem_->getCurrFunc(),
-                              workList_.getVisitCountWhenLeavingBasicBlock(
-                                  *currentItem_, case_bb));
+            workList_.addWork(
+                case_state, currentItem_->callStack, case_bb,
+                currentItem_->getCurrFunc(),
+                getVisitCountWhenLeavingBasicBlock(*currentItem_, case_bb));
             if (!case_cond->isUnknown()) {
                 return;
             }
@@ -696,10 +697,10 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
     auto default_state = std::make_shared<ProgramState>(*ps_);
     auto* default_bb = sw->getDefaultDest();
     handlePHINodes(default_state, currentItem_->getBB(), default_bb);
-    workList_.addWork(default_state, currentItem_->callStack, default_bb,
-                      currentItem_->getCurrFunc(),
-                      workList_.getVisitCountWhenLeavingBasicBlock(
-                          *currentItem_, default_bb));
+    workList_.addWork(
+        default_state, currentItem_->callStack, default_bb,
+        currentItem_->getCurrFunc(),
+        getVisitCountWhenLeavingBasicBlock(*currentItem_, default_bb));
 }
 
 void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {

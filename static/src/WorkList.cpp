@@ -1,13 +1,13 @@
 #include "WorkList.h"
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/CallGraph.h>
-#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
 #include <cstdint>
 #include <memory>
+#include "AnalysisManger.h"
 #include "Analyzer.h"
 #include "Log.h"
 #include "MemRegionManager.h"
@@ -230,31 +230,6 @@ void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
             }
         }
     }
-}
-
-// 新增函数：获取自然循环出口
-llvm::BasicBlock* WorkList::getNaturalLoopExit(llvm::Loop* loop) {
-    auto* header = loop->getHeader();
-    auto* terminator = header->getTerminator();
-
-    // 检查循环头是否是条件分支
-    if (auto* br = llvm::dyn_cast<llvm::BranchInst>(terminator)) {
-        if (br->isConditional()) {
-            // 获取两个后继块
-            auto* true_succ = br->getSuccessor(0);
-            auto* false_succ = br->getSuccessor(1);
-
-            // 检查哪个后继块在循环外（这就是自然出口）
-            if (!loop->contains(true_succ)) {
-                return true_succ;
-            }
-            if (!loop->contains(false_succ)) {
-                return false_succ;
-            }
-        }
-    }
-
-    return nullptr;
 }
 
 void WorkList::initializeGlobals() {
