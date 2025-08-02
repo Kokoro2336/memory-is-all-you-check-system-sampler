@@ -9,18 +9,20 @@
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
 #define LSAN_RUNNING 1
 #define LSAN_IDLE 0
+#define CHECK_FREQUENCY 5
+#define MIN_SIGNAL_INTERVAL_NS 100000000ULL  // 100ms 最小信号间隔
 
 struct data_t {
     enum type {
-        MALLOC,       // malloc
-        CALLOC,       // calloc
-        REALLOC,      // realloc
-        FREE,        // kfree    
+        MALLOC,                 // malloc
+        CALLOC,                 // calloc
+        REALLOC,                // realloc
+        FREE,                   // kfree    
         OTHER,                  // Other types of allocations
     } alloc_type;               // Type of allocation
 
     u32 pid;                    // Process ID
-    char comm[256];              // Process name
+    char comm[256];             // Process name
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     void* addr;                 // Address of the allocated memory
@@ -39,7 +41,6 @@ struct alloc_ctx {
 struct process_info {
     u64 pid;
     u64 start_timestamp;
-    u32 lsan_running;
 };
 
 struct lsan_result {
@@ -54,6 +55,72 @@ BPF_HASH(alloc_events, u64, struct data_t, 4096);                               
 BPF_HASH(target_processes, u64, struct process_info, 4096);                     // pid of the target process, pid as key
 BPF_HASH(alloc_counter, u64, u32, 1024);                                        // 分配计数器，用于延迟检测，以 pid 为 key
 BPF_HASH(lsan_output, u64, struct lsan_result, 1024);                           // LSAN检测结果，以 pid 为 key
+BPF_HASH(lsan_running_state, u64, u32, 1024);                                   // LSAN运行状态，以 pid_tgid 为 key，value为LSAN_RUNNING/LSAN_IDLE
+BPF_HASH(signal_sent_flag, u64, u32, 1024);                                     // 信号发送标志，用于原子性控制，以 pid 为 key
+BPF_HASH(last_signal_time, u64, u64, 1024);                                     // 上次发送信号的时间戳，以 pid 为 key
+
+// 原子信号发送函数，防止重复发送
+static int atomic_send_lsan_signal(u32 pid, u32 count) {
+    u64 pid_key = (u64)pid;
+    u64 pid_tgid = bpf_get_current_pid_tgid();  // 使用pid_tgid作为key
+    u64 current_time = bpf_ktime_get_ns();
+    
+    // 检查时间间隔，防止短时间内重复发送
+    u64 *last_time = last_signal_time.lookup(&pid_key);
+    if (last_time && (current_time - *last_time) < MIN_SIGNAL_INTERVAL_NS) {
+        // bpf_trace_printk("Signal skipped due to time interval for PID: %d (interval: %llu ns)\n", 
+        //                 pid, current_time - *last_time);
+        return -1; // 时间间隔太短，跳过
+    }
+    
+    // 使用原子标志防止重复发送
+    u32 *signal_flag = signal_sent_flag.lookup(&pid_key);
+    u32 current_flag = signal_flag ? *signal_flag : 0;
+    
+    // 如果标志已设置，说明正在发送或处理信号
+    if (current_flag == 1) {
+        // bpf_trace_printk("Signal already in progress for PID: %d, skipping (count: %d)\n", pid, count);
+        return -2; // 信号正在处理中
+    }
+    
+    // 原子设置标志
+    u32 new_flag = 1;
+    signal_sent_flag.update(&pid_key, &new_flag);
+    
+    // 双重检查LSAN状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    
+    if (current_lsan_state != LSAN_IDLE) {
+        // 恢复标志并退出
+        u32 reset_flag = 0;
+        signal_sent_flag.update(&pid_key, &reset_flag);
+        // bpf_trace_printk("LSAN already running for pid_tgid: %llu, aborting\n", pid_tgid);
+        return -3; // LSAN状态已改变
+    }
+    
+    // 原子设置LSAN状态为RUNNING
+    u32 running_state = LSAN_RUNNING;
+    lsan_running_state.update(&pid_tgid, &running_state);
+    
+    // 发送信号
+    int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
+    
+    if (ret < 0) {
+        // 发送失败，恢复所有状态
+        u32 idle_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &idle_state);
+        u32 reset_flag = 0;
+        signal_sent_flag.update(&pid_key, &reset_flag);
+        bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d, states restored\n", pid, ret);
+        return ret;
+    } else {
+        // 发送成功，更新时间戳，但保持信号标志（将在用户空间清除）
+        last_signal_time.update(&pid_key, &current_time);
+        bpf_trace_printk("LSAN signal sent atomically to PID: %d (count: %d), pid_tgid: %llu\n", pid, count, pid_tgid);
+        return 0;
+    }
+}
 
 // malloc 入口探针
 int malloc_entry(struct pt_regs *ctx, size_t size) {
@@ -67,8 +134,10 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
         return 0;
     }
 
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -93,8 +162,10 @@ int malloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -131,14 +202,20 @@ int malloc_ret(struct pt_regs *ctx) {
     u32 count = counter ? (*counter + 1) : 1;
     alloc_counter.update(&pid_key, &count);
     
-    // 每100次分配触发一次检测
-    if (count % 1 == 0) {
-        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
-        if (ret < 0) {
-            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
-        } else {
-            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
-        }
+    // 每N次分配触发一次检测
+    if (count % CHECK_FREQUENCY == 0) {
+        // 使用原子信号发送函数
+        int signal_result = atomic_send_lsan_signal(pid, count);
+        // if (signal_result < 0) {
+        //     // 根据不同的返回值记录不同的调试信息
+        //     if (signal_result == -1) {
+        //         bpf_trace_printk("Signal rate limited for PID: %d (count: %d)\n", pid, count);
+        //     } else if (signal_result == -2) {
+        //         bpf_trace_printk("Signal already in progress for PID: %d (count: %d)\n", pid, count);
+        //     } else if (signal_result == -3) {
+        //         bpf_trace_printk("LSAN state conflict for PID: %d (count: %d)\n", pid, count);
+        //     }
+        // }
     }
     
     return 0;
@@ -156,8 +233,10 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
         return 0;
     }
 
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -182,8 +261,10 @@ int calloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -220,14 +301,20 @@ int calloc_ret(struct pt_regs *ctx) {
     u32 count = counter ? (*counter + 1) : 1;
     alloc_counter.update(&pid_key, &count);
     
-    // 每100次分配触发一次检测
-    if (count % 1 == 0) {
-        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
-        if (ret < 0) {
-            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
-        } else {
-            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
-        }
+    // 每N次分配触发一次检测
+    if (count % CHECK_FREQUENCY == 0) {
+        // 使用原子信号发送函数
+        int signal_result = atomic_send_lsan_signal(pid, count);
+        // if (signal_result < 0) {
+        //     // 根据不同的返回值记录不同的调试信息  
+        //     if (signal_result == -1) {
+        //         bpf_trace_printk("Signal rate limited for PID: %d (count: %d) in calloc\n", pid, count);
+        //     } else if (signal_result == -2) {
+        //         bpf_trace_printk("Signal already in progress for PID: %d (count: %d) in calloc\n", pid, count);
+        //     } else if (signal_result == -3) {
+        //         bpf_trace_printk("LSAN state conflict for PID: %d (count: %d) in calloc\n", pid, count);
+        //     }
+        // }
     }
 
     return 0;
@@ -245,8 +332,10 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
         return 0;
     }
 
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -278,8 +367,10 @@ int realloc_ret(struct pt_regs *ctx) {
         return 0;
     }
     
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -321,14 +412,20 @@ int realloc_ret(struct pt_regs *ctx) {
     u32 count = counter ? (*counter + 1) : 1;
     alloc_counter.update(&pid_key, &count);
     
-    // 每100次分配触发一次检测
-    if (count % 1 == 0) {
-        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
-        if (ret < 0) {
-            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
-        } else {
-            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
-        }
+    // 每N次分配触发一次检测
+    if (count % CHECK_FREQUENCY == 0) {
+        // 使用原子信号发送函数
+        int signal_result = atomic_send_lsan_signal(pid, count);
+        // if (signal_result < 0) {
+        //     // 根据不同的返回值记录不同的调试信息  
+        //     if (signal_result == -1) {
+        //         bpf_trace_printk("Signal rate limited for PID: %d (count: %d) in realloc\n", pid, count);
+        //     } else if (signal_result == -2) {
+        //         bpf_trace_printk("Signal already in progress for PID: %d (count: %d) in realloc\n", pid, count);
+        //     } else if (signal_result == -3) {
+        //         bpf_trace_printk("LSAN state conflict for PID: %d (count: %d) in realloc\n", pid, count);
+        //     }
+        // }
     }
 
     return 0;
@@ -343,8 +440,10 @@ int free_enter(struct pt_regs *ctx) {
         return 0; // Skip if the current process is not a target
     }
 
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -386,8 +485,10 @@ int munmap_exit(struct pt_regs *ctx) {
         return 0;
     }
     
-    struct process_info *process_i = target_processes.lookup(&pid_key);
-    if (!process_i || process_i->lsan_running == LSAN_RUNNING) {
+    // 检查LSAN运行状态，使用pid_tgid作为key
+    u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
+    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
 
@@ -410,14 +511,20 @@ int munmap_exit(struct pt_regs *ctx) {
     u32 count = counter ? (*counter + 1) : 1;
     alloc_counter.update(&pid_key, &count);
     
-    // 每100次分配触发一次检测
-    if (count % 1 == 0) {
-        int ret = bpf_send_signal(LSAN_DETECTION_SIGNAL);
-        if (ret < 0) {
-            bpf_trace_printk("Failed to send LSAN signal to PID: %d, error: %d\n", pid, ret);
-        } else {
-            bpf_trace_printk("LSAN signal sent to PID: %d successfully (count: %d)\n", pid, count);
-        }
+    // 每N次分配触发一次检测
+    if (count % CHECK_FREQUENCY == 0) {
+        // 使用原子信号发送函数
+        int signal_result = atomic_send_lsan_signal(pid, count);
+        // if (signal_result < 0) {
+        //     // 根据不同的返回值记录不同的调试信息  
+        //     if (signal_result == -1) {
+        //         bpf_trace_printk("Signal rate limited for PID: %d (count: %d) in munmap\n", pid, count);
+        //     } else if (signal_result == -2) {
+        //         bpf_trace_printk("Signal already in progress for PID: %d (count: %d) in munmap\n", pid, count);
+        //     } else if (signal_result == -3) {
+        //         bpf_trace_printk("LSAN state conflict for PID: %d (count: %d) in munmap\n", pid, count);
+        //     }
+        // }
     }
     
     // 清理latest_alloc中的记录

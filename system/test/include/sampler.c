@@ -1,3 +1,4 @@
+#define _BPF_SAMPLER_INTERNAL_
 #include "sampler.h"
 #include <sanitizer/lsan_interface.h>
 #include <signal.h>
@@ -14,16 +15,16 @@
 #include <stdint.h>
 #include <sys/syscall.h>
 
-// 如果没有LSAN，提供空实现
+/* 如果没有LSAN，提供空实现 */
 #if !HAS_LSAN
 void __lsan_do_leak_check(void) {
-    // 空实现，什么都不做
+    /* 空实现，什么都不做 */
 }
 #endif
 
-// LSAN信号处理相关的全局变量
+/* LSAN信号处理相关的全局变量 */
 struct sigaction old_sigaction;
-extern volatile sig_atomic_t lsan_running = 0;
+volatile sig_atomic_t lsan_running = 0; /* 是否正在运行LSAN检测 */
 
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
@@ -36,34 +37,24 @@ int set_process_lsan_running(int state) {
         /* 不返回错误，继续尝试写入 BPF map */
     }
     
-    int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
+    int map_fd = bpf_obj_get("/sys/fs/bpf/lsan_running_state");
     if (map_fd < 0) {
-        fprintf(stderr, "Warning: Failed to open target_processes map: %s\n", strerror(errno));
+        fprintf(stderr, "Warning: Failed to open lsan_running_state map: %s\n", strerror(errno));
         fprintf(stderr, "This may be normal if BPF monitoring is not active\n");
         if (lock_fd >= 0) {
             release_process_lock(lock_fd);
         }
         /* 打印成功信息，让程序继续运行 */
-        printf("Target process noted (BPF map unavailable): PID = %d\n", getpid());
+        printf("LSAN state update noted (BPF map unavailable): PID = %d, state = %d\n", getpid(), state);
         return 0;  /* 返回成功，让程序继续 */
     }
 
-    int pid = getpid(); /* Get the current process ID */
-    uint64_t pid_key = (uint64_t)pid;
+    pid_t pid = getpid();
+    pid_t tid = syscall(SYS_gettid);
+    uint64_t pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
+    uint32_t lsan_state = (uint32_t)state;
 
-    struct process_info process_i;  // 使用栈分配而不是堆分配，防止再次调用malloc触发ebpf
-    int lookup_result = bpf_map_lookup_elem(map_fd, &pid_key, &process_i);
-    if (lookup_result != 0) {
-        fprintf(stderr, "Warning: Failed to lookup process info in BPF map: %s\n", strerror(errno));
-        close(map_fd);
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return -1; // 返回错误，无法继续
-    }
-    process_i.lsan_running = state; // 设置LSAN正在运行
-
-    int result = bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
+    int result = bpf_map_update_elem(map_fd, &pid_tgid, &lsan_state, BPF_ANY);
     close(map_fd);
     
     /* 释放锁 */
@@ -72,34 +63,75 @@ int set_process_lsan_running(int state) {
     }
     
     if (result != 0) {
-        fprintf(stderr, "Warning: Failed to update BPF map: %s\n", strerror(errno));
-        printf("Target process noted (BPF update failed): PID = %d\n", pid);
+        fprintf(stderr, "Warning: Failed to update lsan_running_state map: %s\n", strerror(errno));
+        printf("LSAN state update noted (BPF update failed): PID = %d, TID = %d, state = %d\n", pid, tid, state);
         return 0;  /* 返回成功，让程序继续 */
     }
 
-    printf("Target process set successfully: PID = %d\n", pid);
+    printf("LSAN state set successfully: PID = %d, TID = %d, pid_tgid = %llu, state = %d\n", pid, tid, pid_tgid, state);
     return 0;
 }
 
-// LSAN信号处理函数
+/* 清除BPF端的信号发送标志 */
+void clear_signal_sent_flag(void) {
+    /* 获取锁以防止竞态条件 */
+    int lock_fd = acquire_process_lock();
+    if (lock_fd < 0) {
+        fprintf(stderr, "Failed to acquire process lock for clearing signal flag, continuing without lock\n");
+        /* 不返回错误，继续尝试清除标志 */
+    }
+    
+    int map_fd = bpf_obj_get("/sys/fs/bpf/signal_sent_flag");
+    if (map_fd < 0) {
+        printf("Warning: Failed to open signal_sent_flag map: %s\n", strerror(errno));
+        printf("This may be normal if BPF monitoring is not active\n");
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        return;
+    }
+
+    int pid = getpid();
+    uint64_t pid_key = (uint64_t)pid;  // signal_sent_flag仍使用pid作为key
+    uint32_t reset_flag = 0;
+
+    int result = bpf_map_update_elem(map_fd, &pid_key, &reset_flag, BPF_ANY);
+    close(map_fd);
+    
+    /* 释放锁 */
+    if (lock_fd >= 0) {
+        release_process_lock(lock_fd);
+    }
+    
+    if (result != 0) {
+        printf("Warning: Failed to clear signal flag in BPF map: %s\n", strerror(errno));
+    } else {
+        printf("Signal flag cleared for PID: %d\n", pid);
+    }
+}
+
+/* LSAN信号处理函数 */
 void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
     if (sig == LSAN_DETECTION_SIGNAL) {
-        // 防止重入
+        /* 防止重入 */
         if (lsan_running) {
             return;
         }
         lsan_running = 1;
-        set_process_lsan_running(LSAN_RUNNING); // stop the ebpf detection during lsan detection
+        /* 注意：LSAN_RUNNING状态已在BPF端设置，这里不再重复设置 */
         
-        // 执行LSAN检测
+        /* 执行LSAN检测 */
         perform_lsan_detection();
         
+        /* 清除BPF端的信号发送标志 */
+        clear_signal_sent_flag();
+        
         lsan_running = 0;
-        set_process_lsan_running(LSAN_IDLE);    // reenable the ebpf detection
+        set_process_lsan_running(LSAN_IDLE);    /* 检测完成后重新启用ebpf检测 */
     }
 }
 
-// 设置LSAN信号处理
+/* 设置LSAN信号处理 */
 void setup_lsan_signal_handler(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -107,10 +139,10 @@ void setup_lsan_signal_handler(void) {
     sa.sa_sigaction = lsan_signal_handler;
     sa.sa_flags = SA_SIGINFO | SA_RESTART;
     sigemptyset(&sa.sa_mask);
-    // 在信号处理期间屏蔽LSAN检测信号，防止递归调用
+    /* 在信号处理期间屏蔽LSAN检测信号，防止递归调用 */
     sigaddset(&sa.sa_mask, LSAN_DETECTION_SIGNAL);
     
-    // 保存旧信号集，在handler运行期间使用sa_mask规定的新信号集
+    /* 保存旧信号集，在handler运行期间使用sa_mask规定的新信号集 */
     if (sigaction(LSAN_DETECTION_SIGNAL, &sa, &old_sigaction) == -1) {
         perror("sigaction");
         fprintf(stderr, "Failed to setup LSAN signal handler\n");
@@ -119,24 +151,24 @@ void setup_lsan_signal_handler(void) {
     }
 }
 
-// 清理LSAN信号处理
+/* 清理LSAN信号处理 */
 void cleanup_lsan_signal_handler(void) {
-    // 这里就是复位旧的信号集
+    /* 这里就是复位旧的信号集 */
     if (sigaction(LSAN_DETECTION_SIGNAL, &old_sigaction, NULL) == -1) {
         perror("sigaction cleanup");
     }
 }
 
-// 新增：解析 LSAN 日志文件的函数
+/* 新增：解析 LSAN 日志文件的函数 */
 long* parse_lsan_log(const char* log_path) {
     FILE* fp = fopen(log_path, "r");
     if (!fp) {
         printf("Failed to open LSAN log file");
-        return NULL; // 无法打开日志，可能没有泄漏
+        return NULL; /* 无法打开日志，可能没有泄漏 */
     }
 
     char line[1024];
-    // 动态分配内存来存储结果
+    /* 动态分配内存来存储结果 */
     long* leaked_bytes = (long*)malloc(sizeof(long));
     if (!leaked_bytes) {
         printf("Failed to allocate memory for leaked_bytes\n");
@@ -144,19 +176,19 @@ long* parse_lsan_log(const char* log_path) {
         return NULL;
     }
     
-    *leaked_bytes = 0;  // 初始化为0
+    *leaked_bytes = 0;  /* 初始化为0 */
 
-    // 示例解析逻辑：查找 "SUMMARY: LeakSanitizer: X byte(s) leaked in Y allocation(s)."
+    /* 示例解析逻辑：查找 "SUMMARY: LeakSanitizer: X byte(s) leaked in Y allocation(s)." */
     int found = 0;
     while (fgets(line, sizeof(line), fp)) {
-        printf("%s", line); // 调试输出（去掉额外的换行符）
+        printf("%s", line); /* 调试输出（去掉额外的换行符）*/
         if (strstr(line, "SUMMARY: LeakSanitizer:")) {
-            // 使用临时变量解析，然后赋值给指针指向的内存
+            /* 使用临时变量解析，然后赋值给指针指向的内存 */
             long temp_bytes = 0;
             if (sscanf(line, "SUMMARY: LeakSanitizer: %ld byte(s) leaked", &temp_bytes) == 1) {
                 *leaked_bytes = temp_bytes;
-                found = 1; // 标记已找到泄漏信息
-                break;  // 找到后立即退出循环
+                found = 1; /* 标记已找到泄漏信息 */
+                break;  /* 找到后立即退出循环 */
             }
         }
     }
@@ -169,7 +201,7 @@ long* parse_lsan_log(const char* log_path) {
     return leaked_bytes;
 }
 
-// 写入泄漏信息到BPF map
+/* 写入泄漏信息到BPF map */
 void write_leak_bytes_to_bpf_map(long leak_bytes) {
     /* 获取锁以防止竞态条件 */
     int lock_fd = acquire_process_lock();
@@ -178,12 +210,12 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
         /* 不返回错误，继续尝试写入 BPF map */
     }
     
-    // 获取分配时间时间戳
+    /* 获取分配时间时间戳 */
     pid_t pid = getpid();
     pid_t tid = syscall(SYS_gettid);
     u64 pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
     
-    // 打开latest alloc BPF map
+    /* 打开latest alloc BPF map */
     int latest_alloc_map_fd = bpf_obj_get("/sys/fs/bpf/latest_alloc");
     if (latest_alloc_map_fd < 0) {
         printf("Warning: Failed to open latest_alloc map: %s\n", strerror(errno));
@@ -209,7 +241,7 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
     close(latest_alloc_map_fd);
     
-    // 打开lsan_output BPF map
+    /* 打开lsan_output BPF map */
     int lsan_output_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");
     if (lsan_output_map_fd < 0) {
         printf("Warning: Failed to open lsan_output map: %s\n", strerror(errno));
@@ -220,10 +252,10 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
         return;
     }
 
-    // 创建LSAN结果结构
+    /* 创建LSAN结果结构 */
     struct lsan_result result = {
         .pid = (uint32_t)pid,
-        .processed = 0,  // 标记为未处理
+        .processed = 0,  /* 标记为未处理 */
         .leak_bytes = (uint64_t)leak_bytes,
     };
 
@@ -244,18 +276,18 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     }
 }
 
-// 执行LSAN检测
+/* 执行LSAN检测 */
 void perform_lsan_detection(void) {
     printf("Performing LSAN detection for PID %d\n", getpid());
 
-    // 1. 保存原始的 stderr
+    /* 1. 保存原始的 stderr */
     int original_stderr = dup(STDERR_FILENO);
     if (original_stderr == -1) {
         perror("dup");
         return;
     }
 
-    // 2. 创建一个临时文件来捕获输出
+    /* 2. 创建一个临时文件来捕获输出 */
     char lsan_log_path[] = "/tmp/lsan_output_XXXXXX";
     int tmp_fd = mkstemp(lsan_log_path);
     if (tmp_fd == -1) {
@@ -264,38 +296,37 @@ void perform_lsan_detection(void) {
         return;
     }
 
-    // 3. 将 stderr 重定向到临时文件
+    /* 3. 将 stderr 重定向到临时文件 */
     if (dup2(tmp_fd, STDERR_FILENO) == -1) {
         perror("dup2");
         close(tmp_fd);
         close(original_stderr);
         return;
     }
-    close(tmp_fd); // dup2 创建了副本，可以关闭原始的
+    close(tmp_fd); /* dup2 创建了副本，可以关闭原始的 */
 
-    // 4. 调用 LSAN 检测
+    /* 4. 调用 LSAN 检测 */
     call_lsan_leak_check();
 
-    // 5. 恢复原始的 stderr
-    fflush(stderr); // 确保所有缓冲都写入文件
+    /* 5. 恢复原始的 stderr */
+    fflush(stderr); /* 确保所有缓冲都写入文件 */
     if (dup2(original_stderr, STDERR_FILENO) == -1) {
         perror("dup2 restore");
     }
     close(original_stderr);
 
-    // 6. 从临时文件中读取并解析泄漏率
+    /* 6. 从临时文件中读取并解析泄漏率 */
     long* leak_bytes = parse_lsan_log(lsan_log_path);
 
-    // 7. 清理临时文件
+    /* 7. 清理临时文件 */
     unlink(lsan_log_path);
 
-    // 8. 写入你自己的日志
+    /* 8. 写入你自己的日志 */
     if (leak_bytes == NULL) {
         printf("Failed to open LSAN log path\n");
     } else if (*leak_bytes >= 0) {
         printf("LSAN detection completed, leak_bytes: %ld\n", *leak_bytes);
-        write_leak_bytes_to_bpf_map(*leak_bytes);  // 写入BPF map
-        // write_leak_bytes_to_log(*leak_bytes);      // 保留FIFO方式作为备用
+        write_leak_bytes_to_bpf_map(*leak_bytes);  /* 写入BPF map */
         free(leak_bytes);
     } else if (*leak_bytes == -1) {
         printf("LSAN log does not contain leak information.\n");
@@ -303,7 +334,7 @@ void perform_lsan_detection(void) {
     }
 }
 
-// 调用LSAN泄漏检测
+/* 调用LSAN泄漏检测 */
 int call_lsan_leak_check(void) {
 #if HAS_LSAN
     printf("Calling __lsan_do_leak_check() for PID %d\n", getpid());
@@ -311,7 +342,7 @@ int call_lsan_leak_check(void) {
     return 1;
 #else
     printf("LSAN not available, skipping leak check for PID %d\n", getpid());
-    // 不调用__lsan_do_leak_check
+    /* 不调用__lsan_do_leak_check */
     return 0;
 #endif
 }
