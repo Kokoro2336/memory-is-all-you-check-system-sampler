@@ -9,8 +9,7 @@
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
 #define LSAN_RUNNING 1
 #define LSAN_IDLE 0
-#define CHECK_FREQUENCY 5
-#define MIN_SIGNAL_INTERVAL_NS 100000000ULL  // 100ms 最小信号间隔
+#define CHECK_FREQUENCY 100
 
 struct data_t {
     enum type {
@@ -64,14 +63,6 @@ static int atomic_send_lsan_signal(u32 pid, u32 count) {
     u64 pid_key = (u64)pid;
     u64 pid_tgid = bpf_get_current_pid_tgid();  // 使用pid_tgid作为key
     u64 current_time = bpf_ktime_get_ns();
-    
-    // 检查时间间隔，防止短时间内重复发送
-    u64 *last_time = last_signal_time.lookup(&pid_key);
-    if (last_time && (current_time - *last_time) < MIN_SIGNAL_INTERVAL_NS) {
-        // bpf_trace_printk("Signal skipped due to time interval for PID: %d (interval: %llu ns)\n", 
-        //                 pid, current_time - *last_time);
-        return -1; // 时间间隔太短，跳过
-    }
     
     // 使用原子标志防止重复发送
     u32 *signal_flag = signal_sent_flag.lookup(&pid_key);

@@ -18,9 +18,7 @@ lsan_results = {}  # timestamp as key, LSANResult as value
 alloc_events = {}  # pid as key, list of alloc events in a process as value
 alloc_sites = {}    # pid as key, list of alloc_sites in a process as value 
 final_features = {}  # pid as key, list of alloc sites in a process as value, then the alloc site as key, and the features as value
-
-# 存储LSAN检测时间点，用于构建监督学习样本
-lsan_detection_timestamps = {}  # pid as key, list of (timestamp, leak_bytes) as value
+processes = {} # pid as key, start_timestamp as value
 
 class AllocSite(object):
     def __init__(self, addr, alloc_type, pid, start_timestamp):
@@ -57,12 +55,13 @@ class AllocEvent:
             # 新增时序分析相关字段
             self.is_alloc = kwargs.get('is_alloc', True)
             self.call_stack = kwargs.get('call_stack', '')
+
+            # leak bytes 应当为“距离上一次检测新增的泄漏”
             self.leak_bytes = kwargs.get('leak_bytes', 0)
+            self.alloc_site = kwargs.get('alloc_site', None)  # 关联的AllocSite对象
 
         if self.pid not in alloc_events.keys():
             alloc_events[self.pid] = []
-        alloc_events[self.pid].append(self)
-        alloc_events[self.pid].sort(key=lambda x: x.timestamp)
 
         # find previous alloc event(excluding free())
         self.prev_alloc = None
@@ -87,7 +86,9 @@ class AllocEvent:
                     if (state.alloc_type != FREE and self.prev_ptr == state.addr):
                         self.paired_alloc = state
                         break
-            # 如果 prev_ptr 为 NULL，paired_alloc 保持为 None，表示这是 realloc(NULL, size)
+
+        alloc_events[self.pid].append(self)
+        alloc_events[self.pid].sort(key=lambda x: x.timestamp)
 
 def extract_instantaneous_features(alloc_site: AllocSite, current_epoch):
     """即时特征 - 仅依赖当前epoch数据"""
@@ -113,6 +114,7 @@ def extract_instantaneous_features(alloc_site: AllocSite, current_epoch):
         'current_avg_alloc_size': current_data.get('size_alloc', 0) / max(current_data.get('num_allocs', 1), 1),
         'current_net_memory': current_data.get('size_alloc', 0) - current_data.get('size_free', 0),
         'current_net_objects': current_data.get('num_allocs', 0) - current_data.get('num_frees', 0),
+        # 值得商榷的特征
         'current_avg_lifetime': current_data.get('lifetime_free', 0) / max(current_data.get('num_frees', 1), 1),
     }
     
@@ -274,7 +276,7 @@ def calculate_epoch_count_gap(current_count, all_counts):
     
     lower_counts = [c for c in all_counts if c < current_count]
     if not lower_counts:
-        return float('inf') if current_count > 0 else 1.0
+        return 1.0
     
     highest_lower = max(lower_counts)
     return current_count / max(highest_lower, 1)
@@ -397,164 +399,6 @@ def calculate_leak_label(history_features, future_features):
         return 1  # 泄漏
     else:
         return 0  # 正常
-
-def record_lsan_detection(pid, timestamp, leak_bytes):
-    """记录LSAN检测结果
-    
-    Args:
-        pid: 进程ID
-        timestamp: 检测时间戳
-        leak_bytes: 泄漏字节数
-    """
-    if pid not in lsan_detection_timestamps:
-        lsan_detection_timestamps[pid] = []
-    
-    lsan_detection_timestamps[pid].append((timestamp, leak_bytes))
-    print(f"Recorded LSAN detection: PID={pid}, timestamp={timestamp}, leak_bytes={leak_bytes}")
-
-def prepare_lsan_supervised_training_data(time_window_seconds=60):
-    """基于LSAN检测结果准备监督学习训练数据
-    
-    Args:
-        time_window_seconds: LSAN检测前多少秒的数据作为特征
-    
-    Returns:
-        training_samples: 每个样本包含一组特征向量和LSAN检测结果作为标签
-    """
-    training_samples = []
-    
-    for pid in lsan_detection_timestamps:
-        if pid not in final_features:
-            continue
-            
-        for detection_timestamp, leak_bytes in lsan_detection_timestamps[pid]:
-            # 为每次LSAN检测创建一个训练样本
-            sample_features = extract_features_at_timestamp(
-                pid, detection_timestamp, time_window_seconds
-            )
-            
-            if sample_features:
-                # 将leak_bytes作为标签
-                # 可以是回归标签（实际泄漏字节数）或分类标签（是否泄漏）
-                regression_label = leak_bytes
-                classification_label = 1 if leak_bytes > 0 else 0
-                
-                sample = {
-                    'pid': pid,
-                    'detection_timestamp': detection_timestamp,
-                    'features': sample_features,
-                    'leak_bytes': regression_label,  # 回归标签
-                    'has_leak': classification_label,  # 分类标签
-                    'metadata': {
-                        'time_window_seconds': time_window_seconds,
-                        'num_alloc_sites': len(sample_features)
-                    }
-                }
-                
-                training_samples.append(sample)
-                print(f"Created training sample: PID={pid}, features={len(sample_features)}, leak_bytes={leak_bytes}")
-    
-    print(f"Generated {len(training_samples)} training samples from LSAN detections")
-    return training_samples
-
-def extract_features_at_timestamp(pid, target_timestamp, time_window_seconds=60):
-    """提取指定时间戳附近的特征向量
-    
-    Args:
-        pid: 进程ID
-        target_timestamp: 目标时间戳（LSAN检测时间）
-        time_window_seconds: 时间窗口（秒）
-    
-    Returns:
-        features: 特征向量字典，每个allocation site一个特征向量
-    """
-    if pid not in final_features:
-        return {}
-    
-    # 将时间戳转换为epoch（假设EPOCH是秒为单位）
-    target_epoch = int(target_timestamp / (EPOCH * 1e9))  # 纳秒转换为epoch
-    time_window_epochs = int(time_window_seconds / EPOCH)
-    
-    features = {}
-    
-    for alloc_site_addr in final_features[pid]:
-        site_features = final_features[pid][alloc_site_addr]
-        
-        # 找到目标时间点之前的最近epoch
-        available_epochs = sorted([e for e in site_features.keys() if e <= target_epoch])
-        
-        if not available_epochs:
-            continue
-            
-        # 使用最近的epoch作为当前状态
-        current_epoch = available_epochs[-1]
-        current_features = site_features[current_epoch]
-        
-        # 提取时间窗口内的时序特征
-        window_start_epoch = max(0, current_epoch - time_window_epochs)
-        window_epochs = [e for e in available_epochs if window_start_epoch <= e <= current_epoch]
-        
-        # 计算时序统计特征
-        temporal_stats = calculate_temporal_statistics(site_features, window_epochs)
-        
-        # 合并当前特征和时序特征
-        combined_features = {**current_features, **temporal_stats}
-        
-        features[alloc_site_addr] = combined_features
-    
-    return features
-
-def calculate_temporal_statistics(site_features, window_epochs):
-    """计算时间窗口内的统计特征
-    
-    Args:
-        site_features: allocation site的所有epoch特征
-        window_epochs: 时间窗口内的epoch列表
-    
-    Returns:
-        temporal_stats: 时序统计特征
-    """
-    if not window_epochs:
-        return {}
-    
-    # 收集窗口内各个指标的时序数据
-    alloc_counts = []
-    free_counts = []
-    net_memory = []
-    alloc_sizes = []
-    
-    for epoch in window_epochs:
-        if epoch in site_features:
-            features = site_features[epoch]
-            alloc_counts.append(features.get('current_num_allocs', 0))
-            free_counts.append(features.get('current_num_frees', 0))
-            net_memory.append(features.get('current_net_memory', 0))
-            alloc_sizes.append(features.get('current_avg_alloc_size', 0))
-    
-    # 计算统计特征
-    temporal_stats = {
-        # 趋势特征
-        'alloc_trend': calculate_trend(alloc_counts),
-        'free_trend': calculate_trend(free_counts),
-        'memory_trend': calculate_trend(net_memory),
-        'size_trend': calculate_trend(alloc_sizes),
-        
-        # 统计特征
-        'alloc_mean': np.mean(alloc_counts) if alloc_counts else 0,
-        'alloc_std': np.std(alloc_counts) if len(alloc_counts) > 1 else 0,
-        'alloc_max': np.max(alloc_counts) if alloc_counts else 0,
-        
-        'memory_mean': np.mean(net_memory) if net_memory else 0,
-        'memory_std': np.std(net_memory) if len(net_memory) > 1 else 0,
-        'memory_max': np.max(net_memory) if net_memory else 0,
-        
-        # 窗口信息
-        'window_length': len(window_epochs),
-        'window_start_epoch': min(window_epochs) if window_epochs else 0,
-        'window_end_epoch': max(window_epochs) if window_epochs else 0,
-    }
-    
-    return temporal_stats
 
 def get_latest_features_for_prediction(pid, alloc_site_addr, window_size=10):
     """获取最新的特征用于实时预测"""
@@ -825,7 +669,7 @@ if __name__ == "__main__":
     example_temporal_analysis()
 
 # extract features of the current state
-def extract_features(alloc_site: AllocSite, current_epoch):
+def extract_final_features(alloc_site: AllocSite, current_epoch):
     """提取特征：即时 + 滑动窗口 + 全局"""
     if not alloc_site.epochs:
         return {}
@@ -848,7 +692,7 @@ def extract_features(alloc_site: AllocSite, current_epoch):
     
     return all_features
 
-def process_alloc_event_and_extract_features(alloc_event, mem_state):
+def extract_features(alloc_event: AllocEvent):
     """
     处理分配事件并提取特征的简化接口
     
@@ -862,8 +706,8 @@ def process_alloc_event_and_extract_features(alloc_event, mem_state):
     try:
         # 处理事件以创建/更新AllocSite
         pid = alloc_event.pid
-        site = alloc_event.addr
-        alloc_type = getattr(alloc_event, 'alloc_type', MALLOC)
+        site = alloc_event.alloc_site
+        alloc_type = alloc_types[alloc_event.alloc_type]
         
         # 确保进程存在（简化版本）
         if pid not in final_features:
@@ -873,7 +717,6 @@ def process_alloc_event_and_extract_features(alloc_event, mem_state):
         if site not in final_features[pid]:
             final_features[pid][site] = {}
             
-        # 为简化测试，创建一个虚拟的AllocSite（实际应用中会通过data_processing创建）
         if pid not in alloc_sites:
             alloc_sites[pid] = {}
             
@@ -901,10 +744,13 @@ def process_alloc_event_and_extract_features(alloc_event, mem_state):
             current_alloc_site.epochs[current_epoch]["size_alloc"] += alloc_event.size
         else:
             current_alloc_site.epochs[current_epoch]["num_frees"] += 1
-            current_alloc_site.epochs[current_epoch]["size_free"] += alloc_event.size
+            current_alloc_site.epochs[current_epoch]["size_free"] += alloc_event.paired_alloc.size
         
         # 提取特征
-        features = extract_features(current_alloc_site, current_epoch)
+        features = extract_final_features(current_alloc_site, current_epoch)
+
+        # 插入leak bytes作为标签
+        features['leak_bytes'] = alloc_event.leak_bytes if alloc_event.leak_bytes >= 0 else 0
         
         # 存储到final_features结构中
         if features:
@@ -915,11 +761,6 @@ def process_alloc_event_and_extract_features(alloc_event, mem_state):
     except Exception as e:
         print(f"Error in process_alloc_event_and_extract_features: {e}")
         return None
-
-# 为了兼容性，创建一个别名 - 用于sampler文件
-def extract_features_from_event(alloc_event, mem_state):
-    """兼容性函数别名，供sampler文件使用"""
-    return process_alloc_event_and_extract_features(alloc_event, mem_state)
 
 def calculate_epoch(start, end):
     return int((end - start) / EPOCH)
@@ -1006,24 +847,59 @@ def data_processing(event, mem_state, target_processes, leak_bytes=-1):
 
 def save_feature(f, pid, features):
     features_unit_table = {
-        "event_timestamp": "\n",
-        "type": "\n",
-        "addr": "\n",
-        "size": "bytes\n",
-        "alloc_free_latency": "ns\n",
-        "total_alloc": "times\n",
-        "frequency": "times/ms\n",
-        "max_alloc_size": "bytes\n",
-        "avg_alloc_size": "bytes\n",
-        "alloc_free_ratio": "\n",
-        "fragmentation": "\n",
-        "max_mem_utilization": "bytes\n",
-        "recycle_ratio": "\n",  # 现在作为普通特征
-        "leak_ratio": "\n",     # LSAN提供的泄漏率标签
-        "mem_usage_growth": "bytes/ms\n",
-        "long_live_blocks": "\n",
-        "mem_usage_std": "\n",
-        "large_block_retention": "\n",
+        # 即时特征
+        "current_num_allocs": "times\n",
+        "current_num_frees": "times\n",
+        "current_size_alloc": "bytes\n",
+        "current_size_free": "bytes\n",
+        "current_lifetime_free": "epochs\n",
+        "current_alloc_free_ratio": "\n",
+        "current_size_ratio": "\n",
+        "current_avg_alloc_size": "bytes\n",
+        "current_net_memory": "bytes\n",
+        "current_net_objects": "objects\n",
+        "current_avg_lifetime": "epochs\n",
+        
+        # 滑动窗口特征 (5 epoch)
+        "alloc_trend_5epoch": "times/epoch\n",
+        "free_trend_5epoch": "times/epoch\n",
+        "memory_trend_5epoch": "bytes/epoch\n",
+        "object_trend_5epoch": "objects/epoch\n",
+        "alloc_volatility_5epoch": "times\n",
+        "memory_volatility_5epoch": "bytes\n",
+        "avg_allocs_5epoch": "times\n",
+        "max_allocs_5epoch": "times\n",
+        "avg_net_memory_5epoch": "bytes\n",
+        "max_net_memory_5epoch": "bytes\n",
+        "total_allocs_5epoch": "times\n",
+        "total_frees_5epoch": "times\n",
+        "alloc_acceleration_5epoch": "times/epoch²\n",
+        "memory_acceleration_5epoch": "bytes/epoch²\n",
+        "window_alloc_free_ratio": "\n",
+        "window_size_ratio": "\n",
+        
+        # 全局特征
+        "existingCountGlobalRatio": "\n",
+        "existingSizeGlobalRatio": "\n",
+        "epochCountGap": "\n",
+        "epochCount_percentile": "\n",
+        "relative_activity": "\n",
+        "global_outlier_score": "\n",
+        
+        # 时序统计特征
+        "alloc_trend": "times/epoch\n",
+        "free_trend": "times/epoch\n",
+        "memory_trend": "bytes/epoch\n",
+        "size_trend": "bytes/epoch\n",
+        "alloc_mean": "times\n",
+        "alloc_std": "times\n",
+        "alloc_max": "times\n",
+        "memory_mean": "bytes\n",
+        "memory_std": "bytes\n",
+        "memory_max": "bytes\n",
+        "window_length": "epochs\n",
+        "window_start_epoch": "epoch\n",
+        "window_end_epoch": "epoch\n",
     }
 
     path = os.path.dirname(os.path.abspath(__file__)) + "/features/"

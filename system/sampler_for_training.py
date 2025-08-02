@@ -1,5 +1,5 @@
 from bcc import BPF
-from mlma import *
+from dataproc import *
 from model import *
 import ctypes
 import bcc
@@ -52,9 +52,6 @@ def polling_lsan_output_map(bpf):
                                 lsan_results[result.pid].append(lsan_result)
                                 # resort the results by timestamp
                                 lsan_results[result.pid].sort(key=lambda x: x.timestamp)
-                                
-                                # 记录LSAN检测结果用于监督学习
-                                record_lsan_detection(result.pid, key.value, result.leak_bytes)
                                 
                                 # 标记为已处理
                                 result.processed = 1
@@ -185,10 +182,13 @@ def polling_target(bpf):
         while not stop_signal.is_set():
             with bpf_lock:
                 target_processes = bpf.get_table("target_processes")
-                for process in target_processes.keys():
-                    if process.value not in new_added_list:
-                        new_added_list.append(process.value)
-                        print(f"New target process added: PID = {process.value}")
+                for pid, process_i in target_processes.items():
+                    if pid.value not in new_added_list:
+                        new_added_list.append(pid.value)
+
+                        # update target_processes of dataproc.py
+                        processes[pid.value] = process_i.start_timestamp
+                        print(f"New target process added: PID = {pid.value}")
 
             time.sleep(1)  # sleep for 1s before polling again
 
@@ -427,11 +427,11 @@ def trace_alloc_events(bpf):
         with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
             with bpf_lock:
                 # get trace table
-                alloc_events = []
+                alloc_events_temp = []
                 for key, value in bpf.get_table("alloc_events").items():
-                    alloc_events.append((key.value, value))
+                    alloc_events_temp.append((key.value, value))
 
-                sorted_alloc_events = sorted(alloc_events, key=lambda x: x[1].timestamp)
+                sorted_alloc_events = sorted(alloc_events_temp, key=lambda x: x[1].timestamp)
                 target_processes = bpf.get_table("target_processes")
 
                 try:
@@ -456,7 +456,16 @@ def trace_alloc_events(bpf):
                                 lsan_result_list = [lsan_result for lsan_result in lsan_results[pid] if lsan_result.timestamp == alloc_data.timestamp]
                                 if len(lsan_result_list) != 0:
                                     lsan_result = lsan_result_list[0]
-                                    leak_bytes = lsan_result.leak_bytes
+
+                                    if lsan_results[pid].index(lsan_result) > 0:
+                                        index = lsan_results[pid].index(lsan_result)
+                                        prev_result = lsan_results[pid][index - 1]
+                                        leak_bytes = lsan_result.leak_bytes - prev_result.leak_bytes
+
+                                    else:
+                                        leak_bytes = lsan_result.leak_bytes
+
+                                    print(leak_bytes)
 
                         # 使用新的时序特征提取架构
                         # 创建 AllocEvent 对象
@@ -471,7 +480,7 @@ def trace_alloc_events(bpf):
                         )
                         
                         # 调用新的特征提取函数
-                        features = extract_features_from_event(alloc_event, mem_state)
+                        features = extract_features(alloc_event)
                         
                         if features:
                             save_feature(file, alloc_data.pid, features)
@@ -494,7 +503,7 @@ def trace_alloc_events(bpf):
         print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
         # change the mode and owner of features file
         os.system(f"sudo chmod 666 {features_path + features_filename}")
-        os.system(f"sudo chown Kokoro2336 {features_path + features_filename}")
+        os.system(f"sudo chown -R Kokoro2336:Kokoro2336 {features_path + features_filename}")
 
     except Exception as e:
         traceback.print_exc()
@@ -601,74 +610,38 @@ if __name__ == "__main__":
             total_epochs = sum(len(epochs) for epochs in sites.values())
             print(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
         
-        # 检查是否有LSAN检测结果
-        if lsan_detection_timestamps:
-            print("\n基于LSAN检测结果进行监督学习训练...")
-            print(f"发现 {len(lsan_detection_timestamps)} 个进程的LSAN检测记录:")
-            for pid, detections in lsan_detection_timestamps.items():
-                print(f"  PID {pid}: {len(detections)} 次LSAN检测")
-            
-            # 生成监督学习训练数据
-            lsan_training_samples = prepare_lsan_supervised_training_data(time_window_seconds=60)
-            
-            if lsan_training_samples:
-                print(f"\n成功生成 {len(lsan_training_samples)} 个监督学习训练样本")
+            # 训练基于LSAN标签的模型
+            print("开始训练基于LSAN标签的监督学习模型...")
+            try:
+                # 训练回归模型（预测泄漏字节数）
+                ## 训练随机森林模型
+                random_forest_model = train_model(
+                    final_features,
+                    test_size=0.2, 
+                    model_type='RandomForest',
+                )
                 
-                # 训练基于LSAN标签的模型
-                print("开始训练基于LSAN标签的监督学习模型...")
-                try:
-                    # 导入并调用新的监督学习训练函数
-                    from model import train_lsan_supervised_model
-                    
-                    # 训练回归模型（预测泄漏字节数）
-                    regression_model = train_lsan_supervised_model(
-                        lsan_training_samples, 
-                        test_size=0.2, 
-                        model_type='regression'
-                    )
-                    
-                    # 训练分类模型（预测是否泄漏）
-                    classification_model = train_lsan_supervised_model(
-                        lsan_training_samples, 
-                        test_size=0.2, 
-                        model_type='classification'
-                    )
-                    
-                    if regression_model:
-                        print("✓ 回归模型训练成功")
-                        print(f"  特征数量: {regression_model['training_info']['n_features']}")
-                        print(f"  R²得分: {regression_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
-                    
-                    if classification_model:
-                        print("✓ 分类模型训练成功")
-                        print(f"  准确率: {classification_model['evaluation_metrics'].get('accuracy', 'N/A'):.4f}")
-                    
-                    print("监督学习模型训练完成")
-                    
-                except Exception as e:
-                    print(f"监督学习模型训练失败: {e}")
-                    import traceback
-                    traceback.print_exc()
-            else:
-                print("无法生成监督学习训练样本")
-        
-        # 原有的时序模型训练
-        print("\n使用时序预测模型进行训练...")
-        model_artifacts = train_temporal_leak_model(
-            window_size=5,          # 历史窗口大小
-            prediction_horizon=1,   # 预测下一个epoch
-            test_size=0.2,          # 测试集比例
-            auto_mode=True          # 自动模式
-        )
-        
-        if model_artifacts:
-            print("时序模型训练完成！")
-            print(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
-            print(f"测试样本数: {model_artifacts.get('test_samples_count', 'unknown')}")
-            print(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
-            print(f"特征数量: {len(model_artifacts.get('feature_names', []))}")
+                ## 训练prophet模型
+                # random_forest_model = train_model(
+                #     final_features,
+                #     test_size=0.2, 
+                #     model_type='Prophet',
+                # )
+
+                if random_forest_model:
+                    print("✓ 回归模型训练成功")
+                    print(f"  特征数量: {random_forest_model['training_info']['n_features']}")
+                    print(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+                
+                print("监督学习模型训练完成")
+                
+            except Exception as e:
+                print(f"监督学习模型训练失败: {e}")
+                import traceback
+                traceback.print_exc()
+
         else:
-            print("时序模型训练失败!")
+            print("无法生成监督学习训练样本")
         
         print("="*60)
         print("所有模型训练完成.")
