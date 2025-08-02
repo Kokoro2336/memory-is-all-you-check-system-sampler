@@ -38,6 +38,8 @@ int set_target_process(void);
  * Declaration of the signal handling setup function
  */
 void setup_lsan_signal_handler(void);
+extern struct sigaction old_sigaction;
+extern volatile sig_atomic_t lsan_running;
 
 #ifdef __cplusplus
 }
@@ -46,15 +48,15 @@ void setup_lsan_signal_handler(void);
 /* 
  * The macro to be injected into the main function of the target programs.
  */
-#define INJECTED_CODE   /* Set up LSAN signal handler and environment */ \
-                        setup_lsan_signal_handler(); \
-                        printf("MIAYC Sampler: Initializing monitoring for PID %d\n", getpid()); \
-                        /* Set the current process as the target process for sampling */ \
+#define INJECTED_CODE   /* Set the current process as the target process for sampling */ \
                         if (set_target_process() != 0) {    \
                             fprintf(stderr, "MIAYC Sampler: Failed to set the target process.\n");  \
                         } else { \
                             printf("MIAYC Sampler: Successfully initialized for PID %d\n", getpid()); \
                         } \
+                        /* Set up LSAN signal handler and environment */ \
+                        setup_lsan_signal_handler(); \
+                        printf("MIAYC Sampler: Initializing monitoring for PID %d\n", getpid()); \
                         /* srand for randomly triggering free() */ \
                         srand((unsigned int)time(NULL) ^ getpid());
 
@@ -117,7 +119,6 @@ typedef unsigned int u32;
 struct process_info {
     u64 pid;
     u64 start_timestamp;
-    u32 lsan_running; /* 是否正在运行LSAN检测 */
 };
 
 struct alloc_ctx {
@@ -143,6 +144,7 @@ int set_process_lsan_running(int state);
 int set_process_terminated(void);
 int acquire_process_lock(void);
 void release_process_lock(int lock_fd);
+void clear_signal_sent_flag(void);
 
 /* LSAN信号处理函数声明 */
 void lsan_signal_handler(int sig, siginfo_t *info, void *context);

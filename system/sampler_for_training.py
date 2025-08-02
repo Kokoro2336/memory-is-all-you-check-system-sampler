@@ -306,6 +306,70 @@ def create_and_pin_latest_alloc_map(bpf):
                   "type hash key 8 value 32 entries 4096 name latest_alloc")
         os.system("sudo chmod 666 /sys/fs/bpf/latest_alloc")
 
+def create_and_pin_lsan_running_state_map(bpf):
+    """创建并固定 lsan_running_state map"""
+    map_path = "/sys/fs/bpf/lsan_running_state"
+    
+    # 如果 map 已存在，直接返回
+    if os.path.exists(map_path):
+        print(f"LSAN running state Map already exists at {map_path}")
+        return
+    
+    # 获取 map 的文件描述符
+    try:
+        # 从 BCC 获取 map 对象
+        lsan_running_state_map = bpf["lsan_running_state"]
+        map_fd = lsan_running_state_map.map_fd
+        
+        # 固定 map 到文件系统
+        ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
+        if ret != 0:
+            raise RuntimeError(f"Failed to pin lsan_running_state map: {ctypes.get_errno()}")
+        
+        print(f"Successfully pinned lsan_running_state map at {map_path}")
+        
+        # 设置权限
+        os.chmod(map_path, 0o666)
+        
+    except Exception as e:
+        print(f"Failed to pin lsan_running_state map: {e}")
+        # 回退到使用 bpftool
+        os.system("sudo bpftool map create /sys/fs/bpf/lsan_running_state " +
+                  "type hash key 8 value 4 entries 1024 name lsan_running_state")
+        os.system("sudo chmod 666 /sys/fs/bpf/lsan_running_state")
+
+def create_and_pin_signal_sent_flag_map(bpf):
+    """创建并固定 signal_sent_flag map"""
+    map_path = "/sys/fs/bpf/signal_sent_flag"
+    
+    # 如果 map 已存在，直接返回
+    if os.path.exists(map_path):
+        print(f"Signal sent flag Map already exists at {map_path}")
+        return
+    
+    # 获取 map 的文件描述符
+    try:
+        # 从 BCC 获取 map 对象
+        signal_sent_flag_map = bpf["signal_sent_flag"]
+        map_fd = signal_sent_flag_map.map_fd
+        
+        # 固定 map 到文件系统
+        ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
+        if ret != 0:
+            raise RuntimeError(f"Failed to pin signal_sent_flag map: {ctypes.get_errno()}")
+        
+        print(f"Successfully pinned signal_sent_flag map at {map_path}")
+        
+        # 设置权限
+        os.chmod(map_path, 0o666)
+        
+    except Exception as e:
+        print(f"Failed to pin signal_sent_flag map: {e}")
+        # 回退到使用 bpftool
+        os.system("sudo bpftool map create /sys/fs/bpf/signal_sent_flag " +
+                  "type hash key 8 value 4 entries 1024 name signal_sent_flag")
+        os.system("sudo chmod 666 /sys/fs/bpf/signal_sent_flag")
+
 class MemBlock:
     def __init__(self, pid, process_name, size, timestamp, addr):
         self.pid = pid                      # Process ID
@@ -451,6 +515,8 @@ if __name__ == "__main__":
     create_and_pin_map(bpf)
     create_and_pin_lsan_map(bpf)
     create_and_pin_latest_alloc_map(bpf)
+    create_and_pin_lsan_running_state_map(bpf)
+    create_and_pin_signal_sent_flag_map(bpf)
 
     # 首先尝试查找LSAN库，如果找不到再使用libc
     lsan_path = find_liblsan_path()
@@ -618,5 +684,11 @@ if __name__ == "__main__":
     if os.path.exists("/sys/fs/bpf/latest_alloc"):
         os.remove("/sys/fs/bpf/latest_alloc")
         print("Removed pinned map /sys/fs/bpf/latest_alloc")
+    if os.path.exists("/sys/fs/bpf/lsan_running_state"):
+        os.remove("/sys/fs/bpf/lsan_running_state")
+        print("Removed pinned map /sys/fs/bpf/lsan_running_state")
+    if os.path.exists("/sys/fs/bpf/signal_sent_flag"):
+        os.remove("/sys/fs/bpf/signal_sent_flag")
+        print("Removed pinned map /sys/fs/bpf/signal_sent_flag")
 
     print("Tracing terminated.")

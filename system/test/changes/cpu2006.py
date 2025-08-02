@@ -125,7 +125,11 @@ def generate_custom_makefile(makefile_path, benchmark_info, output_dir, enable_l
     else:
         # C benchmark
         cc = "gcc"
-        cflags = f"-O2 -g -fno-strict-aliasing -std=c99 -I. -I{include_path} -DSPEC_CPU"
+        # 401.bzip2 需要使用 C89 标准
+        if benchmark_info['benchnum'] == '401':
+            cflags = f"-O2 -g -fno-strict-aliasing -std=c89 -I. -I{include_path} -DSPEC_CPU"
+        else:
+            cflags = f"-O2 -g -fno-strict-aliasing -std=c99 -I. -I{include_path} -DSPEC_CPU"
     
     # 为454.calculix添加SPOOLES目录到include路径
     if benchmark_info['benchnum'] == '454':
@@ -137,6 +141,11 @@ def generate_custom_makefile(makefile_path, benchmark_info, output_dir, enable_l
         ldflags = "-fsanitize=leak -lbpf"
     else:
         ldflags = "-lbpf"
+    
+    # 为需要数学库的benchmark添加-lm链接选项
+    # 456.hmmer需要数学库
+    if benchmark_info['benchnum'] == '456':
+        ldflags += " -lm"
     
     # 添加sampler.c到源文件列表
     sampler_source = f"{include_path}/sampler.c"

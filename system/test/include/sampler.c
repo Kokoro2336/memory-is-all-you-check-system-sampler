@@ -24,7 +24,7 @@ void __lsan_do_leak_check(void) {
 
 /* LSAN信号处理相关的全局变量 */
 struct sigaction old_sigaction;
-volatile sig_atomic_t lsan_running = 0;
+volatile sig_atomic_t lsan_running = 0; /* 是否正在运行LSAN检测 */
 
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
@@ -37,34 +37,24 @@ int set_process_lsan_running(int state) {
         /* 不返回错误，继续尝试写入 BPF map */
     }
     
-    int map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
+    int map_fd = bpf_obj_get("/sys/fs/bpf/lsan_running_state");
     if (map_fd < 0) {
-        fprintf(stderr, "Warning: Failed to open target_processes map: %s\n", strerror(errno));
+        fprintf(stderr, "Warning: Failed to open lsan_running_state map: %s\n", strerror(errno));
         fprintf(stderr, "This may be normal if BPF monitoring is not active\n");
         if (lock_fd >= 0) {
             release_process_lock(lock_fd);
         }
         /* 打印成功信息，让程序继续运行 */
-        printf("Target process noted (BPF map unavailable): PID = %d\n", getpid());
+        printf("LSAN state update noted (BPF map unavailable): PID = %d, state = %d\n", getpid(), state);
         return 0;  /* 返回成功，让程序继续 */
     }
 
-    int pid = getpid(); /* Get the current process ID */
-    uint64_t pid_key = (uint64_t)pid;
+    pid_t pid = getpid();
+    pid_t tid = syscall(SYS_gettid);
+    uint64_t pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
+    uint32_t lsan_state = (uint32_t)state;
 
-    struct process_info process_i;  /* 使用栈分配而不是堆分配，防止再次调用malloc触发ebpf */
-    int lookup_result = bpf_map_lookup_elem(map_fd, &pid_key, &process_i);
-    if (lookup_result != 0) {
-        fprintf(stderr, "Warning: Failed to lookup process info in BPF map: %s\n", strerror(errno));
-        close(map_fd);
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return -1; /* 返回错误，无法继续 */
-    }
-    process_i.lsan_running = state; /* 设置LSAN正在运行 */
-
-    int result = bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
+    int result = bpf_map_update_elem(map_fd, &pid_tgid, &lsan_state, BPF_ANY);
     close(map_fd);
     
     /* 释放锁 */
@@ -73,13 +63,51 @@ int set_process_lsan_running(int state) {
     }
     
     if (result != 0) {
-        fprintf(stderr, "Warning: Failed to update BPF map: %s\n", strerror(errno));
-        printf("Target process noted (BPF update failed): PID = %d\n", pid);
+        fprintf(stderr, "Warning: Failed to update lsan_running_state map: %s\n", strerror(errno));
+        printf("LSAN state update noted (BPF update failed): PID = %d, TID = %d, state = %d\n", pid, tid, state);
         return 0;  /* 返回成功，让程序继续 */
     }
 
-    printf("Target process set successfully: PID = %d\n", pid);
+    printf("LSAN state set successfully: PID = %d, TID = %d, pid_tgid = %llu, state = %d\n", pid, tid, pid_tgid, state);
     return 0;
+}
+
+/* 清除BPF端的信号发送标志 */
+void clear_signal_sent_flag(void) {
+    /* 获取锁以防止竞态条件 */
+    int lock_fd = acquire_process_lock();
+    if (lock_fd < 0) {
+        fprintf(stderr, "Failed to acquire process lock for clearing signal flag, continuing without lock\n");
+        /* 不返回错误，继续尝试清除标志 */
+    }
+    
+    int map_fd = bpf_obj_get("/sys/fs/bpf/signal_sent_flag");
+    if (map_fd < 0) {
+        printf("Warning: Failed to open signal_sent_flag map: %s\n", strerror(errno));
+        printf("This may be normal if BPF monitoring is not active\n");
+        if (lock_fd >= 0) {
+            release_process_lock(lock_fd);
+        }
+        return;
+    }
+
+    int pid = getpid();
+    uint64_t pid_key = (uint64_t)pid;  // signal_sent_flag仍使用pid作为key
+    uint32_t reset_flag = 0;
+
+    int result = bpf_map_update_elem(map_fd, &pid_key, &reset_flag, BPF_ANY);
+    close(map_fd);
+    
+    /* 释放锁 */
+    if (lock_fd >= 0) {
+        release_process_lock(lock_fd);
+    }
+    
+    if (result != 0) {
+        printf("Warning: Failed to clear signal flag in BPF map: %s\n", strerror(errno));
+    } else {
+        printf("Signal flag cleared for PID: %d\n", pid);
+    }
 }
 
 /* LSAN信号处理函数 */
@@ -90,13 +118,16 @@ void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
             return;
         }
         lsan_running = 1;
-        set_process_lsan_running(LSAN_RUNNING); /* stop the ebpf detection during lsan detection */
+        /* 注意：LSAN_RUNNING状态已在BPF端设置，这里不再重复设置 */
         
         /* 执行LSAN检测 */
         perform_lsan_detection();
         
+        /* 清除BPF端的信号发送标志 */
+        clear_signal_sent_flag();
+        
         lsan_running = 0;
-        set_process_lsan_running(LSAN_IDLE);    /* reenable the ebpf detection */
+        set_process_lsan_running(LSAN_IDLE);    /* 检测完成后重新启用ebpf检测 */
     }
 }
 

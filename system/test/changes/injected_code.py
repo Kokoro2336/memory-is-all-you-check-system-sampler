@@ -101,7 +101,7 @@ def find_main_files_fallback(src_dir):
         '445.gobmk': ['main.c'],
         '450.soplex': ['main.cc'],
         '453.povray': ['main.cpp'],
-        '456.hmmer': ['main.c'],
+        '456.hmmer': ['hmmcalibrate.c'],
         '458.sjeng': ['main.c'],
         '462.libquantum': ['main.c'],
         '464.h264ref': ['h264.c'],
@@ -201,7 +201,7 @@ def find_main_files_fallback(src_dir):
         '445.gobmk': ['main.c'],
         '450.soplex': ['main.cc'],
         '453.povray': ['main.cpp'],
-        '456.hmmer': ['main.c'],
+        '456.hmmer': ['hmmcalibrate.c'],
         '458.sjeng': ['main.c'],
         '462.libquantum': ['main.c'],
         '464.h264ref': ['h264.c'],
@@ -305,7 +305,7 @@ def find_main_files_fallback(src_dir):
         '445.gobmk': 'main.c',
         '450.soplex': 'main.cc',
         '453.povray': 'main.cpp',
-        '456.hmmer': 'main.c',
+        '456.hmmer': 'hmmcalibrate.c',
         '458.sjeng': 'main.c',
         '462.libquantum': 'main.c',
         '464.h264ref': 'h264.c',
@@ -480,74 +480,66 @@ def inject_includes(content):
     lines = content.split('\n')
     insert_line = -1
     
-    # 策略1: 查找连续的#include块的末尾，但要确保不在代码块内
-    last_include_line = -1
-    last_safe_include_line = -1
-    in_block = False
-    brace_count = 0
-    paren_count = 0
+    # 策略1: 查找连续的#include块的末尾，但要避开条件编译块
+    last_global_include_line = -1
+    conditional_depth = 0
+    in_conditional = False
     
     for i, line in enumerate(lines):
         stripped = line.strip()
         
-        # 统计大括号和小括号的层级
-        brace_count += line.count('{') - line.count('}')
-        paren_count += line.count('(') - line.count(')')
+        # 跟踪条件编译块
+        if re.match(r'^\s*#\s*if', stripped):  # #if, #ifdef, #ifndef
+            conditional_depth += 1
+            in_conditional = True
+        elif re.match(r'^\s*#\s*endif', stripped):
+            conditional_depth -= 1
+            if conditional_depth == 0:
+                in_conditional = False
+        elif re.match(r'^\s*#\s*else', stripped) or re.match(r'^\s*#\s*elif', stripped):
+            # 在#else或#elif块中也算作条件编译
+            pass
         
-        # 检查是否在代码块内（函数、数组、结构体等）
-        in_block = brace_count > 0 or paren_count > 0
-        
-        # 检查是否是#include行
-        if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped):
-            last_include_line = i
-            # 只有在不处于代码块内时，才认为是安全的插入位置
-            if not in_block:
-                last_safe_include_line = i
+        # 检查是否是#include行，且不在条件编译块内
+        if (re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped) and 
+            conditional_depth == 0 and not in_conditional):
+            last_global_include_line = i
     
-    # 优先使用安全的include位置
-    if last_safe_include_line >= 0:
-        insert_line = last_safe_include_line + 1
-    elif last_include_line >= 0:
-        # 如果最后的include在代码块内，向前查找第一个安全位置
-        for i in range(last_include_line, -1, -1):
-            line = lines[i]
-            stripped = line.strip()
-            
-            # 重新计算到这一行为止的括号层级
-            temp_brace_count = 0
-            temp_paren_count = 0
-            for j in range(i + 1):
-                temp_brace_count += lines[j].count('{') - lines[j].count('}')
-                temp_paren_count += lines[j].count('(') - lines[j].count(')')
-            
-            # 如果这一行是include且不在代码块内，就插入到它后面
-            if (re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped) and 
-                temp_brace_count == 0 and temp_paren_count == 0):
-                insert_line = i + 1
-                break
-        
-        # 如果还是没找到安全位置，插入到所有include之前
-        if insert_line == -1:
-            for i in range(len(lines)):
-                stripped = lines[i].strip()
-                if re.match(r'^\s*#include\s*[<"][^>"]*[>"]', stripped):
-                    insert_line = i
-                    break
+    # 如果找到了全局的include行，插入到最后一个之后
+    if last_global_include_line >= 0:
+        insert_line = last_global_include_line + 1
     else:
-        # 策略2: 如果没有#include，在第一个非注释、非预处理指令的行前插入
+        # 策略2: 如果没有全局include，查找第一个条件编译块之前
         for i, line in enumerate(lines):
             stripped = line.strip()
-            if (stripped and 
-                not stripped.startswith('//') and 
-                not stripped.startswith('/*') and 
-                not stripped.startswith('#') and
-                not stripped.startswith('*')):
+            # 找到第一个条件编译指令或第一个非注释、非预处理的代码行
+            if (re.match(r'^\s*#\s*if', stripped) or
+                (stripped and 
+                 not stripped.startswith('//') and 
+                 not stripped.startswith('/*') and 
+                 not stripped.startswith('#') and
+                 not stripped.startswith('*') and
+                 not stripped.startswith('*/') and
+                 '{' not in stripped and '}' not in stripped)):
                 insert_line = i
                 break
     
     if insert_line == -1:
-        # 如果都没找到，插入到开头
-        insert_line = 0
+        # 如果都没找到，在文件头部注释和预处理指令之后插入
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            if (stripped and 
+                not stripped.startswith('/*') and 
+                not stripped.startswith('*') and
+                not stripped.startswith('//') and
+                not stripped.startswith('#include') and
+                not stripped.startswith('#define') and
+                not re.match(r'^\s*/\*.*\*/', stripped)):
+                insert_line = i
+                break
+        
+        if insert_line == -1:
+            insert_line = 0
     
     # 构造要插入的#include代码
     injected_lines = [
@@ -682,7 +674,7 @@ def inject_random_free(content):
                     else:
                         break
                 
-                n = 8
+                n = 16
                 replacement = f'''{indent}/* RANDOM FREE INJECTION START */
 {indent}if (!(rand() % {n} == 0)) {{
 {indent}    free({freed_var});

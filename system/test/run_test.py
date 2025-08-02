@@ -1170,6 +1170,97 @@ def run_cpu2006_executables(args, report_dir):
                 except Exception as e:
                     print_error(f"  ✗ Failed to read control file {control_file}: {e}")
             
+            # Special handling for 456.hmmer (benchmark_name might be just "hmmer"):
+            # Use SPEC standard input files for HMM profile calibration testing
+            elif benchmark_name == "hmmer" and exe_name == "hmmer":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "456.hmmer" if benchmark_name == "hmmer" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/bombesin.hmm")
+                train_input = os.path.join(bench_dir, "data/train/input/leng100.hmm")
+                test_output = os.path.join(bench_dir, "data/test/output/bombesin.out")
+                train_output = os.path.join(bench_dir, "data/train/output/leng100.out")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_file_path = test_output
+                    # Parameters for bombesin.hmm as defined in object.pm
+                    hmm_params = "--fixed 0 --mean 325 --num 45000 --sd 200 --seed 0"
+                    input_basename = "bombesin.hmm"
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_file_path = train_output
+                    # Parameters for leng100.hmm as defined in object.pm
+                    hmm_params = "--fixed 0 --mean 425 --num 85000 --sd 300 --seed 0"
+                    input_basename = "leng100.hmm"
+                else:
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using input file: {input_file_path}")
+                print_info(f"  Expected output file: {output_file_path}")
+                print_info(f"  HMM parameters: {hmm_params}")
+
+                # Copy input file to executable directory for processing
+                local_input = os.path.join(exe_dir, input_basename)
+                try:
+                    import shutil
+                    shutil.copy2(input_file_path, local_input)
+                    print_info(f"  Copied {input_file_path} to {local_input}")
+                except Exception as e:
+                    print_error(f"  ✗ Failed to copy input file: {e}")
+                    continue
+
+                # HMMER command format: hmmer [parameters] input_file
+                run_cmd = [executable] + hmm_params.split() + [input_basename]
+                print_info(f"  HMMER calibration command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_calibration.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        result = subprocess.run(
+                            run_cmd,
+                            stdout=f,
+                            stderr=f,
+                            cwd=exe_dir,  # Run in executable's directory
+                            timeout=180,  # HMMER calibration can take significant time
+                            text=True
+                        )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} HMM calibration completed successfully")
+                        
+                        # Check if output file was created (hmmer usually creates output in current dir)
+                        local_output = os.path.join(exe_dir, os.path.basename(output_file_path))
+                        if os.path.exists(local_output):
+                            print_info(f"  ✓ Output file created: {local_output}")
+                        else:
+                            # HMMER might modify the input file in place or create other outputs
+                            print_info(f"  ℹ No standard output file found, checking for modified input or log output")
+                            
+                        # Check if the log file has meaningful content
+                        if os.path.getsize(log_file) > 100:  # More than just startup messages
+                            print_info(f"  ✓ HMM calibration output generated in log file")
+                        else:
+                            print_info(f"  ⚠ Limited calibration output generated")
+                    else:
+                        print_info(f"  ⚠ {exe_name} calibration exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} calibration timed out after 180 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} calibration failed: {e}")
+                finally:
+                    # Clean up local input file
+                    if os.path.exists(local_input):
+                        try:
+                            os.remove(local_input)
+                        except:
+                            pass
+            
             else:
                 # Standard execution for other benchmarks
                 run_cmd = ["sudo", executable]
