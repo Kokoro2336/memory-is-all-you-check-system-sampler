@@ -85,8 +85,13 @@ def parse_object_pm(object_pm_path):
         benchmark_info['exename'] = exename_match.group(1)
         benchmark_info['benchlang'] = benchlang_match.group(1) if benchlang_match else 'C'
         
-        # 提取源文件列表
+        # 提取源文件列表 - 支持多种格式
+        # 格式1: @sources=qw(...)
         sources_match = re.search(r"@sources\s*=\s*qw\((.*?)\)", content, re.DOTALL)
+        if not sources_match:
+            # 格式2: @sources = (qw(...))
+            sources_match = re.search(r"@sources\s*=\s*\(\s*qw\((.*?)\)\s*\)", content, re.DOTALL)
+        
         if sources_match:
             sources_text = sources_match.group(1)
             # 移除注释和空白，提取文件名
@@ -128,6 +133,19 @@ def generate_custom_makefile(makefile_path, benchmark_info, output_dir, enable_l
         # 401.bzip2 需要使用 C89 标准
         if benchmark_info['benchnum'] == '401':
             cflags = f"-O2 -g -fno-strict-aliasing -std=c89 -I. -I{include_path} -DSPEC_CPU"
+        # 403.gcc 需要特殊的编译标志来解决兼容性问题
+        elif benchmark_info['benchnum'] == '403':
+            cflags = f"-O2 -g -fno-strict-aliasing -std=gnu89 -I. -I{include_path} -DSPEC_CPU"
+            # 只使用SPEC允许的portability flags
+            cflags += " -DHOST_WORDS_BIG_ENDIAN=0"
+            # 添加SPEC_CPU_LINUX portability flag以指示Linux系统
+            cflags += " -DSPEC_CPU_LINUX"
+            # 禁用一些可能导致内部错误的GCC特性
+            cflags += " -Wno-implicit-function-declaration -Wno-return-type"
+            cflags += " -Wno-format -Wno-unused-variable -Wno-unused-but-set-variable"
+            cflags += " -fno-builtin -fno-aggressive-loop-optimizations"
+            # 减少优化级别以避免内部编译器错误
+            cflags = cflags.replace("-O2", "-O1")
         else:
             cflags = f"-O2 -g -fno-strict-aliasing -std=c99 -I. -I{include_path} -DSPEC_CPU"
     
@@ -143,8 +161,15 @@ def generate_custom_makefile(makefile_path, benchmark_info, output_dir, enable_l
         ldflags = "-lbpf"
     
     # 为需要数学库的benchmark添加-lm链接选项
+    # 433.milc需要数学库和特殊编译标志
+    if benchmark_info['benchnum'] == '433':
+        ldflags += " -lm"
+        cflags += " -I. -DFN -DFAST -DCONGRAD_TMP_VECTORS -DDSLASH_TMP_LINKS"
     # 456.hmmer需要数学库
     if benchmark_info['benchnum'] == '456':
+        ldflags += " -lm"
+    # 464.h264ref需要数学库  
+    if benchmark_info['benchnum'] == '464':
         ldflags += " -lm"
     
     # 添加sampler.c到源文件列表

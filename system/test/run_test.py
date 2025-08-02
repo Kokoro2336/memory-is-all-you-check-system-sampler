@@ -1261,6 +1261,92 @@ def run_cpu2006_executables(args, report_dir):
                         except:
                             pass
             
+            # Special handling for 464.h264ref (benchmark_name might be just "h264ref"):
+            # Use SPEC standard input files for H.264 video encoding testing
+            elif benchmark_name == "h264ref" and exe_name == "h264ref":
+                exe_dir = os.path.dirname(executable)
+                # Map the directory name to the full benchmark name
+                full_benchmark_name = "464.h264ref" if benchmark_name == "h264ref" else benchmark_name
+                bench_dir = os.path.join(cpu2006_dir, f"benchspec/CPU2006/{full_benchmark_name}")
+                
+                # Use test input by default, fallback to train input
+                test_input = os.path.join(bench_dir, "data/test/input/foreman_test_encoder_baseline.cfg")
+                train_input = os.path.join(bench_dir, "data/train/input/foreman_train_encoder_baseline.cfg")
+                test_output_dir = os.path.join(bench_dir, "data/test/output")
+                train_output_dir = os.path.join(bench_dir, "data/train/output")
+                
+                if os.path.exists(test_input):
+                    input_file_path = test_input
+                    output_dir = test_output_dir
+                    config_type = "test"
+                elif os.path.exists(train_input):
+                    input_file_path = train_input
+                    output_dir = train_output_dir
+                    config_type = "train"
+                else:
+                    print_error(f"  No standard input files found for {full_benchmark_name}")
+                    continue
+
+                print_info(f"  Using config file: {input_file_path}")
+                print_info(f"  Output directory: {output_dir}")
+
+                # Copy config file to executable directory for processing
+                config_basename = os.path.basename(input_file_path)
+                local_config = os.path.join(exe_dir, config_basename)
+                try:
+                    import shutil
+                    shutil.copy2(input_file_path, local_config)
+                    print_info(f"  Copied {input_file_path} to {local_config}")
+                except Exception as e:
+                    print_error(f"  ✗ Failed to copy config file: {e}")
+                    continue
+
+                # H264ref command format: lencod -f config_file
+                run_cmd = [executable, "-f", config_basename]
+                print_info(f"  H264ref encoding command: {' '.join(run_cmd)}")
+
+                log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_encoding.log")
+
+                try:
+                    with open(log_file, "w") as f:
+                        result = subprocess.run(
+                            run_cmd,
+                            stdout=f,
+                            stderr=f,
+                            cwd=exe_dir,  # Run in executable's directory
+                            timeout=300,  # H.264 encoding can take significant time
+                            text=True
+                        )
+
+                    if result.returncode == 0:
+                        print_info(f"  ✓ {exe_name} H.264 encoding completed successfully")
+                        
+                        # Check if output files were created (H.264 encoder creates .264 and .yuv files)
+                        output_files = [f for f in os.listdir(exe_dir) if f.endswith(('.264', '.yuv', '.txt'))]
+                        if output_files:
+                            print_info(f"  ✓ Output files created: {', '.join(output_files)}")
+                        else:
+                            print_info(f"  ℹ No standard output files found, checking log for encoding results")
+                            
+                        # Check if the log file has meaningful content
+                        if os.path.getsize(log_file) > 100:
+                            print_info(f"  ✓ Encoding log has content, check {log_file} for details")
+                        else:
+                            print_info(f"  ⚠ Encoding log is empty or very small")
+                    else:
+                        print_info(f"  ⚠ {exe_name} encoding exited with code {result.returncode}")
+                except subprocess.TimeoutExpired:
+                    print_info(f"  ⏰ {exe_name} encoding timed out after 300 seconds")
+                except Exception as e:
+                    print_error(f"  ✗ {exe_name} encoding failed: {e}")
+                finally:
+                    # Clean up local config file
+                    if os.path.exists(local_config):
+                        try:
+                            os.remove(local_config)
+                        except:
+                            pass
+            
             else:
                 # Standard execution for other benchmarks
                 run_cmd = ["sudo", executable]

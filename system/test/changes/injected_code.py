@@ -72,19 +72,49 @@ def inject_code_to_single_benchmark(benchmarks_dir, benchmark_dir, random_free=F
     
     print(f"Processing benchmark: {benchmark_dir}")
     
-    # 对于SPEC CPU2006，我们强制使用预定义的映射来查找主文件
-    main_files = find_main_files_fallback(src_dir)
-    
-    if not main_files:
-        print(f"ERROR: No main file mapping found for {benchmark_dir} in the script's dictionary.")
-        print("Please update the 'benchmark_to_main_files' dictionary in 'find_main_files_fallback'.")
-        return
+    if random_free:
+        # Random free mode: 扫描所有源文件，对包含free()的文件进行random free注入
+        print(f"Random free mode: scanning all source files in {benchmark_dir}")
+        
+        # 扫描所有C/C++源文件
+        source_files = []
+        for file in os.listdir(src_dir):
+            if file.endswith(('.c', '.C', '.cc', '.cpp', '.cxx')):
+                file_path = os.path.join(src_dir, file)
+                source_files.append(file_path)
+        
+        print(f"Found {len(source_files)} source file(s) to check for free() calls")
+        
+        # 对每个源文件检查是否包含free()调用，如果有则进行random free注入
+        free_files_count = 0
+        for source_file in source_files:
+            if has_free_calls(source_file):
+                print(f"  Processing {os.path.basename(source_file)} (contains free() calls)")
+                inject_random_free_only(source_file)
+                free_files_count += 1
+        
+        print(f"Random free injection completed for {free_files_count} files containing free() calls")
+        
+        # 同时还需要对主文件进行正常的代码注入（sampler.h和INJECTED_CODE）
+        main_files = find_main_files_fallback(src_dir)
+        if main_files:
+            print(f"Additionally injecting monitoring code into main file(s): {[os.path.basename(f) for f in main_files]}")
+            for main_file in main_files:
+                inject_code_to_file(main_file, random_free=False)  # 主文件不重复random_free
+        
+    else:
+        # Normal mode: 只在main文件中注入代码
+        main_files = find_main_files_fallback(src_dir)
+        
+        if not main_files:
+            print(f"ERROR: No main file mapping found for {benchmark_dir} in the script's dictionary.")
+            print("Please update the 'benchmark_to_main_files' dictionary in 'find_main_files_fallback'.")
+            return
 
-    print(f"Found {len(main_files)} main file(s) in {benchmark_dir}: {[os.path.basename(f) for f in main_files]}")
-    
-    # Normal mode: 只在main文件中注入代码
-    for main_file in main_files:
-        inject_code_to_file(main_file, random_free)
+        print(f"Found {len(main_files)} main file(s) in {benchmark_dir}: {[os.path.basename(f) for f in main_files]}")
+        
+        for main_file in main_files:
+            inject_code_to_file(main_file, random_free)
 
 
 def find_main_files_fallback(src_dir):
@@ -92,6 +122,7 @@ def find_main_files_fallback(src_dir):
     
     # benchmark名称到其主程序文件的映射
     # 这是查找主文件的权威来源
+    # 列表中每一个文件都需要插入
     benchmark_to_main_files = {
         '401.bzip2': ['spec.c'],
         '403.gcc': ['main.c'],
@@ -104,7 +135,7 @@ def find_main_files_fallback(src_dir):
         '456.hmmer': ['hmmcalibrate.c'],
         '458.sjeng': ['main.c'],
         '462.libquantum': ['main.c'],
-        '464.h264ref': ['h264.c'],
+        '464.h264ref': ['lencod.c'],
         '470.lbm': ['main.c'],
         '471.omnetpp': ['main.cc'],
         '473.astar': ['main.cc'],
@@ -114,7 +145,7 @@ def find_main_files_fallback(src_dir):
         '410.bwaves': ['main.f'],
         '416.gamess': ['gamess.f'],
         '434.zeusmp': ['zeusmp.f'],
-        '435.gromacs': ['main.f'],
+        '435.gromacs': ['ebin.c', 'rbin.c'],    
         '436.cactusADM': ['main.F'],
         '437.leslie3d': ['main.f'],
         '447.dealII': ['main.cc'],
@@ -204,7 +235,7 @@ def find_main_files_fallback(src_dir):
         '456.hmmer': ['hmmcalibrate.c'],
         '458.sjeng': ['main.c'],
         '462.libquantum': ['main.c'],
-        '464.h264ref': ['h264.c'],
+        '464.h264ref': ['lencod.c'],
         '470.lbm': ['main.c'],
         '471.omnetpp': ['main.cc'],
         '473.astar': ['main.cc'],
@@ -308,7 +339,7 @@ def find_main_files_fallback(src_dir):
         '456.hmmer': 'hmmcalibrate.c',
         '458.sjeng': 'main.c',
         '462.libquantum': 'main.c',
-        '464.h264ref': 'h264.c',
+        '464.h264ref': 'lencod.c',
         '470.lbm': 'main.c',
         '471.omnetpp': 'main.cc',
         '473.astar': 'main.cc',
@@ -399,6 +430,25 @@ def has_main_function(file_path):
     
     except Exception as e:
         print(f"Error checking main function in {file_path}: {e}")
+        return False
+
+def has_free_calls(file_path):
+    """检查文件是否包含free()函数调用"""
+    try:
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            content = f.read()
+        
+        # 查找free()函数调用
+        free_pattern = r'\bfree\s*\(\s*[^)]+\s*\)\s*;'
+        
+        # 检查是否有free()调用
+        if re.search(free_pattern, content):
+            return True
+        
+        return False
+    
+    except Exception as e:
+        print(f"Error checking free calls in {file_path}: {e}")
         return False
 
 def inject_code_to_file(file_path, random_free=False):
@@ -642,52 +692,66 @@ def inject_random_free(content):
     # 首先添加必要的include
     modified_content = inject_stdlib_include(content)
     
-    # 将内容按行分割，逐行处理以避免在注释中替换
-    lines = modified_content.split('\n')
+    # 使用更安全的替换策略：逐个替换而不是分行处理
     replacement_count = 0
     
-    for i, line in enumerate(lines):
-        # 跳过注释行
-        stripped_line = line.strip()
-        if (stripped_line.startswith('//') or 
-            stripped_line.startswith('/*') or 
-            stripped_line.startswith('*') or
-            '/*' in stripped_line):
-            continue
-            
-        # 查找并替换free()函数调用
-        # 只处理明确的free()语句
-        free_pattern = r'\bfree\s*\(\s*([^)]+)\s*\)\s*;'
-        
-        matches = list(re.finditer(free_pattern, line))
-        if matches:
-            # 从后往前替换，避免位置偏移问题
-            for match in reversed(matches):
-                freed_var = match.group(1).strip()
-                replacement_count += 1
-                
-                # 检测缩进
-                indent = ""
-                for char in line:
-                    if char in [' ', '\t']:
-                        indent += char
-                    else:
-                        break
-                
-                n = 16
-                replacement = f'''{indent}/* RANDOM FREE INJECTION START */
-{indent}if (!(rand() % {n} == 0)) {{
-{indent}    free({freed_var});
-{indent}}}
-{indent}/* RANDOM FREE INJECTION END */'''
-                
-                # 替换当前行
-                line = line[:match.start()] + replacement + line[match.end():]
-            
-            lines[i] = line
+    # 查找所有free()调用的模式，但要避免在注释和字符串中替换
+    free_pattern = r'\bfree\s*\(\s*([^)]+)\s*\)\s*;'
     
-    # 重新组合内容
-    modified_content = '\n'.join(lines)
+    def replace_free_call(match):
+        nonlocal replacement_count
+        
+        # 获取匹配的完整内容
+        full_match = match.group(0)
+        freed_var = match.group(1).strip()
+        
+        # 检查这个匹配是否在注释中
+        match_start = match.start()
+        
+        # 向前查找，检查是否在/* */注释块中
+        before_match = modified_content[:match_start]
+        last_block_comment_start = before_match.rfind('/*')
+        last_block_comment_end = before_match.rfind('*/')
+        
+        if last_block_comment_start > last_block_comment_end:
+            # 在块注释中，不替换
+            return full_match
+        
+        # 检查是否在行注释中
+        last_newline = before_match.rfind('\n')
+        line_content = before_match[last_newline+1:] if last_newline >= 0 else before_match
+        if '//' in line_content:
+            # 在行注释中，不替换
+            return full_match
+        
+        # 检查是否在字符串中（简单检查）
+        quote_count = line_content.count('"') % 2
+        if quote_count == 1:
+            # 可能在字符串中，不替换
+            return full_match
+        
+        replacement_count += 1
+        
+        # 检测当前行的缩进
+        if last_newline >= 0:
+            current_line = modified_content[last_newline+1:match_start]
+        else:
+            current_line = modified_content[:match_start]
+        
+        indent = ""
+        for char in current_line:
+            if char in [' ', '\t']:
+                indent += char
+            else:
+                break
+        
+        n = 256
+        replacement = f'''/* RANDOM FREE INJECTION START */ if (!(rand() % {n} == 0)) free({freed_var}); /* RANDOM FREE INJECTION END */'''
+        
+        return replacement
+    
+    # 执行替换
+    modified_content = re.sub(free_pattern, replace_free_call, modified_content)
     
     if replacement_count > 0:
         print(f"Replaced {replacement_count} free() calls with probabilistic versions")
