@@ -2,7 +2,7 @@
 model.py
 
 时序内存泄漏预测模型训练和推理模块
-基于mlma.py的时序特征提取架构
+基于dataproc.py的时序特征提取架构
 """
 import os
 import sys
@@ -10,6 +10,7 @@ import pickle
 import logging
 import numpy as np
 import pandas as pd
+from config import *
 from datetime import datetime
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
@@ -20,9 +21,9 @@ from sklearn.metrics import (
 )
 import time
 
-# 导入mlma.py的相关类和函数
+# 导入dataproc.py的相关类和函数
 try:
-    from mlma import (
+    from dataproc import (
         final_features, 
         prepare_temporal_training_data,
         TemporalLeakPredictor,
@@ -31,7 +32,7 @@ try:
         analyze_allocation_site_trend
     )
 except ImportError:
-    print("Warning: Could not import mlma functions. Make sure mlma.py is in the same directory.")
+    print("Warning: Could not import dataproc functions. Make sure dataproc.py is in the same directory.")
 
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model.pkl')
 ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model_artifacts.pkl')
@@ -53,204 +54,8 @@ def setup_logging(log_dir):
     
     return log_filename
 
-def train_temporal_leak_model(window_size=10, prediction_horizon=1, test_size=0.2, auto_mode=True):
-    """
-    训练时序内存泄漏预测模型
-    
-    Args:
-        window_size: 历史窗口大小
-        prediction_horizon: 预测未来多少个epoch
-        test_size: 测试集比例
-        auto_mode: 自动模式
-    
-    Returns:
-        model_artifacts: 训练好的模型和相关信息
-    """
-    # 设置日志记录
-    log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
-    log_filename = setup_logging(log_dir)
-    logger = logging.getLogger(__name__)
-    
-    start_time = datetime.now()
-    logger.info("="*80)
-    logger.info(f"时序模型训练开始: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    logger.info("="*80)
-    
-    try:
-        # 检查是否有数据
-        if not final_features:
-            logger.error("No data in final_features. Please run data collection first.")
-            return None
-        
-        logger.info(f"发现数据: {len(final_features)} 个进程")
-        for pid, sites in final_features.items():
-            logger.info(f"  PID {pid}: {len(sites)} 个allocation sites")
-        
-        # 准备时序训练数据
-        logger.info("准备时序训练数据...")
-        training_samples = prepare_temporal_training_data(
-            window_size=window_size, 
-            prediction_horizon=prediction_horizon
-        )
-        
-        if len(training_samples) == 0:
-            logger.error("No training samples generated. Check data quality.")
-            return None
-        
-        logger.info(f"生成 {len(training_samples)} 个训练样本")
-        
-        # 分析样本标签分布
-        labels = [sample['label'] for sample in training_samples]
-        label_counts = pd.Series(labels).value_counts()
-        logger.info(f"标签分布: {dict(label_counts)}")
-        
-        # 创建时序预测器
-        predictor = TemporalLeakPredictor(
-            window_size=window_size, 
-            prediction_horizon=prediction_horizon
-        )
-        
-        # 分割训练和测试数据
-        if len(training_samples) < 10:
-            logger.warning("训练样本太少，使用所有数据进行训练")
-            train_samples = training_samples
-            test_samples = []
-        else:
-            split_point = int(len(training_samples) * (1 - test_size))
-            train_samples = training_samples[:split_point]
-            test_samples = training_samples[split_point:]
-        
-        logger.info(f"训练样本: {len(train_samples)}, 测试样本: {len(test_samples)}")
-        
-        # 训练模型
-        logger.info("开始训练时序模型...")
-        success = predictor.train(train_samples)
-        
-        if not success:
-            logger.error("模型训练失败")
-            return None
-        
-        logger.info("模型训练完成")
-        
-        # 评估模型（如果有测试数据）
-        if test_samples:
-            logger.info("评估模型性能...")
-            evaluate_temporal_model(predictor, test_samples, logger)
-        
-        # 分析特征重要性
-        if train_samples:
-            analyze_feature_importance(predictor, train_samples, logger)
-        
-        # 保存模型
-        model_artifacts = {
-            'predictor': predictor,
-            'window_size': window_size,
-            'prediction_horizon': prediction_horizon,
-            'training_samples_count': len(train_samples),
-            'test_samples_count': len(test_samples),
-            'label_distribution': dict(label_counts),
-            'training_timestamp': time.time(),
-            'feature_names': list(training_samples[0]['history_window'][0].keys()) if training_samples else [],
-            'model_version': '2.0_temporal'
-        }
-        
-        # 保存到文件
-        os.makedirs(os.path.dirname(ARTIFACTS_PATH), exist_ok=True)
-        with open(ARTIFACTS_PATH, 'wb') as f:
-            pickle.dump(model_artifacts, f)
-        
-        logger.info(f"模型已保存到: {ARTIFACTS_PATH}")
-        
-        end_time = datetime.now()
-        training_duration = (end_time - start_time).total_seconds()
-        logger.info(f"训练完成，耗时: {training_duration:.2f} 秒")
-        
-        return model_artifacts
-        
-    except Exception as e:
-        logger.error(f"训练过程中发生错误: {str(e)}")
-        import traceback
-        logger.error(traceback.format_exc())
-        return None
-
-def evaluate_temporal_model(predictor, test_samples, logger):
-    """评估时序模型性能"""
-    try:
-        # 准备测试数据
-        X_test, y_test = predictor.prepare_sequences(test_samples)
-        
-        if len(X_test) == 0:
-            logger.warning("没有测试数据可用于评估")
-            return
-        
-        # 标准化测试数据
-        n_samples, n_timesteps, n_features = X_test.shape
-        X_test_reshaped = X_test.reshape(-1, n_features)
-        X_test_scaled = predictor.feature_scaler.transform(X_test_reshaped)
-        X_test_scaled = X_test_scaled.reshape(n_samples, n_timesteps, n_features)
-        
-        # 预测
-        X_test_flattened = X_test_scaled.reshape(n_samples, -1)
-        y_pred = predictor.model.predict(X_test_flattened)
-        y_pred_proba = predictor.model.predict_proba(X_test_flattened)[:, 1]
-        
-        # 计算指标
-        accuracy = accuracy_score(y_test, y_pred)
-        
-        logger.info("模型性能评估:")
-        logger.info(f"  准确率: {accuracy:.4f}")
-        
-        # 分类报告
-        logger.info("分类报告:")
-        report = classification_report(y_test, y_pred, target_names=['Normal', 'Leak'])
-        for line in report.split('\n'):
-            if line.strip():
-                logger.info(f"  {line}")
-        
-        # 混淆矩阵
-        cm = confusion_matrix(y_test, y_pred)
-        logger.info(f"混淆矩阵:")
-        logger.info(f"  [[TN={cm[0,0]}, FP={cm[0,1]}],")
-        logger.info(f"   [FN={cm[1,0]}, TP={cm[1,1]}]]")
-        
-        # 概率分布统计
-        logger.info(f"预测概率统计:")
-        logger.info(f"  最小值: {y_pred_proba.min():.4f}")
-        logger.info(f"  最大值: {y_pred_proba.max():.4f}")
-        logger.info(f"  平均值: {y_pred_proba.mean():.4f}")
-        logger.info(f"  标准差: {y_pred_proba.std():.4f}")
-        
-    except Exception as e:
-        logger.error(f"模型评估失败: {str(e)}")
-
-def analyze_feature_importance(predictor, training_samples, logger):
-    """分析特征重要性"""
-    try:
-        if hasattr(predictor.model, 'feature_importances_'):
-            feature_names = list(training_samples[0]['history_window'][0].keys())
-            n_timesteps = len(training_samples[0]['history_window'])
-            
-            # 创建时序特征名称
-            temporal_feature_names = []
-            for t in range(n_timesteps):
-                for feature_name in feature_names:
-                    temporal_feature_names.append(f"{feature_name}_t{t}")
-            
-            importances = predictor.model.feature_importances_
-            feature_importance_df = pd.DataFrame({
-                'feature': temporal_feature_names,
-                'importance': importances
-            }).sort_values('importance', ascending=False)
-            
-            logger.info("特征重要性 (Top 10):")
-            for _, row in feature_importance_df.head(10).iterrows():
-                logger.info(f"  {row['feature']}: {row['importance']:.4f}")
-                
-    except Exception as e:
-        logger.error(f"特征重要性分析失败: {str(e)}")
-
 # 加载和预测函数
-def load_temporal_model(model_path=ARTIFACTS_PATH):
+def load_model(model_path=ARTIFACTS_PATH):
     """加载训练好的时序模型"""
     try:
         if not os.path.exists(model_path):
@@ -376,200 +181,7 @@ def setup_logging(log_dir):
     
     return log_filename
 
-    return model_artifacts
-
-def train_temporal_leak_model(window_size=10, prediction_horizon=1, test_size=0.2, auto_mode=True):
-    """
-    训练时序内存泄漏预测模型
-    
-    Args:
-        window_size: 历史窗口大小
-        prediction_horizon: 预测未来多少个epoch
-        test_size: 测试集比例
-        auto_mode: 自动模式
-    
-    Returns:
-        model_artifacts: 训练好的模型和相关信息
-    """
-    # 设置日志记录
-    log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
-    log_filename = setup_logging(log_dir)
-    logger = logging.getLogger(__name__)
-    
-    start_time = datetime.now()
-    logger.info("="*80)
-    logger.info(f"时序模型训练开始: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    logger.info("="*80)
-    
-    try:
-        # 检查是否有数据
-        if not final_features:
-            logger.error("No data in final_features. Please run data collection first.")
-            return None
-        
-        logger.info(f"发现数据: {len(final_features)} 个进程")
-        for pid, sites in final_features.items():
-            logger.info(f"  PID {pid}: {len(sites)} 个allocation sites")
-        
-        # 准备时序训练数据
-        logger.info("准备时序训练数据...")
-        training_samples = prepare_temporal_training_data(
-            window_size=window_size, 
-            prediction_horizon=prediction_horizon
-        )
-        
-        if len(training_samples) == 0:
-            logger.error("No training samples generated. Check data quality.")
-            return None
-        
-        logger.info(f"生成 {len(training_samples)} 个训练样本")
-        
-        # 分析样本标签分布
-        labels = [sample['label'] for sample in training_samples]
-        label_counts = pd.Series(labels).value_counts()
-        logger.info(f"标签分布: {dict(label_counts)}")
-        
-        # 创建时序预测器
-        predictor = TemporalLeakPredictor(
-            window_size=window_size, 
-            prediction_horizon=prediction_horizon
-        )
-        
-        # 分割训练和测试数据
-        if len(training_samples) < 10:
-            logger.warning("训练样本太少，使用所有数据进行训练")
-            train_samples = training_samples
-            test_samples = []
-        else:
-            split_point = int(len(training_samples) * (1 - test_size))
-            train_samples = training_samples[:split_point]
-            test_samples = training_samples[split_point:]
-        
-        logger.info(f"训练样本: {len(train_samples)}, 测试样本: {len(test_samples)}")
-        
-        # 训练模型
-        logger.info("开始训练时序模型...")
-        success = predictor.train(train_samples)
-        
-        if not success:
-            logger.error("模型训练失败")
-            return None
-        
-        logger.info("模型训练完成")
-        
-        # 评估模型（如果有测试数据）
-        if test_samples:
-            logger.info("评估模型性能...")
-            evaluate_temporal_model(predictor, test_samples, logger)
-        
-        # 保存模型
-        model_artifacts = {
-            'predictor': predictor,
-            'window_size': window_size,
-            'prediction_horizon': prediction_horizon,
-            'training_samples_count': len(train_samples),
-            'test_samples_count': len(test_samples),
-            'label_distribution': dict(label_counts),
-            'training_timestamp': time.time(),
-            'feature_names': list(training_samples[0]['history_window'][0].keys()) if training_samples else [],
-            'model_version': '2.0_temporal'
-        }
-        
-        # 保存到文件
-        os.makedirs(os.path.dirname(ARTIFACTS_PATH), exist_ok=True)
-        with open(ARTIFACTS_PATH, 'wb') as f:
-            pickle.dump(model_artifacts, f)
-        
-        logger.info(f"模型已保存到: {ARTIFACTS_PATH}")
-        
-        end_time = datetime.now()
-        training_duration = (end_time - start_time).total_seconds()
-        logger.info(f"训练完成，耗时: {training_duration:.2f} 秒")
-        
-        return model_artifacts
-        
-    except Exception as e:
-        logger.error(f"训练过程中发生错误: {str(e)}")
-        import traceback
-        logger.error(traceback.format_exc())
-        return None
-
-
-# 辅助函数（用于调试和分析）
-def predict_with_legacy_model(model_artifacts, new_data):
-    """
-    兼容性函数，使用旧版模型进行预测
-    
-    Args:
-        model_artifacts: 从load_model返回的模型信息  
-        new_data: 新的特征数据
-        
-    Returns:
-        predictions: 预测结果
-        probabilities: 预测概率（如果是分类问题）
-    """
-    try:
-        if model_artifacts is None:
-            print("模型未加载，无法进行预测")
-            return None, None
-            
-        model = model_artifacts['model']
-        
-        # 处理不同类型的输入
-        if isinstance(new_data, list):
-            if len(new_data) == 0:
-                print("输入数据为空")
-                return None, None
-            
-            if isinstance(new_data[0], dict):
-                new_data_df = pd.DataFrame(new_data)
-                print(f"成功将 {len(new_data)} 个样本的字典列表转换为DataFrame进行预测")
-            else:
-                print("不支持的数据格式")
-                return None, None
-        elif isinstance(new_data, dict):
-            new_data_df = pd.DataFrame([new_data])
-            print("成功将单个字典转换为DataFrame进行预测")
-        else:
-            new_data_df = new_data
-        
-        # 确保特征顺序正确
-        expected_features = model_artifacts['feature_names']
-        if list(new_data_df.columns) != expected_features:
-            print("警告: 特征顺序或名称不匹配，尝试重新排序...")
-            missing_features = set(expected_features) - set(new_data_df.columns)
-            extra_features = set(new_data_df.columns) - set(expected_features)
-            
-            if missing_features:
-                print(f"缺失特征: {missing_features}")
-                for feature in missing_features:
-                    new_data_df[feature] = 0
-                    
-            if extra_features:
-                print(f"额外特征(将被忽略): {extra_features}")
-            
-            new_data_df = new_data_df[expected_features]
-        
-        # 预处理（如果模型包含预处理器）
-        X_processed = new_data_df.values
-        if 'imputer' in model_artifacts:
-            X_processed = model_artifacts['imputer'].transform(X_processed)
-        if 'scaler' in model_artifacts:
-            X_processed = model_artifacts['scaler'].transform(X_processed)
-        
-        # 预测
-        predictions = model.predict(X_processed)
-        probabilities = model.predict_proba(X_processed) if hasattr(model, 'predict_proba') else None
-        
-        return predictions, probabilities
-        
-    except Exception as e:
-        print(f"兼容性预测失败: {e}")
-        import traceback
-        traceback.print_exc()
-        return None, None
-
-def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='regression'):
+def train_model(all_features, test_size=0.2, model_type='RandomForest'):
     """训练基于LSAN检测结果的监督学习模型
     
     Args:
@@ -591,37 +203,27 @@ def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='reg
     )
     import logging
     
-    if not training_samples:
+    if not all_features:
         print("No training samples provided")
         return None
-    
-    print(f"Training {model_type} model with {len(training_samples)} samples")
-    
+
     # 构建特征矩阵和标签向量
     feature_vectors = []
     labels = []
-    sample_info = []
     
-    for sample in training_samples:
-        # 将每个allocation site的特征展平为一个特征向量
-        sample_features = sample['features']
-        
-        # 聚合所有allocation sites的特征
-        if sample_features:
-            # 方案1：对所有allocation sites的特征求平均
-            aggregated_features = aggregate_allocation_site_features(sample_features)
-            feature_vectors.append(aggregated_features)
-            
-            if model_type == 'regression':
-                labels.append(sample['leak_bytes'])
-            else:  # classification
-                labels.append(sample['has_leak'])
-            
-            sample_info.append({
-                'pid': sample['pid'], 
-                'timestamp': sample['detection_timestamp'],
-                'num_sites': len(sample_features)
-            })
+    # 获取特征向量，和leak bytes标签
+    for pid, process in all_features.items():
+        for site in process.values():
+            for epoch in site.values():
+                # 区分不同模型的特征向量，Prophet不需要历史依赖特征
+                if model_type == 'RandomForest':
+                    feature_vectors.append([feature for feature_name, feature in epoch.items() if feature_name != 'leak_bytes'])    # 获取epochs的值数组作为特征
+                elif model_type == 'Prophet':
+                    # TODO: Extract features for Prophet model
+                    # feature_vectors.append([feature for feature_name, feature in site.epochs.items() if feature_name in PROPHET_FEATURE_NAMES])  # 聚合特征
+                    pass
+
+                labels.append(feature for feature_name, feature in epoch.items() if feature_name == 'leak_bytes')  # 使用leak_bytes作为标签
     
     if not feature_vectors:
         print("No valid feature vectors extracted")
@@ -632,12 +234,11 @@ def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='reg
     y = np.array(labels)
     
     print(f"Feature matrix shape: {X.shape}")
-    print(f"Label distribution: {np.bincount(y) if model_type == 'classification' else f'mean={np.mean(y):.2f}, std={np.std(y):.2f}'}")
     
     # 分割训练和测试集
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=test_size, random_state=42, 
-        stratify=y if model_type == 'classification' else None
+        stratify=y
     )
     
     # 特征标准化
@@ -646,7 +247,7 @@ def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='reg
     X_test_scaled = scaler.transform(X_test)
     
     # 选择和训练模型
-    if model_type == 'regression':
+    if model_type == 'RandomForest':
         model = RandomForestRegressor(n_estimators=100, random_state=42)
         model.fit(X_train_scaled, y_train)
         
@@ -663,109 +264,163 @@ def train_lsan_supervised_model(training_samples, test_size=0.2, model_type='reg
         
         evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
         
-    else:  # classification
-        model = RandomForestClassifier(n_estimators=100, random_state=42)
-        model.fit(X_train_scaled, y_train)
-        
-        # 评估
-        y_pred = model.predict(X_test_scaled)
-        accuracy = accuracy_score(y_test, y_pred)
-        
-        print(f"Classification Results:")
-        print(f"  Accuracy: {accuracy:.4f}")
-        print(f"  Classification Report:")
-        print(classification_report(y_test, y_pred))
-        
-        evaluation_metrics = {
-            'accuracy': accuracy,
-            'classification_report': classification_report(y_test, y_pred, output_dict=True)
-        }
+    elif model_type == 'Prophet':  # classification
+        # TODO: Prophet, Maybe?
+        pass
     
     # 特征重要性分析
-    feature_names = get_aggregated_feature_names()
+    feature_importance = None
+    
     if hasattr(model, 'feature_importances_'):
-        feature_importance = dict(zip(feature_names, model.feature_importances_))
-        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:10]
-        print(f"\nTop 10 Important Features:")
+        feature_importance = dict(zip(ALL_FEATURE_NAMES, model.feature_importances_))
+        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:15]
+        
+        print(f"\nTop 15 Important Features:")
         for name, importance in top_features:
             print(f"  {name}: {importance:.4f}")
+        
+        # 绘制特征重要性图表
+        plot_feature_importance(feature_importance, model_type)
     
-    # 保存模型
+    # 构建模型artifacts
     model_artifacts = {
         'model': model,
         'scaler': scaler,
         'model_type': model_type,
-        'feature_names': feature_names,
+        'feature_names': ALL_FEATURE_NAMES,
+        'feature_importance': feature_importance if feature_importance else {},
         'evaluation_metrics': evaluation_metrics,
         'training_info': {
-            'n_samples': len(training_samples),
+            'n_samples': X.shape[0],  # 修正：使用X.shape[0]而不是不存在的training_samples
             'n_features': X.shape[1],
             'n_train': len(X_train),
             'n_test': len(X_test),
+            'label_stats': {
+                'mean': float(np.mean(y)),
+                'std': float(np.std(y)),
+                'min': float(np.min(y)),
+                'max': float(np.max(y))
+            }
         },
         'training_timestamp': time.time(),
-        'model_version': '1.0_lsan_supervised'
+        'model_version': '2.0_enhanced_with_plots'
     }
+    
+    # 保存模型到文件
+    save_model_artifacts(model_artifacts, model_type)
     
     return model_artifacts
 
-def aggregate_allocation_site_features(sample_features):
-    """聚合多个allocation site的特征为单个特征向量
-    
-    Args:
-        sample_features: {alloc_site_addr: features_dict} 字典
-    
-    Returns:
-        aggregated_features: 聚合后的特征向量
-    """
-    if not sample_features:
-        return []
-    
-    # 获取所有特征名称
-    all_feature_names = set()
-    for features in sample_features.values():
-        all_feature_names.update(features.keys())
-    
-    feature_names = sorted(all_feature_names)
-    
-    # 计算聚合特征
-    aggregated = []
-    
-    for feature_name in feature_names:
-        values = []
-        for features in sample_features.values():
-            value = features.get(feature_name, 0)
-            if isinstance(value, (int, float)) and not np.isnan(value):
-                values.append(value)
-        
-        if values:
-            # 计算统计特征
-            aggregated.extend([
-                np.mean(values),    # 均值
-                np.std(values),     # 标准差
-                np.max(values),     # 最大值
-                np.min(values),     # 最小值
-                len(values)         # 有效值数量
-            ])
-        else:
-            aggregated.extend([0, 0, 0, 0, 0])
-    
-    return aggregated
 
-def get_aggregated_feature_names():
-    """获取聚合特征的名称列表"""
-    # 这里需要根据实际的特征名称来构建
-    # 简化版本，实际使用时需要动态生成
-    base_features = [
-        'current_num_allocs', 'current_num_frees', 'current_size_alloc',
-        'current_size_free', 'current_net_memory', 'current_net_objects',
-        'alloc_trend', 'free_trend', 'memory_trend', 'alloc_mean',
-        'alloc_std', 'memory_mean', 'memory_std', 'window_length'
-    ]
+def plot_feature_importance(feature_importance, model_type):
+    """绘制并保存特征重要性图表"""
+    import matplotlib.pyplot as plt
+    import matplotlib
+    matplotlib.use('Agg')  # 使用非交互式后端
     
-    feature_names = []
-    for base_name in base_features:
-        for stat in ['mean', 'std', 'max', 'min', 'count']:
-            feature_names.append(f"{base_name}_{stat}")
-    
-    return feature_names
+    try:
+        # 获取Top 15重要特征
+        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:15]
+        features, importances = zip(*top_features)
+        
+        # 创建图表
+        plt.figure(figsize=(12, 8))
+        bars = plt.barh(range(len(features)), importances, color='skyblue', alpha=0.8)
+        
+        # 设置标签和标题
+        plt.yticks(range(len(features)), features)
+        plt.xlabel('Feature Importance', fontsize=12)
+        plt.title(f'Top 15 Feature Importance - {model_type} Model', fontsize=14, fontweight='bold')
+        plt.gca().invert_yaxis()  # 重要性高的在上方
+        
+        # 在每个柱子上添加数值标签
+        for i, (bar, importance) in enumerate(zip(bars, importances)):
+            plt.text(bar.get_width() + 0.001, bar.get_y() + bar.get_height()/2, 
+                    f'{importance:.4f}', ha='left', va='center', fontsize=9)
+        
+        # 调整布局
+        plt.tight_layout()
+        
+        # 保存图表
+        output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
+        os.makedirs(output_dir, exist_ok=True)
+        
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        plot_filename = os.path.join(output_dir, f'feature_importance_{model_type}_{timestamp}.png')
+        
+        plt.savefig(plot_filename, dpi=300, bbox_inches='tight')
+        plt.close()  # 关闭图表释放内存
+        
+        print(f"✅ 特征重要性图表已保存: {plot_filename}")
+        
+    except Exception as e:
+        print(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
+
+
+def save_model_artifacts(model_artifacts, model_type):
+    """保存模型artifacts到文件"""
+    try:
+        # 创建模型保存目录
+        model_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
+        os.makedirs(model_dir, exist_ok=True)
+        
+        # 生成文件名（包含时间戳）
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        
+        # 保存完整的model artifacts（包含所有信息）
+        artifacts_filename = os.path.join(model_dir, f'model_artifacts_{model_type}_{timestamp}.pkl')
+        with open(artifacts_filename, 'wb') as f:
+            pickle.dump(model_artifacts, f)
+        
+        # 单独保存模型文件（便于快速加载）
+        model_filename = os.path.join(model_dir, f'trained_model_{model_type}_{timestamp}.pkl')
+        with open(model_filename, 'wb') as f:
+            pickle.dump({
+                'model': model_artifacts['model'],
+                'scaler': model_artifacts['scaler'],
+                'feature_names': model_artifacts['feature_names'],
+                'model_type': model_artifacts['model_type']
+            }, f)
+        
+        # 保存最新模型的符号链接（覆盖式）
+        latest_artifacts = os.path.join(model_dir, f'latest_model_artifacts_{model_type}.pkl')
+        latest_model = os.path.join(model_dir, f'latest_trained_model_{model_type}.pkl')
+        
+        # 在Windows上直接复制，在Unix系统上创建符号链接
+        import shutil
+        shutil.copy2(artifacts_filename, latest_artifacts)
+        shutil.copy2(model_filename, latest_model)
+        
+        print(f"✅ 模型已保存:")
+        print(f"   完整artifacts: {artifacts_filename}")
+        print(f"   模型文件: {model_filename}")
+        print(f"   最新版本: {latest_model}")
+        
+        # 保存训练日志
+        log_filename = os.path.join(model_dir, f'training_log_{model_type}_{timestamp}.txt')
+        with open(log_filename, 'w', encoding='utf-8') as f:
+            f.write(f"模型训练日志 - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write("="*50 + "\n")
+            f.write(f"模型类型: {model_type}\n")
+            f.write(f"训练样本数: {model_artifacts['training_info']['n_samples']}\n")
+            f.write(f"特征维度: {model_artifacts['training_info']['n_features']}\n")
+            f.write(f"训练集大小: {model_artifacts['training_info']['n_train']}\n")
+            f.write(f"测试集大小: {model_artifacts['training_info']['n_test']}\n")
+            f.write(f"标签统计: {model_artifacts['training_info']['label_stats']}\n")
+            f.write("\n评估指标:\n")
+            for metric, value in model_artifacts['evaluation_metrics'].items():
+                f.write(f"  {metric}: {value:.4f}\n")
+            
+            if model_artifacts.get('feature_importance'):
+                f.write("\nTop 10 重要特征:\n")
+                top_features = sorted(model_artifacts['feature_importance'].items(), 
+                                    key=lambda x: x[1], reverse=True)[:10]
+                for name, importance in top_features:
+                    f.write(f"  {name}: {importance:.4f}\n")
+        
+        print(f"   训练日志: {log_filename}")
+        
+    except Exception as e:
+        print(f"⚠️ 保存模型失败: {str(e)}")
+        import traceback
+        traceback.print_exc()
