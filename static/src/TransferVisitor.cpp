@@ -546,7 +546,7 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     for (auto& formal : callee->args()) {
         auto* actual = call->getArgOperand(idx++);
         // 把父状态的实际参数绑定为子状态的实际参数
-        auto actual_expr = ps_->value2SymExpr(actual);
+        auto actual_expr = ps_->value2SymExprOrNew(actual);
         callee_state->envBind(&formal, actual_expr);
         // 检测是否为指针
         if (actual_expr->is<LocSymExpr>()) {
@@ -738,4 +738,11 @@ void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
         // 如果条件不可行，绑定一个未定义的值
         ps_->envBind(select_inst, createLoc(nullptr));
     }
+}
+
+void TransferVisitor::visitTruncInst(llvm::TruncInst& i) {
+    auto* trunc_inst = &i;
+    Value* operand = trunc_inst->getOperand(0);
+    auto operand_expr = ps_->value2SymExprOrNew(operand);
+    ps_->envBind(trunc_inst, operand_expr);
 }

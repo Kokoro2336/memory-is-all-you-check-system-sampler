@@ -35,6 +35,7 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     void visitBranchInst(llvm::BranchInst& i);
     void visitSwitchInst(llvm::SwitchInst& i);
     void visitSelectInst(llvm::SelectInst& i);
+    void visitTruncInst(llvm::TruncInst& i);
 
    private:
     ExprEngine& exprEngine_;

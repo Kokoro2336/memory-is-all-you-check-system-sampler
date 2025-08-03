@@ -130,7 +130,6 @@ class ProgramState {
             return ret;
         }
         // 如果没有找到，则从父状态中查找
-        LOG_INFO("Looking up value {} in parent state", v->getName().str());
         return parent_ ? parent_->envLookup(v) : nullptr;
     }
 

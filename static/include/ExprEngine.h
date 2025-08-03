@@ -27,7 +27,7 @@ class ExprEngine {
 
    private:
     std::unique_ptr<llvm::Module> M_;
-    TieredDFSWorkList workList_;
+    DFSWorkList workList_;
     ProgramState::ProgramStatePtr globalInitState_;
     WorkItem currentItem_;
     Solver solver_;
