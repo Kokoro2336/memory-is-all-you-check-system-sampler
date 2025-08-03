@@ -4,10 +4,11 @@
 #include "ProgramState.h"
 #include "WorkItem.h"
 
-class WorkList;
+class ExprEngine;
 class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
    public:
-    explicit TransferVisitor(WorkList& workList) : workList_(workList) {}
+    explicit TransferVisitor(ExprEngine& exprEngine)
+        : exprEngine_(exprEngine) {}
 
     bool visitInst(llvm::Instruction& i, WorkItem* item) {
         // 通过类型分发调用具体的处理函数
@@ -36,7 +37,7 @@ class TransferVisitor : public llvm::InstVisitor<TransferVisitor> {
     void visitSelectInst(llvm::SelectInst& i);
 
    private:
-    WorkList& workList_;
+    ExprEngine& exprEngine_;
     WorkItem* currentItem_ = nullptr;
     ProgramState::ProgramStatePtr ps_ = nullptr;
     bool exit_item_ = false;  // 是否退出当前工作项的处理

@@ -8,6 +8,7 @@
 #include "AnalysisManger.h"
 #include "CheckResult.h"
 #include "Checker.h"
+#include "ExprEngine.h"
 #include "InstructionStateManager.h"
 #include "LibFunc.h"
 #include "Log.h"
@@ -17,7 +18,6 @@
 #include "Solver.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
-#include "WorkList.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
@@ -190,7 +190,7 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
     Value* value = store_inst->getValueOperand();
     // access size
     llvm::Type* value_type = value->getType();
-    uint64_t access_size = workList_.DL.getTypeStoreSize(value_type);
+    uint64_t access_size = exprEngine_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = createConst(access_size);
 
     SymExprPtr value_expr = nullptr;
@@ -227,7 +227,7 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
             goto bind;
     }
 
-    if (!PtrChecker::checkStorePtr(*ps_, workList_.getSolver(), ptr_expr,
+    if (!PtrChecker::checkStorePtr(*ps_, exprEngine_.getSolver(), ptr_expr,
                                    store_inst, access_size_expr))
         return;
 // 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
@@ -261,7 +261,7 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
 
     // access size
     llvm::Type* value_type = value->getType();
-    uint64_t access_size = workList_.DL.getTypeStoreSize(value_type);
+    uint64_t access_size = exprEngine_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = createConst(access_size);
 
     // 检查指针的有效性
@@ -296,7 +296,7 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
             goto load;
     }
 
-    if (!PtrChecker::checkLoadPtr(*ps_, workList_.getSolver(), ptr_expr,
+    if (!PtrChecker::checkLoadPtr(*ps_, exprEngine_.getSolver(), ptr_expr,
                                   load_inst, access_size_expr))
         return;
 load:
@@ -349,7 +349,7 @@ void TransferVisitor::visitICmpInst(llvm::ICmpInst& i) {
 
 void TransferVisitor::visitAllocaInst(llvm::AllocaInst& i) {
     auto* alloc_inst = &i;
-    auto size_expr = GetAllocaInstSize(alloc_inst, workList_.DL, *ps_);
+    auto size_expr = GetAllocaInstSize(alloc_inst, exprEngine_.DL, *ps_);
     LOG_DEBUG("[handleAllocaInst] alloc size is : {}", size_expr->toString());
     auto region = createVarRegion(alloc_inst, size_expr);
     auto loc_expr = createLoc(region);
@@ -362,7 +362,7 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
     // 记录GetElementPtrInst指令的执行
     RecordEXE(gep_inst);
     // Get Offset
-    auto offset_expr = GetGEPOffsetExpr(gep_inst, workList_.DL, *ps_);
+    auto offset_expr = GetGEPOffsetExpr(gep_inst, exprEngine_.DL, *ps_);
     if (!offset_expr) {
         return;
     }
@@ -394,7 +394,8 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
 
             // 关键：使用GEP的基类型大小，而不是偏移量
             auto* base_type = gep_inst->getSourceElementType();
-            uint64_t base_type_size = workList_.DL.getTypeStoreSize(base_type);
+            uint64_t base_type_size =
+                exprEngine_.DL.getTypeStoreSize(base_type);
             auto size_expr = createConst(base_type_size);
 
             // 创建一个新的确定内存区域
@@ -417,7 +418,7 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
             break;
     }
 
-    if (!PtrChecker::checkPointer(*ps_, workList_.getSolver(), ptr_expr,
+    if (!PtrChecker::checkPointer(*ps_, exprEngine_.getSolver(), ptr_expr,
                                   BaseFlag, gep_inst))
         return;
 
@@ -428,8 +429,8 @@ process_confirmed_pointer:
     auto* base_type = gep_inst->getSourceElementType();
 
     auto gep_base_size =
-        workList_.DL.getTypeStoreSize(base_type);  // 获取GEP基类型的大小
-    uint64_t element_size = workList_.DL.getTypeStoreSize(
+        exprEngine_.DL.getTypeStoreSize(base_type);  // 获取GEP基类型的大小
+    uint64_t element_size = exprEngine_.DL.getTypeStoreSize(
         gep_inst->getResultElementType());  // 获取GEP返回类型的大小
 
     ElementRegion::ElementKind element_kind =
@@ -520,7 +521,7 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
         // 使用函数模型处理库函数调用
         auto& model_manager = FunctionModelManager::getInstance();
         if (!model_manager.handleCall(call, currentItem_->getState(),
-                                      workList_.getSolver())) {
+                                      exprEngine_.getSolver())) {
             LOG_WARN("Handle unknown library function call : {}",
                      callee->getName().str());
         }
@@ -565,7 +566,7 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     new_cs.push_back(frame);
     // 3) 内联分析
     auto* entry = &callee->getEntryBlock();
-    workList_.addWork(callee_state, new_cs, entry, callee, 0);
+    exprEngine_.addWork(callee_state, new_cs, entry, callee, 0);
     // 会转移到其他地方，返回true，提醒调用者结束当前基本块的分析
     exit_item_ = true;  // 设置退出标志
 }
@@ -591,12 +592,12 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
         new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));
     }
     // 4) 恢复状态
-    workList_.addWork(new_state, currentItem_->callStack, frame.callState);
+    exprEngine_.addWork(new_state, currentItem_->callStack, frame.callState);
 }
 
 void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
     auto* br = &i;
-    auto& solver = workList_.getSolver();
+    auto& solver = exprEngine_.getSolver();
     if (br->isConditional()) {
         auto* true_block = br->getSuccessor(0);
         auto* false_block = br->getSuccessor(1);
@@ -616,10 +617,10 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 // 如果条件可行，创建新的状态并添加到工作列表
                 auto true_state = ps_->addConstraint(true_sym);
                 handlePHINodes(true_state, currentItem_->getBB(), true_block);
-                workList_.addWork(true_state, currentItem_->callStack,
-                                  true_block, currentItem_->getCurrFunc(),
-                                  getVisitCountWhenLeavingBasicBlock(
-                                      *currentItem_, true_block, unknown));
+                exprEngine_.addWork(true_state, currentItem_->callStack,
+                                    true_block, currentItem_->getCurrFunc(),
+                                    getVisitCountWhenLeavingBasicBlock(
+                                        *currentItem_, true_block, unknown));
             }
             if (solver.checkFeasible(false_sym)) {
                 LOG_INFO(
@@ -629,10 +630,10 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
                 // 如果条件可行，创建新的状态并添加到工作列表
                 auto false_state = ps_->addConstraint(false_sym);
                 handlePHINodes(false_state, currentItem_->getBB(), false_block);
-                workList_.addWork(false_state, currentItem_->callStack,
-                                  false_block, currentItem_->getCurrFunc(),
-                                  getVisitCountWhenLeavingBasicBlock(
-                                      *currentItem_, false_block, unknown));
+                exprEngine_.addWork(false_state, currentItem_->callStack,
+                                    false_block, currentItem_->getCurrFunc(),
+                                    getVisitCountWhenLeavingBasicBlock(
+                                        *currentItem_, false_block, unknown));
             }
         } else {
             // 不确定，直接添加两个分支
@@ -641,14 +642,14 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
             // 添加 true 分支
             auto true_state = std::make_shared<ProgramState>(*ps_);
             handlePHINodes(true_state, currentItem_->getBB(), true_block);
-            workList_.addWork(
+            exprEngine_.addWork(
                 true_state, currentItem_->callStack, true_block,
                 currentItem_->getCurrFunc(),
                 getVisitCountWhenLeavingBasicBlock(*currentItem_, true_block));
             // 添加 false 分支
             auto false_state = std::make_shared<ProgramState>(*ps_);
             handlePHINodes(false_state, currentItem_->getBB(), false_block);
-            workList_.addWork(
+            exprEngine_.addWork(
                 false_state, currentItem_->callStack, false_block,
                 currentItem_->getCurrFunc(),
                 getVisitCountWhenLeavingBasicBlock(*currentItem_, false_block));
@@ -658,7 +659,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
         auto* target_block = br->getSuccessor(0);
         handlePHINodes(ps_, currentItem_->getBB(), target_block);
         // 检查无条件分支是否离开循环
-        workList_.addWork(
+        exprEngine_.addWork(
             ps_, currentItem_->callStack, target_block,
             currentItem_->getCurrFunc(),
             getVisitCountWhenLeavingBasicBlock(*currentItem_, target_block));
@@ -666,7 +667,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
 }
 void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
     auto* sw = &i;
-    auto& solver = workList_.getSolver();
+    auto& solver = exprEngine_.getSolver();
     auto* condition = sw->getCondition();
     auto cond_expr = currentItem_->state->value2SymExprOrNew(condition);
     // 为 default 分支创建一个状态，并预先添加所有 case 的不等约束
@@ -684,7 +685,7 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
             auto case_state = ps_->addConstraint(case_cond);
             auto* case_bb = case_handle.getCaseSuccessor();
             handlePHINodes(case_state, currentItem_->getBB(), case_bb);
-            workList_.addWork(
+            exprEngine_.addWork(
                 case_state, currentItem_->callStack, case_bb,
                 currentItem_->getCurrFunc(),
                 getVisitCountWhenLeavingBasicBlock(*currentItem_, case_bb));
@@ -697,7 +698,7 @@ void TransferVisitor::visitSwitchInst(llvm::SwitchInst& i) {
     auto default_state = std::make_shared<ProgramState>(*ps_);
     auto* default_bb = sw->getDefaultDest();
     handlePHINodes(default_state, currentItem_->getBB(), default_bb);
-    workList_.addWork(
+    exprEngine_.addWork(
         default_state, currentItem_->callStack, default_bb,
         currentItem_->getCurrFunc(),
         getVisitCountWhenLeavingBasicBlock(*currentItem_, default_bb));
@@ -723,11 +724,11 @@ void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
     auto true_cond = createCompare(cond_comp, true);
     auto false_cond = createCompare(cond_comp, false);
     // 检查条件是否可行
-    if (workList_.getSolver().checkFeasible(true_cond)) {
+    if (exprEngine_.getSolver().checkFeasible(true_cond)) {
         ps_->envBind(select_inst, true_expr);
         LOG_DEBUG("[handleSelectInst] Select true branch: {}",
                   select_inst->getName().str());
-    } else if (workList_.getSolver().checkFeasible(false_cond)) {
+    } else if (exprEngine_.getSolver().checkFeasible(false_cond)) {
         ps_->envBind(select_inst, false_expr);
         LOG_DEBUG("[handleSelectInst] Select false branch: {}",
                   select_inst->getName().str());

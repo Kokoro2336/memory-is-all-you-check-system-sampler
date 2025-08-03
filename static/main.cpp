@@ -6,8 +6,8 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include "Analyzer.h"
+#include "ExprEngine.h"
 #include "Log.h"
-#include "WorkList.h"
 #include "config.h"
 #include "cxxopts.hpp"
 
@@ -51,7 +51,7 @@ int run_analysis(
             CONFIG.program_config.max_loop_times = 11;
             break;
     }
-    WorkList work_list(module);
+    ExprEngine work_list(module);
     module = work_list.run(start_function);
 
     if (!specified_errors.empty()) {

@@ -1,64 +1,85 @@
 #pragma once
 
-#include <llvm/Analysis/LoopInfo.h>
-#include <llvm/IR/BasicBlock.h>
-#include <llvm/IR/DataLayout.h>
-#include <llvm/IR/Function.h>
-#include <llvm/IR/Instruction.h>
-#include <llvm/IR/Module.h>
+#include <concepts>
+#include <queue>
 #include <stack>
-#include "ProgramState.h"
-#include "Solver.h"
-#include "SymExpr.h"
-#include "TransferVisitor.h"
 #include "WorkItem.h"
+template <typename T>
+concept Worklist = requires {
+    typename T::value_type;
+}
+&&requires(T wl, const typename T::value_type& val,
+           typename T::value_type&& rval) {
+    // 基本操作
+    wl.push(val);
+    wl.push(std::move(rval));
+    { wl.pop() } -> std::convertible_to<typename T::value_type>;
+    { wl.empty() } -> std::convertible_to<bool>;
 
-class WorkList {
-   public:
-    explicit WorkList(std::unique_ptr<llvm::Module>& M) : M_(std::move(M)) {
-        DL = M_->getDataLayout();
-        initializeGlobals();
+    // 检查 emplace - 使用具体类型
+    requires requires(typename T::value_type arg) {
+        wl.emplace(arg);             // 左值参数
+        wl.emplace(std::move(arg));  // 右值参数
     };
-    llvm::DataLayout DL;
+};
 
-    std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
+class DFSWorkList {
+   public:
+    using value_type = WorkItem;
+    void push(const WorkItem& item) { stack_.push(item); }
 
-    friend class TransferVisitor;
+    value_type&& pop() {
+        auto& item = stack_.top();
+        stack_.pop();
+        return std::move(item);
+    }
+
+    template <typename... Args>
+    void emplace(Args&&... args) {
+        stack_.emplace(std::forward<Args>(args)...);
+    }
+
+    void clear() {
+        while (!stack_.empty())
+            stack_.pop();
+    }
+
+    bool empty() const { return stack_.empty(); }
 
    private:
-    std::unique_ptr<llvm::Module> M_;
-    std::stack<WorkItem> workList_;
-    ProgramState::ProgramStatePtr globalInitState_;
-    WorkItem currentItem_;
-    Solver solver_;
-    TransferVisitor transferVisitor_{*this};
-    std::string currentInstructionDebugInfo_;  // 用于debug
-
-    void processWorkItem(WorkItem& item);
-    void processLoopHeader(WorkItem& item, llvm::Loop* l);
-    void analyzeEntryPointFunctions();
-    void analyzeFromEntryFunction(const std::string& start_name);
-    void analyzeFunction(llvm::Function* func);
-    std::vector<llvm::Function*> findEntryPointFunctions();
-    void initializeFunctionParameters(
-        llvm::Function* func, const ProgramState::ProgramStatePtr& state) const;
-
-    void initializeGlobals();
-
-    void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack, llvm::BasicBlock* bb,
-                 llvm::Function* currFunc, const int loopHeaderVisitCount = 0) {
-        workList_.emplace(state, callStack, bb, currFunc, loopHeaderVisitCount);
-    }
-    void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack,
-                 const WorkItemState& workState) {
-        workList_.emplace(state, callStack, workState);
-    }
-    // 现在Solver由WorkList管理
-    Solver& getSolver() { return solver_; }
-    bool isFeasible(const SymExprPtr& expr) {
-        return solver_.checkFeasible(expr);
-    }
-    bool isFeasible() { return solver_.checkFeasible(); }
+    std::stack<WorkItem> stack_;
 };
+
+static_assert(Worklist<DFSWorkList>,
+              "DFSWorkList must satisfy Worklist concept");
+
+class BFSWorkList {
+   public:
+    using value_type = WorkItem;
+
+    void push(const WorkItem& item) { queue_.push(item); }
+
+    value_type&& pop() {
+        auto& item = queue_.front();
+        queue_.pop();
+        return std::move(item);
+    }
+
+    template <typename... Args>
+    void emplace(Args&&... args) {
+        queue_.emplace(std::forward<Args>(args)...);
+    }
+
+    void clear() {
+        while (!queue_.empty())
+            queue_.pop();
+    }
+
+    bool empty() const { return queue_.empty(); }
+
+   private:
+    std::queue<WorkItem> queue_;
+};
+
+static_assert(Worklist<BFSWorkList>,
+              "BFSWorkList must satisfy Worklist concept");

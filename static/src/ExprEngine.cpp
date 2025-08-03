@@ -1,4 +1,4 @@
-#include "WorkList.h"
+#include "ExprEngine.h"
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
@@ -29,7 +29,7 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
 
 }  // namespace
 
-std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
+std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
     // 初始化全局变量
     initializeGlobals();
 
@@ -47,7 +47,7 @@ std::unique_ptr<llvm::Module> WorkList::run(const std::string& start_name) {
     return std::move(M_);
 }
 
-void WorkList::analyzeEntryPointFunctions() {
+void ExprEngine::analyzeEntryPointFunctions() {
     // 找到所有入度为0的函数（入口点函数）
     auto entry_functions = findEntryPointFunctions();
 
@@ -70,7 +70,7 @@ void WorkList::analyzeEntryPointFunctions() {
     }
 }
 
-std::vector<llvm::Function*> WorkList::findEntryPointFunctions() {
+std::vector<llvm::Function*> ExprEngine::findEntryPointFunctions() {
     // 构建调用图
     llvm::CallGraph cg(*M_);
 
@@ -109,7 +109,7 @@ std::vector<llvm::Function*> WorkList::findEntryPointFunctions() {
     return entry_functions;
 }
 
-void WorkList::analyzeFromEntryFunction(const std::string& start_name) {
+void ExprEngine::analyzeFromEntryFunction(const std::string& start_name) {
     auto* main_func = M_->getFunction(start_name);
     if (!main_func) {
         CLOG_ERROR("Entry function {} not found", start_name);
@@ -124,7 +124,7 @@ void WorkList::analyzeFromEntryFunction(const std::string& start_name) {
     analyzeFunction(main_func);
 }
 
-void WorkList::analyzeFunction(llvm::Function* func) {
+void ExprEngine::analyzeFunction(llvm::Function* func) {
     if (func->isDeclaration()) {
         LOG_DEBUG("Skipping declaration: {}", func->getName().str());
         return;
@@ -146,10 +146,9 @@ void WorkList::analyzeFunction(llvm::Function* func) {
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
     while (!workList_.empty()) {
-        auto item = std::move(workList_.top());
+        auto item = workList_.pop();
         // 统计当前状态的大小
         logStateSize(item.getState());
-        workList_.pop();
 
         auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
         if (l && l->getHeader() == item.getBB()) {
@@ -163,7 +162,7 @@ void WorkList::analyzeFunction(llvm::Function* func) {
               func->getName().str());
 }
 
-void WorkList::initializeFunctionParameters(
+void ExprEngine::initializeFunctionParameters(
     llvm::Function* func, const ProgramState::ProgramStatePtr& state) const {
     for (auto& arg : func->args()) {
         // 为每个参数创建未知符号
@@ -187,7 +186,7 @@ void WorkList::initializeFunctionParameters(
     }
 }
 
-void WorkList::processWorkItem(WorkItem& item) {
+void ExprEngine::processWorkItem(WorkItem& item) {
     // 同步solver
     solver_.synTo(item.state->getConstraintHead());
 
@@ -206,7 +205,7 @@ void WorkList::processWorkItem(WorkItem& item) {
     }
 }
 
-void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
+void ExprEngine::processLoopHeader(WorkItem& item, llvm::Loop* l) {
     if (!item.exceedsLoopLimit()) {
         processWorkItem(item);
     } else {
@@ -232,7 +231,7 @@ void WorkList::processLoopHeader(WorkItem& item, llvm::Loop* l) {
     }
 }
 
-void WorkList::initializeGlobals() {
+void ExprEngine::initializeGlobals() {
     globalInitState_ = std::make_shared<ProgramState>(DL);
     for (auto& gv : M_->globals()) {
         if (gv.hasInitializer()) {
