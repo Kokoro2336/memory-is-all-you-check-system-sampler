@@ -33,4 +33,7 @@ __pycache__/**
 cpu2006/
 cpu2006/*
 cpu2006/**
+alloc_events/
+alloc_events/*
+alloc_events/**
 cpu2006*

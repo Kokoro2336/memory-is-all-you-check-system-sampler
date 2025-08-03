@@ -5,54 +5,18 @@ model.py
 基于dataproc.py的时序特征提取架构
 """
 import os
-import sys
 import pickle
 import logging
-import numpy as np
-import pandas as pd
 from config import *
 from datetime import datetime
-from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import (
-    classification_report, confusion_matrix, accuracy_score,
-    mean_squared_error, r2_score, mean_absolute_error
-)
 import time
-
-# 导入dataproc.py的相关类和函数
-try:
-    from dataproc import (
-        final_features, 
-        prepare_temporal_training_data,
-        TemporalLeakPredictor,
-        export_temporal_features_for_analysis,
-        get_temporal_feature_sequence,
-        analyze_allocation_site_trend
-    )
-except ImportError:
-    print("Warning: Could not import dataproc functions. Make sure dataproc.py is in the same directory.")
+import pickle
+import os
+import logging
+from datetime import datetime
 
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model.pkl')
 ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model_artifacts.pkl')
-
-def setup_logging(log_dir):
-    """设置日志记录"""
-    os.makedirs(log_dir, exist_ok=True)
-    log_filename = os.path.join(log_dir, 'temporal_model_training.log')
-    
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.FileHandler(log_filename, encoding='utf-8', mode='w'),
-            logging.StreamHandler(sys.stdout)
-        ],
-        force=True
-    )
-    
-    return log_filename
 
 # 加载和预测函数
 def load_model(model_path=ARTIFACTS_PATH):
@@ -76,85 +40,6 @@ def load_model(model_path=ARTIFACTS_PATH):
         print(f"加载模型失败: {str(e)}")
         return None
 
-def predict_allocation_site_leak(model_artifacts, pid, alloc_site_addr):
-    """预测特定allocation site的泄漏概率"""
-    try:
-        if model_artifacts is None:
-            return None
-            
-        predictor = model_artifacts['predictor']
-        prediction = predictor.predict_leak_probability(pid, alloc_site_addr)
-        
-        return prediction
-        
-    except Exception as e:
-        print(f"预测失败: {str(e)}")
-        return None
-
-def batch_predict_process_leaks(model_artifacts, pid):
-    """批量预测进程中所有allocation sites的泄漏概率"""
-    try:
-        if model_artifacts is None:
-            return []
-            
-        predictor = model_artifacts['predictor']
-        predictions = predictor.batch_predict_all_sites(pid)
-        
-        return predictions
-        
-    except Exception as e:
-        print(f"批量预测失败: {str(e)}")
-        return []
-
-# 兼容性函数（保持与旧版本的接口兼容）
-def load_model(model_path=ARTIFACTS_PATH):
-    """兼容性函数，调用新的load_temporal_model"""
-    return load_temporal_model(model_path)
-
-def predict_with_model(model_artifacts, new_data):
-    """兼容性函数，使用时序模型进行预测"""
-    try:
-        if isinstance(new_data, dict) and 'pid' in new_data and 'alloc_site' in new_data:
-            return predict_allocation_site_leak(
-                model_artifacts, 
-                new_data['pid'], 
-                new_data['alloc_site']
-            )
-        else:
-            print("新数据格式不支持，请使用 predict_allocation_site_leak 函数")
-            return None
-            
-    except Exception as e:
-        print(f"兼容性预测失败: {str(e)}")
-        return None
-
-# 主训练函数（兼容旧接口）
-def model_training(features=None, target=None, leak_threshold=0.1, auto_mode=True, 
-                  use_history=True, history_window=10):
-    """兼容性训练函数，调用新的时序模型训练"""
-    print("使用新的时序模型训练架构...")
-    return train_temporal_leak_model(
-        window_size=history_window,
-        prediction_horizon=1,
-        auto_mode=auto_mode
-    )
-from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error, explained_variance_score
-from sklearn.model_selection import GridSearchCV
-import matplotlib.pyplot as plt
-import pandas as pd
-import numpy as np
-import joblib
-import pickle
-import os
-import logging
-from datetime import datetime
-import sys
-
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'final_model.pkl')
-ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'model_artifacts.pkl')
-
 def setup_logging(log_dir):
     """
     设置日志记录
@@ -174,14 +59,13 @@ def setup_logging(log_dir):
         format='%(asctime)s - %(levelname)s - %(message)s',
         handlers=[
             logging.FileHandler(log_filename, encoding='utf-8', mode='w'),  # 使用覆盖模式
-            logging.StreamHandler(sys.stdout)  # 同时输出到控制台
         ],
         force=True  # 强制重新配置
     )
     
     return log_filename
 
-def train_model(all_features, test_size=0.2, model_type='RandomForest'):
+def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir='model'):
     """训练基于LSAN检测结果的监督学习模型
     
     Args:
@@ -192,19 +76,19 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest'):
     Returns:
         model_artifacts: 训练好的模型和相关信息
     """
-    import pandas as pd
     import numpy as np
     from sklearn.model_selection import train_test_split
-    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
+    from sklearn.ensemble import RandomForestRegressor
     from sklearn.preprocessing import StandardScaler
     from sklearn.metrics import (
         mean_squared_error, r2_score, mean_absolute_error,
-        accuracy_score, classification_report, confusion_matrix
     )
-    import logging
+
+    # setup_logging(log_dir)  # 设置日志记录
+    logging.info("开始训练模型...")
     
     if not all_features:
-        print("No training samples provided")
+        logging.info("No training samples provided")
         return None
 
     # 构建特征矩阵和标签向量
@@ -226,14 +110,14 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest'):
                 labels.append(feature for feature_name, feature in epoch.items() if feature_name == 'leak_bytes')  # 使用leak_bytes作为标签
     
     if not feature_vectors:
-        print("No valid feature vectors extracted")
+        logging.info("No valid feature vectors extracted")
         return None
     
     # 转换为numpy数组
     X = np.array(feature_vectors)
     y = np.array(labels)
     
-    print(f"Feature matrix shape: {X.shape}")
+    logging.info(f"Feature matrix shape: {X.shape}")
     
     # 分割训练和测试集
     X_train, X_test, y_train, y_test = train_test_split(
@@ -257,10 +141,10 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest'):
         r2 = r2_score(y_test, y_pred)
         mae = mean_absolute_error(y_test, y_pred)
         
-        print(f"Regression Results:")
-        print(f"  MSE: {mse:.4f}")
-        print(f"  R²: {r2:.4f}")
-        print(f"  MAE: {mae:.4f}")
+        logging.info(f"Regression Results:")
+        logging.info(f"  MSE: {mse:.4f}")
+        logging.info(f"  R²: {r2:.4f}")
+        logging.info(f"  MAE: {mae:.4f}")
         
         evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
         
@@ -275,9 +159,9 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest'):
         feature_importance = dict(zip(ALL_FEATURE_NAMES, model.feature_importances_))
         top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:15]
         
-        print(f"\nTop 15 Important Features:")
+        logging.info(f"\nTop 15 Important Features:")
         for name, importance in top_features:
-            print(f"  {name}: {importance:.4f}")
+            logging.info(f"  {name}: {importance:.4f}")
         
         # 绘制特征重要性图表
         plot_feature_importance(feature_importance, model_type)
@@ -351,10 +235,10 @@ def plot_feature_importance(feature_importance, model_type):
         plt.savefig(plot_filename, dpi=300, bbox_inches='tight')
         plt.close()  # 关闭图表释放内存
         
-        print(f"✅ 特征重要性图表已保存: {plot_filename}")
+        logging.info(f"✅ 特征重要性图表已保存: {plot_filename}")
         
     except Exception as e:
-        print(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
+        logging.info(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
 
 
 def save_model_artifacts(model_artifacts, model_type):
@@ -391,10 +275,10 @@ def save_model_artifacts(model_artifacts, model_type):
         shutil.copy2(artifacts_filename, latest_artifacts)
         shutil.copy2(model_filename, latest_model)
         
-        print(f"✅ 模型已保存:")
-        print(f"   完整artifacts: {artifacts_filename}")
-        print(f"   模型文件: {model_filename}")
-        print(f"   最新版本: {latest_model}")
+        logging.info(f"✅ 模型已保存:")
+        logging.info(f"   完整artifacts: {artifacts_filename}")
+        logging.info(f"   模型文件: {model_filename}")
+        logging.info(f"   最新版本: {latest_model}")
         
         # 保存训练日志
         log_filename = os.path.join(model_dir, f'training_log_{model_type}_{timestamp}.txt')
@@ -418,9 +302,9 @@ def save_model_artifacts(model_artifacts, model_type):
                 for name, importance in top_features:
                     f.write(f"  {name}: {importance:.4f}\n")
         
-        print(f"   训练日志: {log_filename}")
+        logging.info(f"   训练日志: {log_filename}")
         
     except Exception as e:
-        print(f"⚠️ 保存模型失败: {str(e)}")
+        logging.info(f"⚠️ 保存模型失败: {str(e)}")
         import traceback
         traceback.print_exc()

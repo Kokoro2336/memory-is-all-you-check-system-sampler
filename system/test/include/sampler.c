@@ -215,10 +215,10 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     pid_t tid = syscall(SYS_gettid);
     u64 pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
     
-    /* 打开latest alloc BPF map */
-    int latest_alloc_map_fd = bpf_obj_get("/sys/fs/bpf/latest_alloc");
-    if (latest_alloc_map_fd < 0) {
-        printf("Warning: Failed to open latest_alloc map: %s\n", strerror(errno));
+    /* 打开lsan_processing_event BPF map */
+    int lsan_processing_event_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_processing_event");
+    if (lsan_processing_event_map_fd < 0) {
+        printf("Warning: Failed to open lsan_processing_event map: %s\n", strerror(errno));
         printf("This may be normal if BPF monitoring is not active\n");
         if (lock_fd >= 0) {
             release_process_lock(lock_fd);
@@ -227,10 +227,10 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     }
     
     struct alloc_ctx ctx_data;
-    int lookup_result = bpf_map_lookup_elem(latest_alloc_map_fd, &pid_tgid, &ctx_data);
+    int lookup_result = bpf_map_lookup_elem(lsan_processing_event_map_fd, &pid_tgid, &ctx_data);
     if (lookup_result != 0) {
         printf("Warning: Failed to lookup allocation context: %s\n", strerror(errno));
-        close(latest_alloc_map_fd);
+        close(lsan_processing_event_map_fd);
         if (lock_fd >= 0) {
             release_process_lock(lock_fd);
         }
@@ -239,7 +239,7 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
 
     u64 alloc_timestamp = ctx_data.timestamp;
     printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
-    close(latest_alloc_map_fd);
+    close(lsan_processing_event_map_fd);
     
     /* 打开lsan_output BPF map */
     int lsan_output_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");

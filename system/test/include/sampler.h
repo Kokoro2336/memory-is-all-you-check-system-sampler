@@ -38,8 +38,17 @@ int set_target_process(void);
  * Declaration of the signal handling setup function
  */
 void setup_lsan_signal_handler(void);
+
+typedef unsigned long int u64;
+typedef unsigned int u32;
 extern struct sigaction old_sigaction;
 extern volatile sig_atomic_t lsan_running;
+
+struct alloc_ctx {
+    void* prev_ptr;     /* 上一个分配的指针 (用于 realloc) */
+    size_t size;        /* 存储 malloc 的 size 参数 */
+    u64 timestamp;      /* 入口时间戳 */
+};
 
 #ifdef __cplusplus
 }
