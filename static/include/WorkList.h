@@ -28,10 +28,10 @@ class DFSWorkList {
     using value_type = WorkItem;
     void push(const WorkItem& item) { stack_.push(item); }
 
-    value_type&& pop() {
-        auto& item = stack_.top();
+    value_type pop() {
+        auto item = std::move(stack_.top());
         stack_.pop();
-        return std::move(item);
+        return item;
     }
 
     template <typename... Args>
@@ -59,10 +59,10 @@ class BFSWorkList {
 
     void push(const WorkItem& item) { queue_.push(item); }
 
-    value_type&& pop() {
-        auto& item = queue_.front();
+    value_type pop() {
+        auto item = std::move(queue_.front());
         queue_.pop();
-        return std::move(item);
+        return item;
     }
 
     template <typename... Args>
@@ -83,3 +83,98 @@ class BFSWorkList {
 
 static_assert(Worklist<BFSWorkList>,
               "BFSWorkList must satisfy Worklist concept");
+
+class TieredDFSWorkList {
+   public:
+    using value_type = WorkItem;
+
+    enum class Priority : int {
+        CRITICAL = 0,  // 未访问的基本块
+        HIGH = 1,      // 访问次数 < 3
+        MEDIUM = 2,    // 访问次数 < 10
+        LOW = 3,       // 其他
+        NUMTIERS = 4
+    };
+
+    void push(const WorkItem& item) {
+        Priority tier = calculateTier(item);
+        tiers_[static_cast<int>(tier)].push_back(item);
+        markBasicBlock(item.getBB());
+    }
+
+    value_type pop() {
+        // 从最高优先级队列中弹出（O(1)）
+        for (int i = 0; i < static_cast<int>(Priority::NUMTIERS); ++i) {
+            if (!tiers_[i].empty()) {
+                auto item = std::move(tiers_[i].back());
+                tiers_[i].pop_back();
+                // 更新访问统计
+                incrementVisitCount(item.getBB());
+                return item;
+            }
+        }
+        throw std::runtime_error("pop() on empty TieredDFSWorkList");
+    }
+
+    template <typename... Args>
+    void emplace(Args&&... args) {
+        push(WorkItem(std::forward<Args>(args)...));
+    }
+
+    bool empty() const {
+        return std::ranges::all_of(
+            tiers_.begin(), tiers_.end(),
+            [](const auto& tier) { return tier.empty(); });
+    }
+
+    void clear() {
+        for (auto& tier : tiers_) {
+            tier.clear();
+        }
+        visitCount_.clear();
+        visitedBlocks_.clear();
+    }
+
+    // 覆盖率统计（O(1)查询）
+    size_t getCoveredBlocks() const { return visitedBlocks_.size(); }
+
+    bool is_all_covered() const {
+        // 当最高层为空时，我们可以认为已经不存在没访问过的基本快
+        return tiers_[0].empty();
+    }
+
+   private:
+    std::array<std::deque<WorkItem>, static_cast<int>(Priority::NUMTIERS)>
+        tiers_;
+    std::unordered_map<llvm::BasicBlock*, int> visitCount_;
+    std::unordered_set<llvm::BasicBlock*> visitedBlocks_;
+
+    Priority calculateTier(const WorkItem& item) const {
+        auto* bb = item.getBB();
+
+        // 未访问的基本块 -> CRITICAL
+        if (!visitedBlocks_.contains(bb)) {
+            return Priority::CRITICAL;
+        }
+
+        // 根据访问次数分层
+        auto it = visitCount_.find(bb);
+        int count = (it != visitCount_.end()) ? it->second : 0;
+
+        if (count < 3)
+            return Priority::HIGH;
+        if (count < 10)
+            return Priority::MEDIUM;
+        return Priority::LOW;
+    }
+
+    void markBasicBlock(llvm::BasicBlock* bb) {
+        if (visitedBlocks_.find(bb) == visitedBlocks_.end()) {
+            visitedBlocks_.insert(bb);
+        }
+    }
+
+    void incrementVisitCount(llvm::BasicBlock* bb) { visitCount_[bb]++; }
+};
+static_assert(Worklist<TieredDFSWorkList>,
+              "TieredDFSWorkList must satisfy Worklist concept");
