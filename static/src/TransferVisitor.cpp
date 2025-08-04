@@ -310,7 +310,13 @@ load:
         LOG_INFO("[handleLoad] Load from uninitialized memory at {}",
                  getInstructionWithDebugInfo(load_inst));
         // 给value绑定一个不确定的值
-        loc_expr = ps_->value2SymExprOrNew(ptr);
+        // 如果value是指针，绑定一个不确定的指针类型
+        if (llvm::isa<llvm::PointerType>(value_type)) {
+            auto region = createSymbolicRegion(nullptr, createConst(1));
+            loc_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
+        } else {
+            loc_expr = ps_->value2SymExprOrNew(ptr);
+        }
         ps_->storeBind(loc, loc_expr);
         ps_->envBind(value, loc_expr);
         return;

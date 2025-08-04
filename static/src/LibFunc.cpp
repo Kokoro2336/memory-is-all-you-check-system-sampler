@@ -149,7 +149,9 @@ void handleStrcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
     auto dest_expr = ps_->envLookup(dest);
     auto src_expr = ps_->envLookup(src);
-    PtrChecker::checkPointer(*ps_, solver, src_expr, BaseFlag, callInst);
+    if (!PtrChecker::checkPointer(*ps_, solver, src_expr, BaseFlag, callInst)) {
+        return;
+    }
     auto src_loc = getLocFromPtr(src_expr);
     auto size_expr = src_loc->size;
     return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst, solver);

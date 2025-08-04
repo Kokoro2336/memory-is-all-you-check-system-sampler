@@ -127,11 +127,11 @@ compile_benchmark_parallel() {
         local bc_file="${src_file%.*}.bc"
         
         local compiler="clang"
-        local flags="$OPTIMIZATION -g -emit-llvm -c -DSPEC_CPU -DNDEBUG -Wno-error -w"
-        
+        local flags="$OPTIMIZATION -g -emit-llvm -c -DNDEBUG -Wno-error -w -I$src_dir"
+
         if [[ "$ext" == "cpp" || "$ext" == "cc" || "$ext" == "cxx" ]]; then
             compiler="clang++"
-            flags="$flags -std=c++98"
+            flags="$flags "
         fi
         
         if ! $compiler $flags "$src_file" -o "$bc_file"; then

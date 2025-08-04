@@ -145,8 +145,8 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
     workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block, func);
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
-    int step = 1000000;
-    while (!workList_.empty() && step-- > 0) {
+    int step = 1000;
+    while (!workList_.empty() && --step > 0) {
         auto item = workList_.pop();
         // 统计当前状态的大小
         // logStateSize(item.getState());

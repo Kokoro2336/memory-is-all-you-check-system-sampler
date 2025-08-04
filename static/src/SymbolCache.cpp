@@ -107,6 +107,11 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
 
+    if (left_expr.is_bool() && right_expr.is_bv() && right_expr.is_numeral()) {
+        int bv_val = right_expr.get_numeral_int();
+        right_expr = ctx_.bool_val(bv_val != 0);
+    }
+
     switch (expr->getOp()) {
         case CompareSymExpr::Op::Eq:
             return left_expr == right_expr;
