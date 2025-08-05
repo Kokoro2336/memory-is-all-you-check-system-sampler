@@ -129,6 +129,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto size_check =
         createCompare(off_add_access, size, CompareSymExpr::Op::Gt);
     if (solver.checkFeasible(size_check)) {
+        LOG_INFO("Probally check heap overflow:{}", size_check->toString());
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             size_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告
@@ -140,6 +141,7 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
     auto down_check =
         createCompare(off_add_access, createConst(0), CompareSymExpr::Op::Le);
     if (solver.checkFeasible(down_check)) {
+        LOG_ERROR("Detect heap downflow: {}", down_check->toString());
         if (!CONFIG.program_config.treat_warnings_as_errors &&
             down_check->isUnknown()) {
             // 如果size是未知的(也即是可能会发生溢出)，则返回警告

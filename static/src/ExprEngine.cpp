@@ -136,7 +136,7 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
     auto entry_state = std::make_shared<ProgramState>(*globalInitState_);
 
     // 初始化函数参数为未知符号
-    initializeFunctionParameters(func, entry_state);
+    entry_state = initializeFunctionParameters(func, entry_state);
 
     // 获取函数入口基本块
     auto* entry_block = &func->getEntryBlock();
@@ -170,8 +170,39 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
               func->getName().str());
 }
 
-void ExprEngine::initializeFunctionParameters(
+ProgramState::ProgramStatePtr ExprEngine::initializeFunctionParameters(
     llvm::Function* func, const ProgramState::ProgramStatePtr& state) const {
+    // main函数特殊处理
+    if (func->getName() == "main") {
+        // main函数的参数通常是argc和argv
+        if (func->arg_size() == 2) {
+            auto* argc = func->getArg(0);
+            auto* argv = func->getArg(1);
+            // argc - 整数类型，直接绑定一个符号值
+            auto argc_expr = createVar(func);
+            // argc >= 1
+            auto constraint =
+                createCompare(argc_expr, createConst(2), CompareSymExprOp::Ge);
+            auto new_state = state->addConstraint(constraint);
+
+            new_state->envBind(argc, argc_expr);
+            // argv - 指针类型，绑定一个未知指针和一个最小的区域
+            // argv 指向的区域的大小为 argc * sizeof(char*)
+            auto region = createSymbolicRegion(
+                nullptr, createBinary(createBinary(argc_expr, createConst(1),
+                                                   BinarySymExprOp::Add),
+                                      createConst(8), BinarySymExprOp::Mul));
+            auto argv_expr = createLoc(region);
+            new_state->envBind(argv, argv_expr);
+            LOG_DEBUG(
+                "Initialized main function parameters: argc and argv , argc = "
+                "{} , region = {} , argv = {}",
+                argc_expr->toString(), region->toString(),
+                argv_expr->toString());
+            return new_state;
+        }
+        return state;
+    }
     for (auto& arg : func->args()) {
         // 为每个参数创建未知符号
         SymExprPtr init_expr = nullptr;
@@ -192,6 +223,7 @@ void ExprEngine::initializeFunctionParameters(
         LOG_DEBUG("Initialized parameter: {} of function {}",
                   arg.getName().str(), func->getName().str());
     }
+    return state;
 }
 
 void ExprEngine::processWorkItem(WorkItem& item) {

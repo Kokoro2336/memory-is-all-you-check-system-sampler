@@ -309,17 +309,18 @@ load:
         RecordResult(load_inst, result);
         LOG_INFO("[handleLoad] Load from uninitialized memory at {}",
                  getInstructionWithDebugInfo(load_inst));
-        // 给value绑定一个不确定的值
-        // 如果value是指针，绑定一个不确定的指针类型
         if (llvm::isa<llvm::PointerType>(value_type)) {
+            // 如果value是指针，绑定一个不确定的指针类型，并给这个指针绑定一个最小区域
+            LOG_INFO("[handleLoad] Bind uninitialized pointer to {}",
+                     getInstructionWithDebugInfo(load_inst));
             auto region = createSymbolicRegion(nullptr, createConst(1));
             loc_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
+            ps_->storeBind(loc, loc_expr);
         } else {
-            loc_expr = ps_->value2SymExprOrNew(ptr);
+            // 给value绑定一个不确定的值
+            loc_expr = createVar(load_inst);
+            ps_->storeBind(loc, loc_expr);
         }
-        ps_->storeBind(loc, loc_expr);
-        ps_->envBind(value, loc_expr);
-        return;
     }
     // Bind the loaded value to the value variable
     ps_->envBind(value, loc_expr);

@@ -40,7 +40,7 @@ class ExprEngine {
     void analyzeFromEntryFunction(const std::string& start_name);
     void analyzeFunction(llvm::Function* func);
     std::vector<llvm::Function*> findEntryPointFunctions();
-    void initializeFunctionParameters(
+    ProgramState::ProgramStatePtr initializeFunctionParameters(
         llvm::Function* func, const ProgramState::ProgramStatePtr& state) const;
 
     void initializeGlobals();

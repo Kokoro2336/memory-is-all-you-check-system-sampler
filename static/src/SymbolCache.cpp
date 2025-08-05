@@ -12,7 +12,7 @@ int64_t unique_var_id = 0;
 z3::expr SymbolCache::getStaticNum(ConstType value) {
     auto it = constCache_.find(value);
     if (it == constCache_.end()) {
-        z3::expr z3_expr = ctx_.bv_val(value, 32);
+        z3::expr z3_expr = ctx_.int_val(value);
         constCache_.insert({value, z3_expr});
         return z3_expr;
     }
@@ -64,7 +64,7 @@ z3::expr SymbolCache::getZ3Expr(const SymExprPtr& expr) {
 
 z3::expr SymbolCache::getZ3(const VarSymExprPtr&) {
     std::string name = "var" + std::to_string(unique_var_id++);
-    z3::expr var = ctx_.bv_const(name.c_str(), 32);
+    z3::expr var = ctx_.int_const(name.c_str());
     return var;
 }
 
@@ -82,24 +82,26 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
         case BinarySymExpr::Op::And:
-            return left_expr & right_expr;
-        case BinarySymExpr::Op::Or:
-            return left_expr | right_expr;
-        case BinarySymExpr::Op::Xor:
-            return left_expr ^ right_expr;
+        //     return left_expr & right_expr;
+        // case BinarySymExpr::Op::Or:
+        //     return left_expr | right_expr;
+        // case BinarySymExpr::Op::Xor:
+        //     return left_expr ^ right_expr;
         case BinarySymExpr::Op::Mod:
             return left_expr % right_expr;
-        case BinarySymExpr::Op::Shl:
-            return z3::shl(left_expr, right_expr);
-        case BinarySymExpr::Op::AShr:
-            return z3::ashr(left_expr, right_expr);
-        case BinarySymExpr::Op::LShr:
-            return z3::lshr(left_expr, right_expr);
+        // case BinarySymExpr::Op::Shl:
+        //     return z3::shl(left_expr, right_expr);
+        // case BinarySymExpr::Op::AShr:
+        //     return z3::ashr(left_expr, right_expr);
+        // case BinarySymExpr::Op::LShr:
+        //     return z3::lshr(left_expr, right_expr);
         // 其他操作符暂不支持
         default:
             LOG_ERROR("Unsupported BinarySymExpr operation {}",
                       expr->OptoString());
-            return z3::expr(ctx_);
+            std::string unknown_op =
+                "unknown_op_" + std::to_string(expr->getId());
+            return ctx_.int_const(unknown_op.c_str());
     }
 }
 
@@ -107,10 +109,10 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
 
-    if (left_expr.is_bool() && right_expr.is_bv() && right_expr.is_numeral()) {
-        int bv_val = right_expr.get_numeral_int();
-        right_expr = ctx_.bool_val(bv_val != 0);
-    }
+    // if (left_expr.is_bool() && right_expr.is_bv() && right_expr.is_numeral()) {
+    //     int bv_val = right_expr.get_numeral_int();
+    //     right_expr = ctx_.bool_val(bv_val != 0);
+    // }
 
     switch (expr->getOp()) {
         case CompareSymExpr::Op::Eq:
