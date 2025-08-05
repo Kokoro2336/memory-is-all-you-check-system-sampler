@@ -481,14 +481,12 @@ process_confirmed_pointer:
 }
 void TransferVisitor::visitSExtInst(llvm::SExtInst& i) {
     auto* sext_inst = &i;
-    // Handle sign extension
     Value* operand = sext_inst->getOperand(0);
     auto operand_expr = ps_->value2SymExprOrNew(operand);
     ps_->envBind(sext_inst, operand_expr);
 }
 void TransferVisitor::visitZExtInst(llvm::ZExtInst& i) {
     auto* zext_inst = &i;
-    // Handle zero extension
     Value* operand = zext_inst->getOperand(0);
     auto operand_expr = ps_->value2SymExprOrNew(operand);
     ps_->envBind(zext_inst, operand_expr);
@@ -528,7 +526,7 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
         // 使用函数模型处理库函数调用
         auto& model_manager = FunctionModelManager::getInstance();
         if (!model_manager.handleCall(call, currentItem_->getState(),
-                                      exprEngine_.getSolver())) {
+                                      exprEngine_)) {
             LOG_WARN("Handle unknown library function call : {}",
                      callee->getName().str());
         }
@@ -547,7 +545,6 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     }
     // 创建一个全新的空状态
     auto callee_state = std::make_shared<ProgramState>(ps_);
-    // auto callee_state = std::make_shared<ProgramState>(*ps_);
     // 2) 绑定参数
     unsigned idx = 0;
     for (auto& formal : callee->args()) {

@@ -6,9 +6,9 @@
 #include <memory>
 #include <utility>
 #include "Checker.h"
+#include "ExprEngine.h"
 #include "Log.h"
 #include "MemRegionManager.h"
-#include "Solver.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
 #include "utils.h"
@@ -16,7 +16,7 @@
 namespace {
 using Value = llvm::Value;
 void handleMalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver&) {
+                  ExprEngine&) {
     // Handle malloc
     Value* size = callInst->getArgOperand(0);
     auto size_expr = ps_->value2SymExpr(size);
@@ -30,20 +30,21 @@ void handleMalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     ps_->setMalloced(region);
 }
 void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                Solver& _) {
+                ExprEngine& engine) {
     // Handle free
     Value* ptr = callInst->getArgOperand(0);
     auto ptr_expr = ps_->envLookup(ptr);
 
     // Unbind the region from the store
-    if (!PtrChecker::checkFreePtr(*ps_, _, ptr_expr, callInst, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, engine.getSolver(), ptr_expr, callInst,
+                                  nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
     ps_->setFreed(symbolic_region);
 }
 void handleCalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver&) {
+                  ExprEngine&) {
     // Handle calloc
     Value* num = callInst->getArgOperand(0);
     Value* size = callInst->getArgOperand(1);
@@ -61,7 +62,7 @@ void handleCalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     ps_->setMalloced(region);
 }
 void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                   Solver& _) {
+                   ExprEngine& _) {
     // Handle realloc
     Value* ptr = callInst->getArgOperand(0);
     Value* size = callInst->getArgOperand(1);
@@ -69,7 +70,8 @@ void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     auto size_expr = ps_->value2SymExpr(size);
 
     // Unbind the region from the store
-    if (!PtrChecker::checkFreePtr(*ps_, _, ptr_expr, callInst, nullptr))
+    if (!PtrChecker::checkFreePtr(*ps_, _.getSolver(), ptr_expr, callInst,
+                                  nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
     auto symbolic_region = std::dynamic_pointer_cast<SymbolicRegion>(loc);
@@ -86,7 +88,7 @@ void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 }
 // 给scanf输入的指针指向的地址绑定一个值 防止触发uninitialized变量检查
 void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                 Solver&) {
+                 ExprEngine&) {
     // 处理scanf函数调用
     unsigned arg_size = callInst->arg_size();
     for (unsigned i = 1; i < arg_size; ++i) {
@@ -108,7 +110,8 @@ void handleScanf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
 inline void Memncpy(ProgramState::ProgramStatePtr& ps_, const SymExprPtr& src,
                     const SymExprPtr& dst, const SymExprPtr& size,
-                    llvm::CallInst* callInst, Solver& solver) {
+                    llvm::CallInst* callInst, ExprEngine& engine) {
+    auto& solver = engine.getSolver();
     if (!PtrChecker::checkMemcpy(*ps_, solver, dst, src, callInst, size)) {
         return;
     }
@@ -124,7 +127,7 @@ inline void Memncpy(ProgramState::ProgramStatePtr& ps_, const SymExprPtr& src,
 }
 
 void handleMemcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver& solver) {
+                  ExprEngine& solver) {
     // 处理memcpy函数调用
     auto* dest = callInst->getArgOperand(0);
     auto* src = callInst->getArgOperand(1);
@@ -138,12 +141,13 @@ void handleMemcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 }
 
 void handleStrncpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                   Solver& solver) {
+                   ExprEngine& solver) {
     return handleMemcpy(callInst, ps_, solver);
 }
 
 void handleStrcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver& solver) {
+                  ExprEngine& engine) {
+    auto& solver = engine.getSolver();
     auto* dest = callInst->getArgOperand(0);
     auto* src = callInst->getArgOperand(1);
 
@@ -154,11 +158,12 @@ void handleStrcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     }
     auto src_loc = getLocFromPtr(src_expr);
     auto size_expr = src_loc->size;
-    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst, solver);
+    return Memncpy(ps_, src_expr, dest_expr, size_expr, callInst, engine);
 }
 
 void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver& solver) {
+                  ExprEngine& engine) {
+    auto& solver = engine.getSolver();
     // 处理strlen函数调用
     auto* str = callInst->getArgOperand(0);
     auto str_expr = ps_->envLookup(str);
@@ -174,7 +179,7 @@ void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 }
 
 void handleSnprintf(llvm::CallInst* callInst,
-                    ProgramState::ProgramStatePtr& ps_, Solver& solver) {
+                    ProgramState::ProgramStatePtr& ps_, ExprEngine& solver) {
     // 处理snprintf函数调用
     auto* buffer = callInst->getArgOperand(0);
     auto* size = callInst->getArgOperand(1);
@@ -187,8 +192,8 @@ void handleSnprintf(llvm::CallInst* callInst,
 
     // snprintf可以类似于往buffer中写入accessSize = size_expr的内容
     // 直接使用Store来检查即可
-    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, solver, buffer_expr, callInst,
-                                           size_expr)) {
+    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, solver.getSolver(),
+                                           buffer_expr, callInst, size_expr)) {
         return;
     }
     // 绑定snprintf的结果
@@ -196,20 +201,34 @@ void handleSnprintf(llvm::CallInst* callInst,
 }
 
 void handleSprintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                   Solver& solver) {
+                   ExprEngine& solver) {
     return handleStrcpy(callInst, ps_, solver);
 }
 
 void handlePrintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  Solver& solver) {
+                  ExprEngine& solver) {
     // 处理printf函数调用
     unsigned arg_size = callInst->arg_size();
     for (unsigned i = 0; i < arg_size; ++i) {
         auto* arg = callInst->getArgOperand(i);
         if (arg->getType()->isPointerTy()) {
             auto ptr_expr = ps_->envLookup(arg);
-            PtrChecker::checkPointer(*ps_, solver, ptr_expr, UseAfterFreeFlag,
-                                     callInst);
+            PtrChecker::checkPointer(*ps_, solver.getSolver(), ptr_expr,
+                                     UseAfterFreeFlag, callInst);
+        }
+    }
+}
+
+void handleUnknownFunc(llvm::CallInst* callInst,
+                       ProgramState::ProgramStatePtr& ps_, ExprEngine& engine) {
+    // 处理未知函数调用
+    unsigned arg_size = callInst->arg_size();
+    for (unsigned i = 0; i < arg_size; ++i) {
+        auto* arg = callInst->getArgOperand(i);
+        if (arg->getType()->isPointerTy()) {
+            auto ptr_expr = ps_->envLookup(arg);
+            PtrChecker::checkPointer(*ps_, engine.getSolver(), ptr_expr,
+                                     UseAfterFreeFlag, callInst);
         }
     }
 }
@@ -251,7 +270,7 @@ void FunctionModelManager::initializeStandardModels() {
 
 bool FunctionModelManager::handleCall(llvm::CallInst* call,
                                       ProgramState::ProgramStatePtr& state,
-                                      Solver& solver) {
+                                      ExprEngine& engine) {
     if (!call->getCalledFunction()) {
         // 间接调用，保守处理
         LOG_DEBUG("Indirect call, conservative handling");
@@ -260,17 +279,18 @@ bool FunctionModelManager::handleCall(llvm::CallInst* call,
     std::string func_name = call->getCalledFunction()->getName().str();
     auto it = modelHandlers_.find(func_name);
     if (it != modelHandlers_.end()) {
-        it->second(call, state, solver);
+        it->second(call, state, engine);
         return true;
     }
     for (const auto& [key, handler] : modelHandlers_) {
         if (func_name.find(key) != std::string::npos) {
-            handler(call, state, solver);
+            handler(call, state, engine);
             return true;
         }
     }
 
     // 未知函数，保守处理
+    handleUnknownFunc(call, state, engine);
     LOG_DEBUG("Unknown external function: {}", func_name);
     return false;
 }
