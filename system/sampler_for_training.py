@@ -3,15 +3,15 @@ from dataproc import *
 from model import *
 import ctypes
 import bcc
+import queue
 import os
 import sys
 import time
+import logging
 from datetime import datetime
 from config import *
 import threading
 import traceback
-import pandas as pd
-import re
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -19,17 +19,121 @@ stop_signal = threading.Event()
 bpf_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
-# lock for lsan_results
+# raw binary alloc event data's list
+raw_alloc_events = []
+raw_alloc_events_with_lsan_results = []  # 用于存储带有LSAN结果的分配事件
+## lock for lsan_results
 lsan_results_lock = threading.Lock()
+## file lock
+alloc_events_lock = threading.Lock()
 
 class LSANResult:
     def __init__(self, key, result):
         self.pid = result.pid  # 进程ID
         self.timestamp = key.value  # 时间戳
-        self.leak_bytes = result.leak_bytes  # 泄漏的字节数
+        self.raw_leak_bytes = result.leak_bytes  # 原始泄漏字节数
+        self.lsan_check_id = result.lsan_check_id  # LSAN检查ID
+
+        if result.pid not in lsan_results.keys():
+            lsan_results[result.pid] = {}
+
+        if len(lsan_results[self.pid].keys()) > 0:
+            sorted_keys = sorted(lsan_results[self.pid].keys())
+            self.leak_bytes = result.leak_bytes - lsan_results[self.pid][sorted_keys[-1]].raw_leak_bytes
+        else:
+            self.leak_bytes = result.leak_bytes  # 泄漏的字节数
+
+        lsan_results[self.pid][self.lsan_check_id] = self
+        logging.info(self)
 
     def __repr__(self):
-        return f"LSANResult(pid={self.pid}, leak_bytes={self.leak_bytes}, processed={self.processed})"
+        return f"LSANResult: pid={self.pid}, lsan_check_id: {self.lsan_check_id}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}, leak_bytes={self.leak_bytes}"
+
+def setup_logging():
+    """
+    设置日志记录
+    
+    Args:
+        log_dir: 日志文件目录
+    """
+    # 确保日志目录存在
+    log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'log')
+    os.makedirs(log_dir, exist_ok=True)
+    
+    # 使用固定的日志文件名
+    log_filename = os.path.join(log_dir, 'sampler_for_training.log')
+    
+    # 配置日志记录器
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(levelname)s - %(message)s',
+        handlers=[
+            logging.FileHandler(log_filename, encoding='utf-8', mode='w'),  # 使用覆盖模式
+        ],
+        force=True  # 强制重新配置
+    )
+    
+    return log_filename
+
+# --- 快速接收线程的目标函数 ---
+def perf_buffer_poll_thread(bpf):
+    """
+    [数据搬运工]
+    这个线程的唯一职责：从Perf Buffer读取事件，放入全局队列。
+    """
+    def perf_event_callback(cpu, data, size):
+        """这是由 bcc 调用的回调函数，它必须极快地返回。"""
+        # 直接将原始事件数据放入队列，不做任何处理
+        raw_alloc_event = bpf["alloc_events"].event(data)   # parse immediately
+        raw_alloc_events.append(raw_alloc_event)
+
+    with bpf_lock:
+        # 打开 Perf Buffer 并将回调函数关联起来
+        bpf["alloc_events"].open_perf_buffer(perf_event_callback, page_cnt=2048)
+    
+    # 循环轮询 Perf Buffer，直到收到停止信号
+    # bcc 会在后台处理事件并调用我们的回调函数
+    while not stop_signal.is_set():
+        try:
+            with bpf_lock:
+                bpf.perf_buffer_poll(timeout=100)
+        except Exception:
+            logging.exception("Error in perf_buffer_poll_thread: ")
+            break
+
+    return
+
+    logging.info("Perf buffer polling thread stopped.")
+
+# --- 快速接收线程的目标函数 ---
+def polling_alloc_events_with_lsan_results(bpf):
+    """
+    [数据搬运工]
+    这个线程的唯一职责：从Perf Buffer读取事件，放入全局队列。
+    """
+    def perf_event_callback(cpu, data, size):
+        """这是由 bcc 调用的回调函数，它必须极快地返回。"""
+        # 直接将原始事件数据放入队列，不做任何处理
+        raw_alloc_event_with_lsan_results = bpf["alloc_events_with_lsan_results"].event(data)   # parse immediately
+        raw_alloc_events_with_lsan_results.append(raw_alloc_event_with_lsan_results)
+
+    with bpf_lock:
+        # 打开 Perf Buffer 并将回调函数关联起来
+        bpf["alloc_events_with_lsan_results"].open_perf_buffer(perf_event_callback)
+    
+    # 循环轮询 Perf Buffer，直到收到停止信号
+    # bcc 会在后台处理事件并调用我们的回调函数
+    while not stop_signal.is_set():
+        try:
+            with bpf_lock:
+                bpf.perf_buffer_poll(timeout=100)
+        except Exception:
+            logging.exception("Error in polling_alloc_events_with_lsan_results: ")
+            break
+
+    return
+
+    logging.info("Perf buffer polling thread stopped.")
 
 def polling_lsan_output_map(bpf):
     """轮询LSAN输出BPF map，解析泄漏信息"""
@@ -45,37 +149,26 @@ def polling_lsan_output_map(bpf):
                         try:
                             # 检查是否已处理
                             if result.processed == 0:  # 未处理
-                                # 添加到结果字典
-                                if result.pid not in lsan_results.keys():
-                                    lsan_results[result.pid] = []
-                                lsan_result = LSANResult(key, result)
-                                lsan_results[result.pid].append(lsan_result)
-                                # resort the results by timestamp
-                                lsan_results[result.pid].sort(key=lambda x: x.timestamp)
+                                LSANResult(key, result)
                                 
                                 # 标记为已处理
                                 result.processed = 1
                                 lsan_map[key] = result
                                 
-                                print(f"LSAN result processed: PID={result.pid}, leak_bytes={result.leak_bytes}")
-
-                            # 训练模型
-                                
                         except Exception as e:
-                            print(f"Error processing LSAN map entry: {e}")
+                            logging.exception(f"Error processing LSAN map entry: {e}")
                             continue
                             
                 except Exception as e:
-                    print(f"Error accessing lsan_output map: {e}")
+                    logging.exception(f"Error accessing lsan_output map: {e}")
             
             time.sleep(1)  # 避免过于频繁的轮询
             
     except Exception as e:
-        print(f"Error in LSAN polling: {e}")
-        traceback.print_exc()
+        logging.exception(f"Error in LSAN polling: {e}")
         stop_signal.set()
 
-    exit(0)
+    return
 
 def setup_lsan_environment():
     """
@@ -93,9 +186,9 @@ def setup_lsan_environment():
     os.environ['LSAN_OPTIONS'] = ':'.join(lsan_options)
     os.environ['ASAN_OPTIONS'] = 'detect_leaks=1:abort_on_error=0'
     
-    print("LSAN environment configured:")
-    print(f"LSAN_OPTIONS: {os.environ['LSAN_OPTIONS']}")
-    print(f"ASAN_OPTIONS: {os.environ['ASAN_OPTIONS']}")
+    logging.info("LSAN environment configured:")
+    logging.info(f"LSAN_OPTIONS: {os.environ['LSAN_OPTIONS']}")
+    logging.info(f"ASAN_OPTIONS: {os.environ['ASAN_OPTIONS']}")
 
 def check_process_lsan_status(pid):
     """
@@ -188,16 +281,16 @@ def polling_target(bpf):
 
                         # update target_processes of dataproc.py
                         processes[pid.value] = process_i.start_timestamp
-                        print(f"New target process added: PID = {pid.value}")
+                        logging.info(f"New target process added: PID = {pid.value}")
 
-            time.sleep(1)  # sleep for 1s before polling again
+            time.sleep(0)  # sleep for 1s before polling again
 
     except Exception as e:
-        traceback.print_exc()
+        logging.exception(f"Error in polling target processes: {e}")
         stop_signal.set()
 
-    print(f"total target processes: {len(new_added_list)}")
-    exit(0)
+    logging.info(f"total target processes: {len(new_added_list)}")
+    return
 
 
 def mount_bpf_filesystem():
@@ -216,7 +309,7 @@ def create_and_pin_map(bpf):
     
     # 如果 map 已存在，直接返回
     if os.path.exists(map_path):
-        print(f"Map already exists at {map_path}")
+        logging.info(f"Map already exists at {map_path}")
         return
     
     # 获取 map 的文件描述符
@@ -230,13 +323,13 @@ def create_and_pin_map(bpf):
         if ret != 0:
             raise RuntimeError(f"Failed to pin map: {ctypes.get_errno()}")
         
-        print(f"Successfully pinned map at {map_path}")
+        logging.info(f"Successfully pinned map at {map_path}")
         
         # 设置权限
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        traceback.print_exc()
+        logging.exception(f"Failed to pin map: {e}")
         # 回退到使用 bpftool
         os.system("sudo bpftool map create /sys/fs/bpf/target_processes " +
                   "type hash key 8 value 4 entries 64 name target_processes")
@@ -248,7 +341,7 @@ def create_and_pin_lsan_map(bpf):
     
     # 如果 map 已存在，直接返回
     if os.path.exists(map_path):
-        print(f"LSAN Map already exists at {map_path}")
+        logging.info(f"LSAN Map already exists at {map_path}")
         return
     
     # 获取 map 的文件描述符
@@ -262,49 +355,49 @@ def create_and_pin_lsan_map(bpf):
         if ret != 0:
             raise RuntimeError(f"Failed to pin LSAN map: {ctypes.get_errno()}")
         
-        print(f"Successfully pinned LSAN map at {map_path}")
+        logging.info(f"Successfully pinned LSAN map at {map_path}")
         
         # 设置权限
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        print(f"Failed to pin LSAN map: {e}")
+        logging.exception(f"Failed to pin LSAN map: {e}")
         # 回退到使用 bpftool
         os.system("sudo bpftool map create /sys/fs/bpf/lsan_output " +
                   "type hash key 8 value 24 entries 1024 name lsan_output")
         os.system("sudo chmod 666 /sys/fs/bpf/lsan_output")
 
-def create_and_pin_latest_alloc_map(bpf):
-    """创建并固定 latest_alloc map"""
-    map_path = "/sys/fs/bpf/latest_alloc"
+def create_and_pin_lsan_processing_event_map(bpf):
+    """创建并固定 lsan_processing_event map"""
+    map_path = "/sys/fs/bpf/lsan_processing_event"
     
     # 如果 map 已存在，直接返回
     if os.path.exists(map_path):
-        print(f"Latest alloc Map already exists at {map_path}")
+        logging.info(f"LSAN processing event Map already exists at {map_path}")
         return
     
     # 获取 map 的文件描述符
     try:
         # 从 BCC 获取 map 对象
-        latest_alloc_map = bpf["latest_alloc"]
-        map_fd = latest_alloc_map.map_fd
+        lsan_processing_event_map = bpf["lsan_processing_event"]
+        map_fd = lsan_processing_event_map.map_fd
         
         # 固定 map 到文件系统
         ret = bcc.lib.bpf_obj_pin(map_fd, map_path.encode())
         if ret != 0:
-            raise RuntimeError(f"Failed to pin latest_alloc map: {ctypes.get_errno()}")
+            raise RuntimeError(f"Failed to pin lsan_processing_event map: {ctypes.get_errno()}")
         
-        print(f"Successfully pinned latest_alloc map at {map_path}")
+        logging.info(f"Successfully pinned lsan_processing_event map at {map_path}")
         
         # 设置权限
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        print(f"Failed to pin latest_alloc map: {e}")
+        logging.exception(f"Failed to pin lsan_processing_event map: {e}")
         # 回退到使用 bpftool
-        os.system("sudo bpftool map create /sys/fs/bpf/latest_alloc " +
-                  "type hash key 8 value 32 entries 4096 name latest_alloc")
-        os.system("sudo chmod 666 /sys/fs/bpf/latest_alloc")
+        os.system("sudo bpftool map create /sys/fs/bpf/lsan_processing_event " +
+                  "type hash key 8 value 32 entries 4096 name lsan_processing_event")
+        os.system("sudo chmod 666 /sys/fs/bpf/lsan_processing_event")
 
 def create_and_pin_lsan_running_state_map(bpf):
     """创建并固定 lsan_running_state map"""
@@ -312,7 +405,7 @@ def create_and_pin_lsan_running_state_map(bpf):
     
     # 如果 map 已存在，直接返回
     if os.path.exists(map_path):
-        print(f"LSAN running state Map already exists at {map_path}")
+        logging.info(f"LSAN running state Map already exists at {map_path}")
         return
     
     # 获取 map 的文件描述符
@@ -326,13 +419,13 @@ def create_and_pin_lsan_running_state_map(bpf):
         if ret != 0:
             raise RuntimeError(f"Failed to pin lsan_running_state map: {ctypes.get_errno()}")
         
-        print(f"Successfully pinned lsan_running_state map at {map_path}")
+        logging.info(f"Successfully pinned lsan_running_state map at {map_path}")
         
         # 设置权限
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        print(f"Failed to pin lsan_running_state map: {e}")
+        logging.exception(f"Failed to pin lsan_running_state map: {e}")
         # 回退到使用 bpftool
         os.system("sudo bpftool map create /sys/fs/bpf/lsan_running_state " +
                   "type hash key 8 value 4 entries 1024 name lsan_running_state")
@@ -344,7 +437,7 @@ def create_and_pin_signal_sent_flag_map(bpf):
     
     # 如果 map 已存在，直接返回
     if os.path.exists(map_path):
-        print(f"Signal sent flag Map already exists at {map_path}")
+        logging.info(f"Signal sent flag Map already exists at {map_path}")
         return
     
     # 获取 map 的文件描述符
@@ -358,22 +451,21 @@ def create_and_pin_signal_sent_flag_map(bpf):
         if ret != 0:
             raise RuntimeError(f"Failed to pin signal_sent_flag map: {ctypes.get_errno()}")
         
-        print(f"Successfully pinned signal_sent_flag map at {map_path}")
+        logging.info(f"Successfully pinned signal_sent_flag map at {map_path}")
         
         # 设置权限
         os.chmod(map_path, 0o666)
         
     except Exception as e:
-        print(f"Failed to pin signal_sent_flag map: {e}")
+        logging.exception(f"Failed to pin signal_sent_flag map: {e}")
         # 回退到使用 bpftool
         os.system("sudo bpftool map create /sys/fs/bpf/signal_sent_flag " +
                   "type hash key 8 value 4 entries 1024 name signal_sent_flag")
         os.system("sudo chmod 666 /sys/fs/bpf/signal_sent_flag")
 
 class MemBlock:
-    def __init__(self, pid, process_name, size, timestamp, addr):
+    def __init__(self, pid, size, timestamp, addr):
         self.pid = pid                      # Process ID
-        self.process_name = process_name    # Process name
         self.size = size                    # Size of the allocation
         self.timestamp = timestamp          # Timestamp of the event
         self.addr = addr                    # Address of the allocated memory
@@ -382,137 +474,238 @@ class MemBlock:
         return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
 
 # update mem state after every alloc event.
-def update_mem_state(alloc_data):
+def update_mem_state(alloc_event):
 
-    if int(alloc_data.alloc_type) == FREE:
+    if int(alloc_event.alloc_type) == FREE:
         for mem_block in mem_state:
-            if mem_block.addr == alloc_data.addr:
+            if mem_block.addr == alloc_event.addr:
                 mem_state.remove(mem_block)
                 break
     
-    elif int(alloc_data.alloc_type) == REALLOC:
+    elif int(alloc_event.alloc_type) == REALLOC:
         for mem_block in mem_state:
-            if mem_block.addr == alloc_data.prev_ptr:
+            if mem_block.addr == alloc_event.prev_ptr:
                 mem_state.remove(mem_block)
-                mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+                mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
                 mem_state.append(mem_block)
                 break
 
     else:
-        mem_block = MemBlock(alloc_data.pid, alloc_data.comm, alloc_data.size, alloc_data.timestamp, alloc_data.addr)
+        mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
         mem_state.append(mem_block)
+
+THREAD_NUM = 16  # 16线程处理
+
+# 专门用于处理样本的线程，通过多线程来分散脚本压力
+# @param thread: 本次处理的第n号线程
+# @param bpf: BPF对象
+# @param f: 日志文件对象
+def processing_raw_data(thread, bpf):
+    try:
+        # 根据线程号计算该线程处理的事件范围
+        data_num = len(raw_alloc_events) / THREAD_NUM
+        if thread == THREAD_NUM - 1:
+            raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
+        else:
+            raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
+
+        # 处理分配事件，并将分配事件与泄漏结果关联
+        for alloc_data in raw_alloc_events_to_process:
+            # 检查是否是有效数据
+            try:
+                # 验证必需的属性是否存在
+                required_attrs = ['pid', 'timestamp', 'addr', 'size', 'alloc_type', 'alloc_site', 'prev_ptr']
+                missing_attrs = []
+                
+                for attr in required_attrs:
+                    if not hasattr(alloc_data, attr):
+                        missing_attrs.append(attr)
+                
+                if missing_attrs:
+                    logging.warning(f"Skipping corrupted event - missing attributes: {missing_attrs}")
+                    continue
+                
+                # 验证基本数据类型和范围
+                if not isinstance(alloc_data.pid, (int, type(ctypes.c_uint32().value))):
+                    logging.warning(f"Skipping event - invalid pid type: {type(alloc_data.pid)}")
+                    continue
+                    
+                if alloc_data.pid not in processes.keys():
+                    logging.warning(f"Skipping event - pid is {alloc_data.pid}, likely corrupted")
+                    continue
+                
+                if not isinstance(alloc_data.alloc_type, (int, type(ctypes.c_uint32().value))) or alloc_data.alloc_type > 4:
+                    logging.warning(f"Skipping event - invalid alloc_type: {alloc_data.alloc_type}")
+                    continue
+                
+                if alloc_data.size < 0 or alloc_data.size > (1 << 40):  # 1TB limit as sanity check
+                    logging.warning(f"Skipping event - invalid size: {alloc_data.size}")
+                    continue
+
+            except Exception as e:
+                logging.warning(f"Skipping corrupted event - validation error: {e}")
+                continue
+
+            # 创建 AllocEvent 对象
+            try:
+                # if has lsan result, just skip, the next loop will handle it
+                if alloc_data.lsan_check_id != -1:
+                    continue
+
+                AllocEvent(
+                    pid=alloc_data.pid,
+                    timestamp=alloc_data.timestamp,
+                    addr=alloc_data.addr,
+                    size=alloc_data.size,
+                    alloc_type=alloc_data.alloc_type,
+                    alloc_site=alloc_data.alloc_site,
+                    prev_ptr=alloc_data.prev_ptr,
+                    lsan_check_id=alloc_data.lsan_check_id,
+                )
+            except Exception as e:
+                logging.warning(f"Failed to create AllocEvent: {e}")
+                continue
+
+        # 处理带有LSAN结果的分配事件
+        data_num = len(raw_alloc_events_with_lsan_results) / THREAD_NUM
+        if thread == THREAD_NUM - 1:
+            raw_alloc_events_with_lsan_results_to_process = raw_alloc_events_with_lsan_results[int(thread * data_num):]
+        else:
+            raw_alloc_events_with_lsan_results_to_process = raw_alloc_events_with_lsan_results[int(thread * data_num):int((thread + 1) * data_num)]
+
+        for alloc_event_with_lsan_result in raw_alloc_events_with_lsan_results_to_process:
+            try:
+                AllocEvent(
+                    pid=alloc_event_with_lsan_result.pid,
+                    timestamp=alloc_event_with_lsan_result.timestamp,
+                    addr=alloc_event_with_lsan_result.addr,
+                    size=alloc_event_with_lsan_result.size,
+                    alloc_type=alloc_event_with_lsan_result.alloc_type,
+                    alloc_site=alloc_event_with_lsan_result.alloc_site,
+                    prev_ptr=alloc_event_with_lsan_result.prev_ptr,
+                    lsan_check_id=alloc_event_with_lsan_result.lsan_check_id,
+                )
+
+            except Exception as e:
+                logging.warning(f"Failed to create AllocEvent with LSAN result: {e}")
+                continue
+
+    except Exception as e:
+        logging.exception(f"Error in processing_raw_data: {e}")
+        stop_signal.set()
+
+    return
+
+# 专门用于处理样本的线程，通过多线程来分散脚本压力
+# @param thread: 本次处理的第n号线程
+# @param bpf: BPF对象
+# @param f: 日志文件对象
+def processing_alloc_events(thread, bpf, f):
+    # 提取特征
+    for pid, process_alloc_events in alloc_events.items():
+        # 根据线程号计算该线程处理的事件范围
+        data_num = len(process_alloc_events) / THREAD_NUM
+        if thread == THREAD_NUM - 1:
+            events_to_process = process_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
+        else:
+            events_to_process = process_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
+
+        try:
+            for alloc_event in events_to_process:
+                with alloc_events_lock:
+                    f.write("\n=============================alloc events=============================\n")
+                    if alloc_event.alloc_type == 2:  # realloc
+                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}, Previous Pointer: {alloc_event.prev_ptr}\n")
+                    else:
+                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}\n")
+
+                # # simulate mem state after the alloc
+                # update_mem_state(alloc_event)
+
+                with lsan_results_lock:
+                    # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
+                    lsan_result = lsan_results.get(pid, {}).get(alloc_event.lsan_check_id, None)
+                if lsan_result != None:
+                    logging.info(f"leak bytes calculated: pid: {pid}, timestamp: {alloc_event.timestamp}, leak_bytes: {lsan_result.leak_bytes}")
+
+                # 调用新的特征提取函数
+                # 更新leak bytes属性
+                alloc_event.leak_bytes = lsan_result.leak_bytes if lsan_result else 0
+                features = extract_features(alloc_event)
+                
+        except Exception as e:
+            logging.exception(f"Error processing alloc events for PID {pid}: {e}")
+            stop_signal.set()
+
+    return
 
 # trace the allocation events
 def trace_alloc_events(bpf):
     try:
         print("Start tracing and analyzing allocation events...\n")
+        logging.info("Start tracing and analyzing allocation events...\n")
 
         while not stop_signal.is_set():
-
-            # TODO: machine learning analysis, maybe another new thread
-
-            time.sleep(1)  # sleep for 1s before polling again
-
+            time.sleep(0)
+            
         # main loop, print the tracing info and analyze the allocation events
-        log_path = os.path.dirname(os.path.abspath(__file__)) + "/log/"
-        if not os.path.exists(log_path):
-            os.mkdir(log_path)
-        log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+        alloc_events_log_path = os.path.dirname(os.path.abspath(__file__)) + "/alloc_events/"
+        if not os.path.exists(alloc_events_log_path):
+            os.mkdir(alloc_events_log_path)
+        alloc_events_log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
 
-        features_path = os.path.dirname(os.path.abspath(__file__)) + "/features/"
-        if not os.path.exists(features_path):
-            os.mkdir(features_path)
-        features_filename = "features_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
+        try:
+            logging.info(f"开始处理分配事件，线程数: {THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
+            thread_list = []
+            for thread in range(THREAD_NUM):
+                # 创建并启动处理线程
+                processing_thread = threading.Thread(target=processing_raw_data, args=(thread, bpf))
+                processing_thread.start()
+                thread_list.append(processing_thread)
+            for thread in thread_list:
+                thread.join()
 
-        with open(log_path + log_filename, "w") as f, open(features_path + features_filename, "w") as file:
-            with bpf_lock:
-                # get trace table
-                alloc_events_temp = []
-                for key, value in bpf.get_table("alloc_events").items():
-                    alloc_events_temp.append((key.value, value))
+            logging.info(f"分配事件处理完成，开始单线程排序...")
+            for process_alloc_events in alloc_events.values():
+                process_alloc_events.sort(key=lambda x: x.timestamp)
 
-                sorted_alloc_events = sorted(alloc_events_temp, key=lambda x: x[1].timestamp)
-                target_processes = bpf.get_table("target_processes")
+            logging.info(f"排序完成，开始提取特征，线程数: {THREAD_NUM}")
+            thread_list = []
+            with open(alloc_events_log_path + alloc_events_log_filename, "w") as f:
+                for thread in range(THREAD_NUM):
+                    # 创建并启动特征提取线程
+                    processing_thread = threading.Thread(target=processing_alloc_events, args=(thread, bpf, f))
+                    processing_thread.start()
+                    thread_list.append(processing_thread)
+                for thread in thread_list:
+                    thread.join()
 
-                try:
-                    for item in sorted_alloc_events:
-                        key = item[0]
-                        alloc_data = item[1]
-                        pid = alloc_data.pid
+                save_feature()
 
-                        f.write("\n=============================alloc events=============================\n")
-                        if alloc_data.alloc_type == 2:  # realloc
-                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}, Previous Pointer: {alloc_data.prev_ptr}\n")
-                        else:
-                            f.write(f"PID: {alloc_data.pid}, Process Name:{alloc_data.comm}, Timestamp: {alloc_data.timestamp}, Type: {alloc_types[alloc_data.alloc_type]}, Size: {alloc_data.size}, Address: {alloc_data.addr}\n")
+        except Exception as e:
+            logging.exception(f"Error processing alloc events: {e}")
+            stop_signal.set()
 
-                        # simulate mem state after the alloc
-                        update_mem_state(alloc_data)
+            if os.path.exists(alloc_events_log_path + log_filename):
+                os.remove(alloc_events_log_path + log_filename)
 
-                        # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
-                        with lsan_results_lock:
-                            leak_bytes = 0
-                            if pid in lsan_results.keys():
-                                lsan_result_list = [lsan_result for lsan_result in lsan_results[pid] if lsan_result.timestamp == alloc_data.timestamp]
-                                if len(lsan_result_list) != 0:
-                                    lsan_result = lsan_result_list[0]
+            return
 
-                                    if lsan_results[pid].index(lsan_result) > 0:
-                                        index = lsan_results[pid].index(lsan_result)
-                                        prev_result = lsan_results[pid][index - 1]
-                                        leak_bytes = lsan_result.leak_bytes - prev_result.leak_bytes
-
-                                    else:
-                                        leak_bytes = lsan_result.leak_bytes
-
-                                    print(leak_bytes)
-
-                        # 使用新的时序特征提取架构
-                        # 创建 AllocEvent 对象
-                        alloc_event = AllocEvent(
-                            pid=alloc_data.pid,
-                            timestamp=alloc_data.timestamp,
-                            addr=alloc_data.addr,
-                            size=alloc_data.size,
-                            is_alloc=alloc_data.alloc_type == 1,
-                            call_stack=getattr(alloc_data, 'call_stack', ''),
-                            leak_bytes=leak_bytes
-                        )
-                        
-                        # 调用新的特征提取函数
-                        features = extract_features(alloc_event)
-                        
-                        if features:
-                            save_feature(file, alloc_data.pid, features)
-
-                        f.write("\n------------------------------mem in use------------------------------\n")
-                        for mem_block in mem_state:
-                            f.write(f"PID: {mem_block.pid}, Process Name:{mem_block.process_name}, Timestamp: {mem_block.timestamp}, Size: {mem_block.size}, Address: {mem_block.addr}\n")
-
-                except Exception as e:
-                    traceback.print_exc()
-                    stop_signal.set()
-
-                    if os.path.exists(log_path + log_filename):
-                        os.remove(log_path + log_filename)
-                    if os.path.exists(features_path + features_filename):
-                        os.remove(features_path + features_filename)
-
-                    exit(0)
         # store the allocation events and the analysis results in a file
-        print(f"Stop Tracing and Data collected and saved to {log_filename}\n")
-        # change the mode and owner of features file
-        os.system(f"sudo chmod 666 {features_path + features_filename}")
-        os.system(f"sudo chown -R Kokoro2336:Kokoro2336 {features_path + features_filename}")
+        logging.info(f"Stop Tracing and Data collected and saved to {log_filename}\n")
 
     except Exception as e:
-        traceback.print_exc()
+        logging.exception(f"Error in trace_alloc_events: {e}")
         stop_signal.set()
-        exit(0)
+        return
 
-    exit(0)
+    return
 
 if __name__ == "__main__":
+    # 设置日志记录
+    log_filename = setup_logging()
+    logging.info(f"setup logging to {log_filename}")
+
     # 设置LSAN环境变量
     setup_lsan_environment()
     
@@ -523,7 +716,7 @@ if __name__ == "__main__":
 
     create_and_pin_map(bpf)
     create_and_pin_lsan_map(bpf)
-    create_and_pin_latest_alloc_map(bpf)
+    create_and_pin_lsan_processing_event_map(bpf)
     create_and_pin_lsan_running_state_map(bpf)
     create_and_pin_signal_sent_flag_map(bpf)
 
@@ -538,16 +731,16 @@ if __name__ == "__main__":
         calloc_sym = "calloc"
         realloc_sym = "realloc"
         free_sym = "free"
-        print(f"Using LSAN intercepted functions from: {lsan_path}")
+        logging.info(f"Using LSAN intercepted functions from: {lsan_path}")
     elif libc_path:
         target_lib = libc_path
         malloc_sym = "malloc"
         calloc_sym = "calloc"
         realloc_sym = "realloc"
         free_sym = "free"
-        print(f"Using standard libc functions from: {libc_path}")
+        logging.info(f"Using standard libc functions from: {libc_path}")
     else:
-        print("Failed to find either LSAN or libc library. Exiting.")
+        logging.info("Failed to find either LSAN or libc library. Exiting.")
         sys.exit(1)
     
     # attach probes for alloc and free function
@@ -570,9 +763,9 @@ if __name__ == "__main__":
         # attach free uprobe
         bpf.attach_uprobe(name=target_lib, sym=free_sym, fn_name="free_enter")
         
-        print(f"Successfully attached probes to {target_lib}")
+        logging.info(f"Successfully attached probes to {target_lib}")
     except Exception as e:
-        print(f"Failed to attach probes to {target_lib}: {e}")
+        logging.exception(f"Failed to attach probes to {target_lib}: {e}")
         traceback.print_exc()
         sys.exit(1)
 
@@ -580,12 +773,16 @@ if __name__ == "__main__":
     t1 = threading.Thread(target=polling_target, args=(bpf,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
+    t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
+    t5 = threading.Thread(target=polling_alloc_events_with_lsan_results, args=(bpf,))
 
     try:
         # start the threads
         t1.start()
         t2.start()
         t3.start()
+        t4.start()
+        t5.start()
         bpf.trace_print(fmt="[{0}] {1}: {5}")
 
         # while not stop_signal.is_set():
@@ -600,18 +797,20 @@ if __name__ == "__main__":
     t1.join()
     t2.join()
     t3.join()
+    t4.join()
+    t5.join()
 
     # 启动模型训练
     if final_features:
-        print("="*60)
-        print("开始模型训练...")
-        print(f"收集到 {len(final_features)} 个进程的时序特征数据:")
+        logging.info("="*60)
+        logging.info("开始模型训练...")
+        logging.info(f"收集到 {len(final_features)} 个进程的时序特征数据:")
         for pid, sites in final_features.items():
             total_epochs = sum(len(epochs) for epochs in sites.values())
-            print(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
+            logging.info(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
         
             # 训练基于LSAN标签的模型
-            print("开始训练基于LSAN标签的监督学习模型...")
+            logging.info("开始训练基于LSAN标签的监督学习模型...详细日志请见model/model_training.log")
             try:
                 # 训练回归模型（预测泄漏字节数）
                 ## 训练随机森林模型
@@ -629,39 +828,39 @@ if __name__ == "__main__":
                 # )
 
                 if random_forest_model:
-                    print("✓ 回归模型训练成功")
-                    print(f"  特征数量: {random_forest_model['training_info']['n_features']}")
-                    print(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+                    logging.info("✓ 回归模型训练成功")
+                    logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
+                    logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
                 
-                print("监督学习模型训练完成")
+                logging.info("监督学习模型训练完成")
                 
             except Exception as e:
-                print(f"监督学习模型训练失败: {e}")
-                import traceback
-                traceback.print_exc()
+                print(f"监督学习模型训练失败，详情见log/sampler_for_training.log")
+                logging.exception(f"监督学习模型训练失败: {e}")
 
         else:
-            print("无法生成监督学习训练样本")
+            logging.info("无法生成监督学习训练样本")
         
-        print("="*60)
-        print("所有模型训练完成.")
+        logging.info("="*60)
+        logging.info("所有模型训练完成.")
     else:
-        print("No temporal features found, start training failed.")
+        logging.info("No temporal features found, start training failed.")
 
     if os.path.exists("/sys/fs/bpf/target_processes"):
         os.remove("/sys/fs/bpf/target_processes")
-        print("Removed pinned map /sys/fs/bpf/target_processes")
+        logging.info("Removed pinned map /sys/fs/bpf/target_processes")
     if os.path.exists("/sys/fs/bpf/lsan_output"):
         os.remove("/sys/fs/bpf/lsan_output")
-        print("Removed pinned map /sys/fs/bpf/lsan_output")
-    if os.path.exists("/sys/fs/bpf/latest_alloc"):
-        os.remove("/sys/fs/bpf/latest_alloc")
-        print("Removed pinned map /sys/fs/bpf/latest_alloc")
+        logging.info("Removed pinned map /sys/fs/bpf/lsan_output")
+    if os.path.exists("/sys/fs/bpf/lsan_processing_event"):
+        os.remove("/sys/fs/bpf/lsan_processing_event")
+        logging.info("Removed pinned map /sys/fs/bpf/lsan_processing_event")
     if os.path.exists("/sys/fs/bpf/lsan_running_state"):
         os.remove("/sys/fs/bpf/lsan_running_state")
-        print("Removed pinned map /sys/fs/bpf/lsan_running_state")
+        logging.info("Removed pinned map /sys/fs/bpf/lsan_running_state")
     if os.path.exists("/sys/fs/bpf/signal_sent_flag"):
         os.remove("/sys/fs/bpf/signal_sent_flag")
-        print("Removed pinned map /sys/fs/bpf/signal_sent_flag")
+        logging.info("Removed pinned map /sys/fs/bpf/signal_sent_flag")
 
     print("Tracing terminated.")
+    logging.info("Tracing terminated.")
