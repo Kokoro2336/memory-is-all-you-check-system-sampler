@@ -21,10 +21,10 @@ struct data_t {
     } alloc_type;               // Type of allocation
 
     u32 pid;                    // Process ID
-    u32 has_lsan_result;        // 是否有LSAN结果
     char comm[256];             // Process name
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
+    long lsan_check_id;         // LSAN检查ID
     void* addr;                 // Address of the allocated memory
     void* alloc_site;           // address of the allocation site
     void* prev_ptr;             // Pointer to the previous memory block's addr (for realloc)
@@ -35,6 +35,7 @@ struct alloc_ctx {
     void* prev_ptr;     // 上一个分配的指针 (用于 realloc)
     size_t size;        // 存储 malloc 的 size 参数
     u64 timestamp;      // 入口时间戳
+    long lsan_check_id; // LSAN检查ID，用于标识LSAN检查事件，传递给signal handler
 };
 
 struct process_info {
@@ -46,6 +47,7 @@ struct lsan_result {
     u32 pid;
     u32 processed;  // 0: 未处理, 1: 已处理
     u64 leak_bytes;
+    long lsan_check_id;     // LSAN检查ID，用于标识LSAN检查事件，传递给signal handler
 };
 
 BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 // 存储仍在使用的内存片，以内存地址为key
@@ -59,10 +61,14 @@ BPF_HASH(lsan_running_state, u64, u32, 1024);                                   
 BPF_HASH(signal_sent_flag, u64, u32, 1024);                                     // 信号发送标志，用于原子性控制，以 pid 为 key
 BPF_HASH(last_signal_time, u64, u64, 1024);                                     // 上次发送信号的时间戳，以 pid 为 key
 BPF_HASH(lsan_processing_event, u64, struct alloc_ctx, 1024);                   // LSAN正在处理的事件，以 pid_tgid 为 key , alloc_ctx 为值
+BPF_ARRAY(lsan_check_id_map, long, 1);                                          // Global LSAN check ID counter
 
 // 存储当前分配事件到LSAN结果perf buffer
 static void store_alloc_event_with_lsan(struct pt_regs *ctx, struct data_t *data) {
-    data->has_lsan_result = 1;  // 标记此事件已触发LSAN检测
+    // Get the current LSAN check ID from the array
+    u32 key = 0;
+    long *current_id = lsan_check_id_map.lookup(&key);
+    data->lsan_check_id = current_id ? *current_id : -1;
     alloc_events_with_lsan_results.perf_submit(ctx, data, sizeof(*data));
 }
 
@@ -105,7 +111,14 @@ static int atomic_send_lsan_signal(u32 pid, u32 count) {
     // 关键修改：在发送信号前，将当前分配上下文存入lsan_processing_event
     struct alloc_ctx *current_ctx = latest_alloc.lookup(&pid_tgid);
     if (current_ctx) {
-        // 保存触发事件的上下文到processing_event map
+        // Increment the LSAN check ID in the array
+        u32 key = 0;
+        long *current_id = lsan_check_id_map.lookup(&key);
+        long next_id = current_id ? (*current_id + 1) : 0;
+        lsan_check_id_map.update(&key, &next_id);
+        
+        // Update the context with the new LSAN check ID
+        current_ctx->lsan_check_id = next_id;
         lsan_processing_event.update(&pid_tgid, current_ctx);
     }
     
@@ -190,7 +203,7 @@ int malloc_ret(struct pt_regs *ctx) {
     // 填充数据结构
     data.pid = pid;
     data.alloc_type = MALLOC;
-    data.has_lsan_result = 0;  // 初始化LSAN结果标志为0
+    data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
     data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
@@ -294,7 +307,7 @@ int calloc_ret(struct pt_regs *ctx) {
     // 填充数据结构
     data.pid = pid;
     data.alloc_type = CALLOC;
-    data.has_lsan_result = 0;  // 初始化LSAN结果标志为0
+    data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
     data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
@@ -405,7 +418,7 @@ int realloc_ret(struct pt_regs *ctx) {
     // 填充数据结构
     data.pid = pid;
     data.alloc_type = REALLOC;
-    data.has_lsan_result = 0;  // 初始化LSAN结果标志为0
+    data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
     data.size = ctx_data->size;
     data.timestamp = timestamp;
     data.addr = (void*)addr;
@@ -478,7 +491,7 @@ int free_enter(struct pt_regs *ctx) {
     // catch the current process ID and name
     data.pid = pid;
     data.alloc_type = FREE;
-    data.has_lsan_result = 0;  // 初始化LSAN结果标志为0
+    data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
     data.addr = (void*) addr;
     data.timestamp = timestamp;
     data.size = 0;
@@ -543,7 +556,7 @@ int munmap_exit(struct pt_regs *ctx) {
             struct data_t free_data = {};
             free_data.pid = pid;
             free_data.alloc_type = FREE;
-            free_data.has_lsan_result = 0;  // 初始化LSAN结果标志为0
+            free_data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
             free_data.addr = free_ctx->prev_ptr;
             free_data.timestamp = free_ctx->timestamp;
             free_data.size = 0;

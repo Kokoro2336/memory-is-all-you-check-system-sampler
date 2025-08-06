@@ -32,6 +32,7 @@ class LSANResult:
         self.pid = result.pid  # 进程ID
         self.timestamp = key.value  # 时间戳
         self.raw_leak_bytes = result.leak_bytes  # 原始泄漏字节数
+        self.lsan_check_id = result.lsan_check_id  # LSAN检查ID
 
         if result.pid not in lsan_results.keys():
             lsan_results[result.pid] = {}
@@ -42,11 +43,11 @@ class LSANResult:
         else:
             self.leak_bytes = result.leak_bytes  # 泄漏的字节数
 
-        lsan_results[self.pid][self.timestamp] = self
+        lsan_results[self.pid][self.lsan_check_id] = self
         logging.info(self)
 
     def __repr__(self):
-        return f"LSANResult: pid={self.pid}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}, leak_bytes={self.leak_bytes}"
+        return f"LSANResult: pid={self.pid}, lsan_check_id: {self.lsan_check_id}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}, leak_bytes={self.leak_bytes}"
 
 def setup_logging():
     """
@@ -548,7 +549,7 @@ def processing_raw_data(thread, bpf):
             # 创建 AllocEvent 对象
             try:
                 # if has lsan result, just skip, the next loop will handle it
-                if alloc_data.has_lsan_result == 1:
+                if alloc_data.lsan_check_id != -1:
                     continue
 
                 AllocEvent(
@@ -559,8 +560,7 @@ def processing_raw_data(thread, bpf):
                     alloc_type=alloc_data.alloc_type,
                     alloc_site=alloc_data.alloc_site,
                     prev_ptr=alloc_data.prev_ptr,
-                    is_alloc=alloc_data.alloc_type == 1,
-                    call_stack=getattr(alloc_data, 'call_stack', ''),
+                    lsan_check_id=alloc_data.lsan_check_id,
                 )
             except Exception as e:
                 logging.warning(f"Failed to create AllocEvent: {e}")
@@ -583,6 +583,7 @@ def processing_raw_data(thread, bpf):
                     alloc_type=alloc_event_with_lsan_result.alloc_type,
                     alloc_site=alloc_event_with_lsan_result.alloc_site,
                     prev_ptr=alloc_event_with_lsan_result.prev_ptr,
+                    lsan_check_id=alloc_event_with_lsan_result.lsan_check_id,
                 )
 
             except Exception as e:
@@ -623,7 +624,7 @@ def processing_alloc_events(thread, bpf, f):
 
                 with lsan_results_lock:
                     # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
-                    lsan_result = lsan_results.get(pid, {}).get(alloc_event.timestamp, None)
+                    lsan_result = lsan_results.get(pid, {}).get(alloc_event.lsan_check_id, None)
                 if lsan_result != None:
                     logging.info(f"leak bytes calculated: pid: {pid}, timestamp: {alloc_event.timestamp}, leak_bytes: {lsan_result.leak_bytes}")
 

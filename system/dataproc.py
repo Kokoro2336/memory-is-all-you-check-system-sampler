@@ -51,6 +51,7 @@ class AllocEvent:
             self.timestamp = kwargs.get('timestamp', 0)
             self.alloc_type = kwargs.get('alloc_type', MALLOC)
             self.prev_ptr = kwargs.get('prev_ptr', 0)
+            self.lsan_check_id = kwargs.get('lsan_check_id', -1)  # LSAN检查ID
             
             # leak bytes 应当为“距离上一次检测新增的泄漏”
             self.leak_bytes = kwargs.get('leak_bytes', 0)

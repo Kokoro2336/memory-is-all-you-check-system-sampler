@@ -48,6 +48,7 @@ struct alloc_ctx {
     void* prev_ptr;     /* 上一个分配的指针 (用于 realloc) */
     size_t size;        /* 存储 malloc 的 size 参数 */
     u64 timestamp;      /* 入口时间戳 */
+    long lsan_check_id; /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 #ifdef __cplusplus
@@ -134,12 +135,14 @@ struct alloc_ctx {
     void* prev_ptr;     /* 上一个分配的指针 (用于 realloc) */
     size_t size;        /* 存储 malloc 的 size 参数 */
     u64 timestamp;      /* 入口时间戳 */
+    long lsan_check_id; /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 struct lsan_result {
     u32 pid;
     u32 processed;  /* 0: 未处理, 1: 已处理 */
     u64 leak_bytes;
+    long lsan_check_id;     /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 /* 信号处理相关的全局变量 */

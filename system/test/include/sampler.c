@@ -238,6 +238,7 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     }
 
     u64 alloc_timestamp = ctx_data.timestamp;
+    long lsan_check_id = ctx_data.lsan_check_id;  // 获取LSAN检查ID
     printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
     close(lsan_processing_event_map_fd);
     
@@ -257,6 +258,7 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
         .pid = (uint32_t)pid,
         .processed = 0,  /* 标记为未处理 */
         .leak_bytes = (uint64_t)leak_bytes,
+        .lsan_check_id = lsan_check_id  /* 使用从上下文中获取的LSAN检查ID */
     };
 
     int ret = bpf_map_update_elem(lsan_output_map_fd, &alloc_timestamp, &result, BPF_ANY);
