@@ -435,11 +435,33 @@ int set_target_process(void) {
 
     int pid = getpid(); /* Get the current process ID */
     uint64_t pid_key = (uint64_t)pid;
+    char comm[256];
+
+    /* Get current process name */
+    FILE *comm_file = fopen("/proc/self/comm", "r");
+    if (comm_file) {
+        if (fgets(comm, sizeof(comm), comm_file) != NULL) {
+            /* Remove trailing newline if present */
+            size_t len = strlen(comm);
+            if (len > 0 && comm[len-1] == '\n') {
+                comm[len-1] = '\0';
+            }
+        } else {
+            strcpy(comm, "unknown");
+        }
+        fclose(comm_file);
+    } else {
+        strcpy(comm, "unknown");
+    }
 
     struct process_info process_i = {
         .pid = (u64) pid,
         .start_timestamp = (u64) get_monotonic_ns(),
     };
+    
+    /* Copy process name to the comm field */
+    strncpy(process_i.comm, comm, sizeof(process_i.comm) - 1);
+    process_i.comm[sizeof(process_i.comm) - 1] = '\0'; /* Ensure null termination */
 
     int result = bpf_map_update_elem(map_fd, &pid_key, &process_i, BPF_ANY);
     close(map_fd);

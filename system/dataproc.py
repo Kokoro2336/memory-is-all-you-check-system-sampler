@@ -62,27 +62,27 @@ class AllocEvent:
             # leak bytes 应当为“距离上一次检测新增的泄漏”
             self.raw_leak_bytes = kwargs.get('raw_leak_bytes', -1)
             self.leak_bytes = 0
-            self.alloc_site = kwargs.get('alloc_site', None)  # 关联的AllocSite对象
+            # self.alloc_site = kwargs.get('alloc_site', None)  # 关联的AllocSite对象
 
         with alloc_events_list_lock:
             if self.pid not in alloc_events.keys():
                 alloc_events[self.pid] = []
             alloc_events[self.pid].append(self)
 
-    def find_paired_alloc(self):
-        # if the alloc type == free or realloc, then get the previous alloc event.
-        self.paired_alloc = None
+    # def find_paired_alloc(self):
+    #     # if the alloc type == free or realloc, then get the previous alloc event.
+    #     self.paired_alloc = None
 
-        with alloc_events_list_lock:
-            # 对于 FREE，寻找相同地址的分配事件
-            for state in reversed(alloc_events[self.pid]):
-                if self.alloc_type == FREE and (state.alloc_type != FREE and self.addr == state.addr):
-                    self.paired_alloc = state
-                    break
+    #     with alloc_events_list_lock:
+    #         # 对于 FREE，寻找相同地址的分配事件
+    #         for state in reversed(alloc_events[self.pid]):
+    #             if self.alloc_type == FREE and (state.alloc_type != FREE and self.addr == state.addr):
+    #                 self.paired_alloc = state
+    #                 break
                     
-                elif self.alloc_type == REALLOC and self.prev_ptr != 0 and (state.alloc_type != FREE and self.prev_ptr == state.addr):
-                    self.paired_alloc = state
-                    break
+    #             elif self.alloc_type == REALLOC and self.prev_ptr != 0 and (state.alloc_type != FREE and self.prev_ptr == state.addr):
+    #                 self.paired_alloc = state
+    #                 break
 
     def __repr__(self):
         return f"AllocEvent(pid={self.pid}, size={self.size}, addr={self.addr}, timestamp={self.timestamp}, alloc_type={self.alloc_type}, prev_ptr={self.prev_ptr}, is_alloc={self.is_alloc}, call_stack={self.call_stack})"
@@ -141,8 +141,10 @@ def extract_instantaneous_features(pid, current_epoch):
     
     return features
 
-def extract_window_features(pid, current_epoch, window_size=5):
+def extract_window_features(pid, current_epoch, window_size=8):
     try:
+        # record the current window size
+        BEST_PARAMETERS['window_size'] = window_size
         """滑动窗口特征 - 最近5个epoch"""
         window_epochs = sorted([epoch for epoch in junior_features[pid].keys() if epoch <= current_epoch])[-window_size:]
         
@@ -153,43 +155,56 @@ def extract_window_features(pid, current_epoch, window_size=5):
         window_size_free = []
         window_net_memory = []
         window_net_objects = []
+        positive_net_mem_epochs = 0
+        zero_alloc_epochs = 0
         
         for epoch in window_epochs:
             epoch_data = junior_features[pid][epoch]
+            net_memory = epoch_data.get('size_alloc', 0) - epoch_data.get('size_free', 0)
             
             window_allocs.append(epoch_data.get('num_allocs', 0))
             window_frees.append(epoch_data.get('num_frees', 0))
             window_size_alloc.append(epoch_data.get('size_alloc', 0))
             window_size_free.append(epoch_data.get('size_free', 0))
-            window_net_memory.append(epoch_data.get('size_alloc', 0) - epoch_data.get('size_free', 0))
+            window_net_memory.append(net_memory)
             window_net_objects.append(epoch_data.get('num_allocs', 0) - epoch_data.get('num_frees', 0))
+
+            if net_memory > 0:
+                positive_net_mem_epochs += 1
+            elif net_memory == 0:
+                zero_alloc_epochs += 1
         
         features = {
             # 趋势特征
-            'alloc_trend_5epoch': calculate_trend(window_allocs),
-            'free_trend_5epoch': calculate_trend(window_frees),
-            'memory_trend_5epoch': calculate_trend(window_net_memory),
-            'object_trend_5epoch': calculate_trend(window_net_objects),
+            'alloc_trend_in_window': calculate_trend(window_allocs),
+            'free_trend_in_window': calculate_trend(window_frees),
+            'memory_trend_in_window': calculate_trend(window_net_memory),
+            'object_trend_in_window': calculate_trend(window_net_objects),
             
             # 波动性特征
-            'alloc_volatility_5epoch': np.std(window_allocs) if len(window_allocs) > 1 else 0,
-            'memory_volatility_5epoch': np.std(window_net_memory) if len(window_net_memory) > 1 else 0,
+            'alloc_volatility_in_window': np.std(window_allocs) if len(window_allocs) > 1 else 0,
+            'memory_volatility_in_window': np.std(window_net_memory) if len(window_net_memory) > 1 else 0,
             
             # 统计特征
-            'avg_allocs_5epoch': np.mean(window_allocs),
-            'max_allocs_5epoch': max(window_allocs),
-            'avg_net_memory_5epoch': np.mean(window_net_memory),
-            'max_net_memory_5epoch': max(window_net_memory),
-            'total_allocs_5epoch': sum(window_allocs),
-            'total_frees_5epoch': sum(window_frees),
-            
-            # 变化率特征
-            'alloc_acceleration_5epoch': calculate_acceleration(window_allocs),
-            'memory_acceleration_5epoch': calculate_acceleration(window_net_memory),
+            'avg_allocs_in_window': np.mean(window_allocs),
+            'max_allocs_in_window': max(window_allocs),
+            'avg_net_memory_in_window': np.mean(window_net_memory),
+            'max_net_memory_in_window': max(window_net_memory),
+            'total_allocs_in_window': sum(window_allocs),
+            'total_frees_in_window': sum(window_frees),
             
             # 窗口内平衡特征
             'window_alloc_free_ratio': sum(window_allocs) / max(sum(window_frees), 1),
             'window_size_ratio': sum(window_size_alloc) / max(sum(window_size_free), 1),
+            
+            # net memory相关特征
+            'positive_net_mem_epochs_ratio': positive_net_mem_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
+            'zero_alloc_epochs_ratio': zero_alloc_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
+
+            # Peak and Extremity Features
+            'max_positive_net_memory_in_window': max([m for m in window_net_memory if m > 0], default=0),
+            'peak_to_avg_net_memory_ratio': (max(window_net_memory) / max(np.mean(window_net_memory), 1)) if np.mean(window_net_memory) > 0 else 0,
+            'peak_to_ave_allocs_ratio': (max(window_allocs) / max(np.mean(window_allocs), 1)) if np.mean(window_allocs) > 0 else 0,
         }
 
         # 提取leak bytes
@@ -250,17 +265,6 @@ def calculate_trend(values):
     except:
         return 0
 
-def calculate_acceleration(values):
-    """计算加速度（二阶导数）"""
-    if len(values) < 3:
-        return 0
-    try:
-        # 计算一阶差分的趋势
-        diff1 = np.diff(values)
-        return calculate_trend(diff1)
-    except:
-        return 0
-
 def calculate_epoch_count_gap(current_count, all_counts):
     """计算epochCountGap"""
     if not all_counts or len(all_counts) <= 1:
@@ -315,7 +319,6 @@ def extract_final_features(pid, current_epoch):
 # 主要负责将分配事件插入到组织结构中，并且计算出初级特征，使事件之间形成完整的时序结构
 def extract_junior_features(alloc_event: AllocEvent):
     try:
-        alloc_event.find_paired_alloc()  # 确保分配事件关联了配对的释放事件
         # 处理事件以创建/更新AllocSite
         pid = alloc_event.pid
         alloc_type = alloc_types[alloc_event.alloc_type]
@@ -330,7 +333,7 @@ def extract_junior_features(alloc_event: AllocEvent):
                 final_features[pid] = {}
             
         # 计算当前epoch
-        current_epoch = calculate_epoch(processes[pid], alloc_event.timestamp)
+        current_epoch = calculate_epoch(processes[pid]['start_timestamp'], alloc_event.timestamp)
         current_process = junior_features[pid]
         
         # 确保epoch存在
@@ -352,7 +355,7 @@ def extract_junior_features(alloc_event: AllocEvent):
                 current_process[current_epoch]["size_alloc"] += alloc_event.size
             else:
                 current_process[current_epoch]["num_frees"] += 1
-                current_process[current_epoch]["size_free"] += alloc_event.paired_alloc.size
+                current_process[current_epoch]["size_free"] += alloc_event.size
 
             current_process[current_epoch]["leak_bytes"] += alloc_event.leak_bytes
             current_process[current_epoch]["lsan_check_id"] = alloc_event.lsan_check_id
@@ -392,66 +395,50 @@ def calculate_epoch(start, end):
 
 def save_features():
     features_unit_table = {
-        # 即时特征
-        "current_num_allocs": "times\n",
-        "current_num_frees": "times\n",
-        "current_size_alloc": "bytes\n",
-        "current_size_free": "bytes\n",
-        "current_lifetime_free": "epochs\n",
-        "current_alloc_free_ratio": "\n",
-        "current_size_ratio": "\n",
-        "current_avg_alloc_size": "bytes\n",
-        "current_net_memory": "bytes\n",
-        "current_net_objects": "objects\n",
-        "current_avg_lifetime": "epochs\n",
+        # Instantaneous Features
+        "current_num_allocs": "times",
+        "current_num_frees": "times",
+        "current_size_alloc": "bytes",
+        "current_size_free": "bytes",
+        "current_lifetime_free": "epochs",
+        "current_alloc_free_ratio": "",
+        "current_size_ratio": "",
+        "current_avg_alloc_size": "bytes",
+        "current_net_memory": "bytes",
+        "current_net_objects": "objects",
+        "current_avg_lifetime": "epochs",
         
-        # 滑动窗口特征 (5 epoch)
-        "alloc_trend_5epoch": "times/epoch\n",
-        "free_trend_5epoch": "times/epoch\n",
-        "memory_trend_5epoch": "bytes/epoch\n",
-        "object_trend_5epoch": "objects/epoch\n",
-        "alloc_volatility_5epoch": "times\n",
-        "memory_volatility_5epoch": "bytes\n",
-        "avg_allocs_5epoch": "times\n",
-        "max_allocs_5epoch": "times\n",
-        "avg_net_memory_5epoch": "bytes\n",
-        "max_net_memory_5epoch": "bytes\n",
-        "total_allocs_5epoch": "times\n",
-        "total_frees_5epoch": "times\n",
-        "alloc_acceleration_5epoch": "times/epoch²\n",
-        "memory_acceleration_5epoch": "bytes/epoch²\n",
-        "window_alloc_free_ratio": "\n",
-        "window_size_ratio": "\n",
+        # Window Features
+        "alloc_trend_in_window": "times/epoch",
+        "free_trend_in_window": "times/epoch",
+        "memory_trend_in_window": "bytes/epoch",
+        "object_trend_in_window": "objects/epoch",
+        "alloc_volatility_in_window": "times",
+        "memory_volatility_in_window": "bytes",
+        "avg_allocs_in_window": "times",
+        "max_allocs_in_window": "times",
+        "avg_net_memory_in_window": "bytes",
+        "max_net_memory_in_window": "bytes",
+        "total_allocs_in_window": "times",
+        "total_frees_in_window": "times",
+        "window_alloc_free_ratio": "",
+        "window_size_ratio": "",
         
-        # 全局特征
-        "existingCountGlobalRatio": "\n",
-        "existingSizeGlobalRatio": "\n",
-        "epochCountGap": "\n",
-        "epochCount_percentile": "\n",
-        "relative_activity": "\n",
-        "global_outlier_score": "\n",
+        # Global & Cumulative Features
+        "existingCountGlobalRatio": "",
+        "existingSizeGlobalRatio": "",
+        "epochCountGap": "",
+        "epochCount_percentile": "",
+        "relative_activity": "",
+        "global_outlier_score": "",
+        "cumulative_allocs": "times",
+        "cumulative_frees": "times",
+        "cumulative_net_objects": "objects",
+        "cumulative_net_size": "bytes",
+        "active_epoch_count": "epochs",
         
-        # 累积统计特征
-        "cumulative_allocs": "times\n",
-        "cumulative_frees": "times\n", 
-        "cumulative_net_objects": "objects\n",
-        "cumulative_net_size": "bytes\n",
-        "active_epoch_count": "epochs\n",
-        
-        # 时序统计特征
-        "alloc_trend": "times/epoch\n",
-        "free_trend": "times/epoch\n",
-        "memory_trend": "bytes/epoch\n",
-        "size_trend": "bytes/epoch\n",
-        "alloc_mean": "times\n",
-        "alloc_std": "times\n",
-        "alloc_max": "times\n",
-        "memory_mean": "bytes\n",
-        "memory_std": "bytes\n",
-        "memory_max": "bytes\n",
-        "window_length": "epochs\n",
-        "window_start_epoch": "epoch\n",
-        "window_end_epoch": "epoch\n",
+        # Label
+        "leak_bytes": "bytes",
     }
 
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "features", "features.txt")
@@ -461,5 +448,8 @@ def save_features():
             for epoch, features in epochs.items():
                 f.write(f"--- Epoch: {epoch} ---\n")
                 for key, value in features.items():
-                    unit = features_unit_table.get(key, "\n")
-                    f.write(f"{key}: {value} {unit}")
+                    unit = features_unit_table.get(key, "")
+                    if unit:
+                        f.write(f"{key}: {value} {unit}\n")
+                    else:
+                        f.write(f"{key}: {value}\n")

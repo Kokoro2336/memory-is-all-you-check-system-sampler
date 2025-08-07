@@ -129,6 +129,7 @@ typedef unsigned int u32;
 struct process_info {
     u64 pid;
     u64 start_timestamp;
+    char comm[256]; /* 进程名称 */
 };
 
 struct alloc_ctx {

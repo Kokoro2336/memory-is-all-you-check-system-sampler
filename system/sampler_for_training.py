@@ -275,7 +275,10 @@ def polling_target(bpf):
                         new_added_list.append(pid.value)
 
                         # update target_processes of dataproc.py
-                        processes[pid.value] = process_i.start_timestamp
+                        processes[pid.value] = {
+                            'start_timestamp': process_i.start_timestamp,
+                            'comm': process_i.comm.decode('utf-8', errors='ignore')  # decode bytes to string
+                        }
                         logging.info(f"New target process added: PID = {pid.value}")
 
             time.sleep(0)  # sleep for 1s before polling again
@@ -489,7 +492,7 @@ def update_mem_state(alloc_event):
         mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
         mem_state.append(mem_block)
 
-RAW_DATA_THREAD_NUM = 16  # 16线程处理
+RAW_DATA_THREAD_NUM = 16  # 16线程处理（默认）
 
 # 专门用于处理样本的线程，通过多线程来分散脚本压力
 # @param thread: 本次处理的第n号线程
@@ -553,7 +556,7 @@ def processing_raw_data(thread, bpf):
                     addr=alloc_data.addr,
                     size=alloc_data.size,
                     alloc_type=alloc_data.alloc_type,
-                    alloc_site=alloc_data.alloc_site,
+                    # alloc_site=alloc_data.alloc_site,
                     prev_ptr=alloc_data.prev_ptr,
                     lsan_check_id=alloc_data.lsan_check_id,
                 )
@@ -572,7 +575,6 @@ def processing_raw_data(thread, bpf):
             try:
                 pid = alloc_event_with_lsan_result.pid
                 lsan_check_id = alloc_event_with_lsan_result.lsan_check_id
-                timestamp = alloc_event_with_lsan_result.timestamp
                 # get lsan_result first
                 with lsan_results_lock:
                     # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
@@ -584,7 +586,7 @@ def processing_raw_data(thread, bpf):
                     addr=alloc_event_with_lsan_result.addr,
                     size=alloc_event_with_lsan_result.size,
                     alloc_type=alloc_event_with_lsan_result.alloc_type,
-                    alloc_site=alloc_event_with_lsan_result.alloc_site,
+                    # alloc_site=alloc_event_with_lsan_result.alloc_site,
                     prev_ptr=alloc_event_with_lsan_result.prev_ptr,
                     lsan_check_id=alloc_event_with_lsan_result.lsan_check_id,
                     raw_leak_bytes=lsan_result.raw_leak_bytes if lsan_result else -1
@@ -621,7 +623,7 @@ def calculate_leak_bytes():
             if alloc_event.lsan_check_id != -1:
                 logging.info(f"leak bytes calculated: pid: {pid}, timestamp: {alloc_event.timestamp}, leak_bytes: {alloc_event.leak_bytes}")
 
-ALLOC_EVENTS_THREAD_NUM = 32  # 32线程处理
+ALLOC_EVENTS_THREAD_NUM = 32  # 32线程处理（默认）
 
 def preprocessing_alloc_events(thread, bpf, f):
     # 提取特征
@@ -702,6 +704,10 @@ def trace_alloc_events(bpf):
         alloc_events_log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
 
         try:
+            # set testbenches
+            for process_i in processes.values():
+                BEST_PARAMETERS['test_benches'].append(process_i['comm'])
+
             logging.info(f"开始处理分配事件，线程数: {RAW_DATA_THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
             print(f"开始处理分配事件，线程数: {RAW_DATA_THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
             thread_list = []
@@ -876,6 +882,7 @@ if __name__ == "__main__":
             
         # 训练基于LSAN标签的模型
         logging.info("开始训练基于LSAN标签的监督学习模型...详细日志请见model/model_training.log")
+        print("开始训练基于LSAN标签的监督学习模型...详细日志请见model/model_training.log")
         try:
             # 训练回归模型（预测泄漏字节数）
             ## 训练随机森林模型
@@ -898,6 +905,7 @@ if __name__ == "__main__":
                 logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
             
             logging.info("监督学习模型训练完成")
+            print("监督学习模型训练完成")
             
         except Exception as e:
             print(f"监督学习模型训练失败，详情见log/sampler_for_training.log")

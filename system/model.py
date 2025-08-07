@@ -17,6 +17,8 @@ from datetime import datetime
 
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model.pkl')
 ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model_artifacts.pkl')
+# 生成文件夹名（包含时间戳）
+TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
 
 # 加载和预测函数
 def load_model(model_path=ARTIFACTS_PATH):
@@ -97,20 +99,14 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 获取特征向量，和leak bytes标签
     for pid, epochs in all_features.items():
-        for epoch in epochs.values():
-            # 区分不同模型的特征向量，Prophet不需要历史依赖特征
-            if model_type == 'RandomForest':
-                feature_vectors.append([feature for feature_name, feature in epoch.items() if feature_name != 'leak_bytes'])    # 获取epochs的值数组作为特征
-            elif model_type == 'Prophet':
-                # TODO: Extract features for Prophet model
-                # feature_vectors.append([feature for feature_name, feature in site.epochs.items() if feature_name in PROPHET_FEATURE_NAMES])  # 聚合特征
-                pass
+        for epoch_data in epochs.values():
+            # --- CRITICAL FIX: Build feature vector using the authoritative list ---
+            # This guarantees the order is always correct and handles missing features gracefully.
+            current_feature_vector = [epoch_data.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
+            feature_vectors.append(current_feature_vector)
 
-            labels_result = [feature for feature_name, feature in epoch.items() if feature_name == 'leak_bytes']
-            if labels_result:
-                labels.append(labels_result[0])     # 使用leak_bytes作为标签
-            else:
-                labels.append(0)                    # 如果没有leak_bytes，默认标签为0
+            # The label extraction can remain the same
+            labels.append(epoch_data.get('leak_bytes', 0))
     
     if not feature_vectors:
         logging.info("No valid feature vectors extracted")
@@ -229,11 +225,10 @@ def plot_feature_importance(feature_importance, model_type):
         plt.tight_layout()
         
         # 保存图表
-        output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
+        output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'origin', TIMESTAMP)
         os.makedirs(output_dir, exist_ok=True)
         
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        plot_filename = os.path.join(output_dir, f'feature_importance_{model_type}_{timestamp}.png')
+        plot_filename = os.path.join(output_dir, f'feature_importance_{model_type}_{TIMESTAMP}.png')
         
         plt.savefig(plot_filename, dpi=300, bbox_inches='tight')
         plt.close()  # 关闭图表释放内存
@@ -247,20 +242,18 @@ def plot_feature_importance(feature_importance, model_type):
 def save_model_artifacts(model_artifacts, model_type):
     """保存模型artifacts到文件"""
     try:
-        # 创建模型保存目录
-        model_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
+        
+        # 创建模型保存目录（origin目录）
+        model_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'origin', TIMESTAMP)
         os.makedirs(model_dir, exist_ok=True)
         
-        # 生成文件名（包含时间戳）
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        
         # 保存完整的model artifacts（包含所有信息）
-        artifacts_filename = os.path.join(model_dir, f'model_artifacts_{model_type}_{timestamp}.pkl')
+        artifacts_filename = os.path.join(model_dir, f'model_artifacts_{model_type}_{TIMESTAMP}.pkl')
         with open(artifacts_filename, 'wb') as f:
             pickle.dump(model_artifacts, f)
         
         # 单独保存模型文件（便于快速加载）
-        model_filename = os.path.join(model_dir, f'trained_model_{model_type}_{timestamp}.pkl')
+        model_filename = os.path.join(model_dir, f'trained_model_{model_type}_{TIMESTAMP}.pkl')
         with open(model_filename, 'wb') as f:
             pickle.dump({
                 'model': model_artifacts['model'],
@@ -284,7 +277,7 @@ def save_model_artifacts(model_artifacts, model_type):
         logging.info(f"   最新版本: {latest_model}")
         
         # 保存训练日志
-        log_filename = os.path.join(model_dir, f'training_log_{model_type}_{timestamp}.txt')
+        log_filename = os.path.join(model_dir, f'training_log_{model_type}_{TIMESTAMP}.txt')
         with open(log_filename, 'w', encoding='utf-8') as f:
             f.write(f"模型训练日志 - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write("="*50 + "\n")
@@ -294,6 +287,8 @@ def save_model_artifacts(model_artifacts, model_type):
             f.write(f"训练集大小: {model_artifacts['training_info']['n_train']}\n")
             f.write(f"测试集大小: {model_artifacts['training_info']['n_test']}\n")
             f.write(f"标签统计: {model_artifacts['training_info']['label_stats']}\n")
+            f.write(f"Testbench: {BEST_PARAMETERS.get('test_benches', [])}\n")
+            f.write(f"窗口大小: {BEST_PARAMETERS.get('window_size', 'unknown')}\n")
             f.write("\n评估指标:\n")
             for metric, value in model_artifacts['evaluation_metrics'].items():
                 f.write(f"  {metric}: {value:.4f}\n")
@@ -306,6 +301,8 @@ def save_model_artifacts(model_artifacts, model_type):
                     f.write(f"  {name}: {importance:.4f}\n")
         
         logging.info(f"   训练日志: {log_filename}")
+
+        # TODO: 根据R^2 score，对模型优劣进行评估，放入到model/selected不同的Tiers文件夹中
         
     except Exception as e:
         logging.info(f"⚠️ 保存模型失败: {str(e)}")

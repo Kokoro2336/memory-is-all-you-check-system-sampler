@@ -9,7 +9,7 @@
 #define LSAN_DETECTION_SIGNAL (34 + 1)  // SIGRTMIN is typically 34
 #define LSAN_RUNNING 1
 #define LSAN_IDLE 0
-#define CHECK_FREQUENCY 55
+#define CHECK_FREQUENCY 70
 
 struct data_t {
     enum type {
@@ -21,7 +21,6 @@ struct data_t {
     } alloc_type;               // Type of allocation
 
     u32 pid;                    // Process ID
-    char comm[256];             // Process name
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
     long lsan_check_id;         // LSAN检查ID
@@ -41,6 +40,7 @@ struct alloc_ctx {
 struct process_info {
     u64 pid;
     u64 start_timestamp;
+    char comm[256];
 };
 
 struct lsan_result {
@@ -195,7 +195,6 @@ int malloc_ret(struct pt_regs *ctx) {
     }
     
     struct data_t data = {};
-    bpf_get_current_comm(&data.comm, sizeof(data.comm));
     unsigned long addr = PT_REGS_RC(ctx);
     u64 timestamp = ctx_data->timestamp;
     u64 key = timestamp << 32 | pid;
@@ -299,7 +298,6 @@ int calloc_ret(struct pt_regs *ctx) {
     }
     
     struct data_t data = {};
-    bpf_get_current_comm(&data.comm, sizeof(data.comm));
     unsigned long addr = PT_REGS_RC(ctx);
     u64 timestamp = ctx_data->timestamp;
     u64 key = timestamp << 32 | pid;
@@ -410,7 +408,6 @@ int realloc_ret(struct pt_regs *ctx) {
     }
     
     struct data_t data = {};
-    bpf_get_current_comm(&data.comm, sizeof(data.comm));
     unsigned long addr = PT_REGS_RC(ctx);
     u64 timestamp = ctx_data->timestamp;
     u64 key = timestamp << 32 | pid;
@@ -484,9 +481,12 @@ int free_enter(struct pt_regs *ctx) {
     struct data_t data = {};
 
     unsigned long addr = PT_REGS_PARM1(ctx);
-    bpf_get_current_comm(&data.comm, sizeof(data.comm));
     u64 timestamp = bpf_ktime_get_ns();
     u64 key = timestamp << 32 | pid;
+
+    // Look up the paired allocation to get the size
+    struct data_t *paired_alloc = mem_in_use.lookup((u64*) &addr);
+    u64 free_size = paired_alloc ? paired_alloc->size : 0;
 
     // catch the current process ID and name
     data.pid = pid;
@@ -494,7 +494,7 @@ int free_enter(struct pt_regs *ctx) {
     data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
     data.addr = (void*) addr;
     data.timestamp = timestamp;
-    data.size = 0;
+    data.size = free_size;  // Use the size from the paired allocation
 
     alloc_events.perf_submit(ctx, &data, sizeof(data));
     mem_in_use.delete((u64*) &addr); // 删除内存使用情况
@@ -553,14 +553,17 @@ int munmap_exit(struct pt_regs *ctx) {
         int signal_result = atomic_send_lsan_signal(pid, count);
         // 如果信号发送成功，需要创建一个表示free事件的data结构并存储
         if (signal_result == 0) {
+            // Look up the paired allocation to get the size for consistency
+            struct data_t *paired_alloc = mem_in_use.lookup((u64*) &munmap_addr);
+            u64 free_size = paired_alloc ? paired_alloc->size : 0;
+            
             struct data_t free_data = {};
             free_data.pid = pid;
             free_data.alloc_type = FREE;
             free_data.lsan_check_id = -1;  // 初始化LSAN检查ID为-1
             free_data.addr = free_ctx->prev_ptr;
             free_data.timestamp = free_ctx->timestamp;
-            free_data.size = 0;
-            bpf_get_current_comm(&free_data.comm, sizeof(free_data.comm));
+            free_data.size = free_size;  // Use the size from the paired allocation
             store_alloc_event_with_lsan(ctx, &free_data);
         }
         // if (signal_result < 0) {
