@@ -4,6 +4,7 @@ from model import *
 import ctypes
 import bcc
 import queue
+import tqdm
 import os
 import sys
 import time
@@ -37,17 +38,11 @@ class LSANResult:
         if result.pid not in lsan_results.keys():
             lsan_results[result.pid] = {}
 
-        if len(lsan_results[self.pid].keys()) > 0:
-            sorted_keys = sorted(lsan_results[self.pid].keys())
-            self.leak_bytes = result.leak_bytes - lsan_results[self.pid][sorted_keys[-1]].raw_leak_bytes
-        else:
-            self.leak_bytes = result.leak_bytes  # 泄漏的字节数
-
         lsan_results[self.pid][self.lsan_check_id] = self
         logging.info(self)
 
     def __repr__(self):
-        return f"LSANResult: pid={self.pid}, lsan_check_id: {self.lsan_check_id}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}, leak_bytes={self.leak_bytes}"
+        return f"LSANResult: pid={self.pid}, lsan_check_id: {self.lsan_check_id}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}"
 
 def setup_logging():
     """
@@ -89,7 +84,7 @@ def perf_buffer_poll_thread(bpf):
 
     with bpf_lock:
         # 打开 Perf Buffer 并将回调函数关联起来
-        bpf["alloc_events"].open_perf_buffer(perf_event_callback, page_cnt=2048)
+        bpf["alloc_events"].open_perf_buffer(perf_event_callback, page_cnt=4096)
     
     # 循环轮询 Perf Buffer，直到收到停止信号
     # bcc 会在后台处理事件并调用我们的回调函数
@@ -119,7 +114,7 @@ def polling_alloc_events_with_lsan_results(bpf):
 
     with bpf_lock:
         # 打开 Perf Buffer 并将回调函数关联起来
-        bpf["alloc_events_with_lsan_results"].open_perf_buffer(perf_event_callback)
+        bpf["alloc_events_with_lsan_results"].open_perf_buffer(perf_event_callback, page_cnt=1024)
     
     # 循环轮询 Perf Buffer，直到收到停止信号
     # bcc 会在后台处理事件并调用我们的回调函数
@@ -494,7 +489,7 @@ def update_mem_state(alloc_event):
         mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
         mem_state.append(mem_block)
 
-THREAD_NUM = 16  # 16线程处理
+RAW_DATA_THREAD_NUM = 16  # 16线程处理
 
 # 专门用于处理样本的线程，通过多线程来分散脚本压力
 # @param thread: 本次处理的第n号线程
@@ -503,8 +498,8 @@ THREAD_NUM = 16  # 16线程处理
 def processing_raw_data(thread, bpf):
     try:
         # 根据线程号计算该线程处理的事件范围
-        data_num = len(raw_alloc_events) / THREAD_NUM
-        if thread == THREAD_NUM - 1:
+        data_num = len(raw_alloc_events) / RAW_DATA_THREAD_NUM
+        if thread == RAW_DATA_THREAD_NUM - 1:
             raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
         else:
             raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
@@ -567,14 +562,22 @@ def processing_raw_data(thread, bpf):
                 continue
 
         # 处理带有LSAN结果的分配事件
-        data_num = len(raw_alloc_events_with_lsan_results) / THREAD_NUM
-        if thread == THREAD_NUM - 1:
+        data_num = len(raw_alloc_events_with_lsan_results) / RAW_DATA_THREAD_NUM
+        if thread == RAW_DATA_THREAD_NUM - 1:
             raw_alloc_events_with_lsan_results_to_process = raw_alloc_events_with_lsan_results[int(thread * data_num):]
         else:
             raw_alloc_events_with_lsan_results_to_process = raw_alloc_events_with_lsan_results[int(thread * data_num):int((thread + 1) * data_num)]
 
         for alloc_event_with_lsan_result in raw_alloc_events_with_lsan_results_to_process:
             try:
+                pid = alloc_event_with_lsan_result.pid
+                lsan_check_id = alloc_event_with_lsan_result.lsan_check_id
+                timestamp = alloc_event_with_lsan_result.timestamp
+                # get lsan_result first
+                with lsan_results_lock:
+                    # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
+                    lsan_result = lsan_results.get(pid, {}).get(lsan_check_id, None)
+
                 AllocEvent(
                     pid=alloc_event_with_lsan_result.pid,
                     timestamp=alloc_event_with_lsan_result.timestamp,
@@ -584,6 +587,7 @@ def processing_raw_data(thread, bpf):
                     alloc_site=alloc_event_with_lsan_result.alloc_site,
                     prev_ptr=alloc_event_with_lsan_result.prev_ptr,
                     lsan_check_id=alloc_event_with_lsan_result.lsan_check_id,
+                    raw_leak_bytes=lsan_result.raw_leak_bytes if lsan_result else -1
                 )
 
             except Exception as e:
@@ -596,16 +600,35 @@ def processing_raw_data(thread, bpf):
 
     return
 
-# 专门用于处理样本的线程，通过多线程来分散脚本压力
-# @param thread: 本次处理的第n号线程
-# @param bpf: BPF对象
-# @param f: 日志文件对象
-def processing_alloc_events(thread, bpf, f):
+def calculate_leak_bytes():
+    for process_alloc_events in alloc_events.values():
+        process_alloc_events.sort(key=lambda x: x.timestamp)
+
+    # calculate leak bytes after all the alloc events are sorted, thus ensure the thread safety
+    for pid, process_alloc_events in alloc_events.items():
+        for alloc_event in process_alloc_events:
+            prev_results = [key for key in lsan_results[pid].keys() if key < alloc_event.lsan_check_id]
+            prev_key = max(prev_results) if prev_results else None
+
+            if alloc_event.raw_leak_bytes == -1:  # No lsan result, then set leak_bytes to 0
+                alloc_event.leak_bytes = 0
+            else:
+                if prev_key == None:    # the first alloc event with lsan result
+                    alloc_event.leak_bytes = alloc_event.raw_leak_bytes
+                else:
+                    alloc_event.leak_bytes = alloc_event.raw_leak_bytes - lsan_results[pid][prev_key].raw_leak_bytes
+
+            if alloc_event.lsan_check_id != -1:
+                logging.info(f"leak bytes calculated: pid: {pid}, timestamp: {alloc_event.timestamp}, leak_bytes: {alloc_event.leak_bytes}")
+
+ALLOC_EVENTS_THREAD_NUM = 32  # 32线程处理
+
+def preprocessing_alloc_events(thread, bpf, f):
     # 提取特征
     for pid, process_alloc_events in alloc_events.items():
         # 根据线程号计算该线程处理的事件范围
-        data_num = len(process_alloc_events) / THREAD_NUM
-        if thread == THREAD_NUM - 1:
+        data_num = len(process_alloc_events) / ALLOC_EVENTS_THREAD_NUM
+        if thread == ALLOC_EVENTS_THREAD_NUM - 1:
             events_to_process = process_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
         else:
             events_to_process = process_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
@@ -619,23 +642,47 @@ def processing_alloc_events(thread, bpf, f):
                     else:
                         f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}\n")
 
-                # # simulate mem state after the alloc
-                # update_mem_state(alloc_event)
+                extract_junior_features(alloc_event)
 
-                with lsan_results_lock:
-                    # 如果alloc_event的timestamp有LSAN结果，获取LSAN结果并且训练模型
-                    lsan_result = lsan_results.get(pid, {}).get(alloc_event.lsan_check_id, None)
-                if lsan_result != None:
-                    logging.info(f"leak bytes calculated: pid: {pid}, timestamp: {alloc_event.timestamp}, leak_bytes: {lsan_result.leak_bytes}")
-
-                # 调用新的特征提取函数
-                # 更新leak bytes属性
-                alloc_event.leak_bytes = lsan_result.leak_bytes if lsan_result else 0
-                features = extract_features(alloc_event)
-                
         except Exception as e:
             logging.exception(f"Error processing alloc events for PID {pid}: {e}")
             stop_signal.set()
+
+    return
+
+# 专门用于处理样本的线程，通过多线程来分散脚本压力
+# @param thread: 本次处理的第n号线程
+# @param bpf: BPF对象
+# @param f: 日志文件对象
+def processing_alloc_events(thread, bpf, f):
+    try:
+        for pid, process_junior_features in junior_features.items():
+            # 根据线程号计算该线程处理的事件范围
+            data_num = len(process_junior_features) / ALLOC_EVENTS_THREAD_NUM
+            if thread == ALLOC_EVENTS_THREAD_NUM - 1:
+                junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
+            else:
+                junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):int((thread + 1) * data_num)]
+
+            for epoch in junior_features_to_process:
+                extract_features(pid, epoch)
+            
+    except Exception as e:
+        logging.exception(f"Error processing alloc events for PID {pid}: {e}")
+        stop_signal.set()
+
+    return
+
+# 当多线程processing_alloc_events处理完instantaneous和window特征后，调用该函数单线程进行global特征的提取
+def calculate_global_features():
+    try:
+        for pid in final_features.keys():
+            extract_global_features(pid)
+
+    except Exception as e:
+        logging.exception(f"Error calculating global features: {e}")
+        stop_signal.set()
+        return
 
     return
 
@@ -655,9 +702,10 @@ def trace_alloc_events(bpf):
         alloc_events_log_filename = "alloc_events_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
 
         try:
-            logging.info(f"开始处理分配事件，线程数: {THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
+            logging.info(f"开始处理分配事件，线程数: {RAW_DATA_THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
+            print(f"开始处理分配事件，线程数: {RAW_DATA_THREAD_NUM}，事件总数量: {len(raw_alloc_events)}")
             thread_list = []
-            for thread in range(THREAD_NUM):
+            for thread in range(RAW_DATA_THREAD_NUM):
                 # 创建并启动处理线程
                 processing_thread = threading.Thread(target=processing_raw_data, args=(thread, bpf))
                 processing_thread.start()
@@ -665,22 +713,40 @@ def trace_alloc_events(bpf):
             for thread in thread_list:
                 thread.join()
 
-            logging.info(f"分配事件处理完成，开始单线程排序...")
-            for process_alloc_events in alloc_events.values():
-                process_alloc_events.sort(key=lambda x: x.timestamp)
+            logging.info(f"分配事件处理完成，开始单线程排序和计算leak bytes...")
+            print(f"分配事件处理完成，开始单线程排序和计算leak bytes...")
+            calculate_leak_bytes()
 
-            logging.info(f"排序完成，开始提取特征，线程数: {THREAD_NUM}")
+            logging.info(f"排序完成，开始提取初级特征并组织数据结构，线程数: {ALLOC_EVENTS_THREAD_NUM}")
+            print(f"排序完成，开始提取初级特征并组织数据结构，线程数: {ALLOC_EVENTS_THREAD_NUM}")
             thread_list = []
             with open(alloc_events_log_path + alloc_events_log_filename, "w") as f:
-                for thread in range(THREAD_NUM):
+                for thread in range(ALLOC_EVENTS_THREAD_NUM):
                     # 创建并启动特征提取线程
-                    processing_thread = threading.Thread(target=processing_alloc_events, args=(thread, bpf, f))
+                    processing_thread = threading.Thread(target=preprocessing_alloc_events, args=(thread, bpf, f))
                     processing_thread.start()
                     thread_list.append(processing_thread)
                 for thread in thread_list:
                     thread.join()
 
-                save_feature()
+            logging.info(f"初级特征及数据组织完成，开始提取时序特征， 线程数: {ALLOC_EVENTS_THREAD_NUM}")
+            print(f"初级特征及数据组织完成，开始提取时序特征， 线程数: {ALLOC_EVENTS_THREAD_NUM}")
+            thread_list = []
+            for thread in range(ALLOC_EVENTS_THREAD_NUM):
+                # 创建并启动特征提取线程
+                processing_thread = threading.Thread(target=processing_alloc_events, args=(thread, bpf, f))
+                processing_thread.start()
+                thread_list.append(processing_thread)
+            for thread in thread_list:
+                thread.join()
+
+            logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
+            print(f"时序特征提取完成，开始单线程计算全局特征...")
+            calculate_global_features()
+
+            logging.info(f"时序特征提取完成，开始保存特征数据...")
+            print(f"时序特征提取完成，开始保存特征数据...")
+            save_features()
 
         except Exception as e:
             logging.exception(f"Error processing alloc events: {e}")
@@ -805,41 +871,37 @@ if __name__ == "__main__":
         logging.info("="*60)
         logging.info("开始模型训练...")
         logging.info(f"收集到 {len(final_features)} 个进程的时序特征数据:")
-        for pid, sites in final_features.items():
-            total_epochs = sum(len(epochs) for epochs in sites.values())
-            logging.info(f"  PID {pid}: {len(sites)} 个allocation sites, 总共 {total_epochs} 个时序样本")
-        
-            # 训练基于LSAN标签的模型
-            logging.info("开始训练基于LSAN标签的监督学习模型...详细日志请见model/model_training.log")
-            try:
-                # 训练回归模型（预测泄漏字节数）
-                ## 训练随机森林模型
-                random_forest_model = train_model(
-                    final_features,
-                    test_size=0.2, 
-                    model_type='RandomForest',
-                )
-                
-                ## 训练prophet模型
-                # random_forest_model = train_model(
-                #     final_features,
-                #     test_size=0.2, 
-                #     model_type='Prophet',
-                # )
+        for pid, epochs in final_features.items():
+            logging.info(f"  PID {pid}: 总共 {len(epochs.keys())} 个时序样本")
+            
+        # 训练基于LSAN标签的模型
+        logging.info("开始训练基于LSAN标签的监督学习模型...详细日志请见model/model_training.log")
+        try:
+            # 训练回归模型（预测泄漏字节数）
+            ## 训练随机森林模型
+            random_forest_model = train_model(
+                final_features,
+                test_size=0.2, 
+                model_type='RandomForest',
+            )
+            
+            ## 训练prophet模型
+            # random_forest_model = train_model(
+            #     final_features,
+            #     test_size=0.2, 
+            #     model_type='Prophet',
+            # )
 
-                if random_forest_model:
-                    logging.info("✓ 回归模型训练成功")
-                    logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
-                    logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
-                
-                logging.info("监督学习模型训练完成")
-                
-            except Exception as e:
-                print(f"监督学习模型训练失败，详情见log/sampler_for_training.log")
-                logging.exception(f"监督学习模型训练失败: {e}")
-
-        else:
-            logging.info("无法生成监督学习训练样本")
+            if random_forest_model:
+                logging.info("✓ 回归模型训练成功")
+                logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
+                logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+            
+            logging.info("监督学习模型训练完成")
+            
+        except Exception as e:
+            print(f"监督学习模型训练失败，详情见log/sampler_for_training.log")
+            logging.exception(f"监督学习模型训练失败: {e}")
         
         logging.info("="*60)
         logging.info("所有模型训练完成.")

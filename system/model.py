@@ -96,18 +96,21 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     labels = []
     
     # 获取特征向量，和leak bytes标签
-    for pid, process in all_features.items():
-        for site in process.values():
-            for epoch in site.values():
-                # 区分不同模型的特征向量，Prophet不需要历史依赖特征
-                if model_type == 'RandomForest':
-                    feature_vectors.append([feature for feature_name, feature in epoch.items() if feature_name != 'leak_bytes'])    # 获取epochs的值数组作为特征
-                elif model_type == 'Prophet':
-                    # TODO: Extract features for Prophet model
-                    # feature_vectors.append([feature for feature_name, feature in site.epochs.items() if feature_name in PROPHET_FEATURE_NAMES])  # 聚合特征
-                    pass
+    for pid, epochs in all_features.items():
+        for epoch in epochs.values():
+            # 区分不同模型的特征向量，Prophet不需要历史依赖特征
+            if model_type == 'RandomForest':
+                feature_vectors.append([feature for feature_name, feature in epoch.items() if feature_name != 'leak_bytes'])    # 获取epochs的值数组作为特征
+            elif model_type == 'Prophet':
+                # TODO: Extract features for Prophet model
+                # feature_vectors.append([feature for feature_name, feature in site.epochs.items() if feature_name in PROPHET_FEATURE_NAMES])  # 聚合特征
+                pass
 
-                labels.append(feature for feature_name, feature in epoch.items() if feature_name == 'leak_bytes')  # 使用leak_bytes作为标签
+            labels_result = [feature for feature_name, feature in epoch.items() if feature_name == 'leak_bytes']
+            if labels_result:
+                labels.append(labels_result[0])     # 使用leak_bytes作为标签
+            else:
+                labels.append(0)                    # 如果没有leak_bytes，默认标签为0
     
     if not feature_vectors:
         logging.info("No valid feature vectors extracted")
@@ -121,8 +124,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 分割训练和测试集
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=42, 
-        stratify=y
+        X, y, test_size=test_size, random_state=42 
+        # stratify=y    # stratify attr is not fit for regression tasks
     )
     
     # 特征标准化
