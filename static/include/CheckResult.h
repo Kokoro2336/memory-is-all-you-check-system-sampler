@@ -23,6 +23,7 @@ inline std::string CheckerStatus2String(CheckerStatus status) {
 }
 enum class Error {
     None,
+    NotPointerType,
     NullPtrDereference,
     UseAfterFree,
     DoubleFree,
@@ -37,6 +38,8 @@ inline std::string Error2String(Error error) {
     switch (error) {
         case Error::None:
             return "No Error";
+        case Error::NotPointerType:
+            return "Not a Pointer Type";
         case Error::NullPtrDereference:
             return "Null Pointer Dereference";
         case Error::UseAfterFree:

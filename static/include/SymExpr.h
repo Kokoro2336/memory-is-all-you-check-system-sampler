@@ -3,15 +3,10 @@
 #include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
-#include <utility>
 #include "Def.h"
 
 class MemoryRegion;
 using MemoryRegionPtr = std::shared_ptr<MemoryRegion>;
-
-// 前向声明
-class SymExpr;
-using SymExprPtr = std::shared_ptr<SymExpr>;
 
 // 符号表达式的基类
 class SymExpr {
@@ -55,6 +50,7 @@ inline std::string KindToString(SymExpr::Kind kind) {
     }
 }
 
+using SymExprPtr = std::shared_ptr<SymExpr>;
 template <typename Derived, SymExpr::Kind K>
 class SymExprBase : public SymExpr {
    public:
@@ -279,29 +275,30 @@ class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {
    public:
     enum class State {
         UNKNOWN,    // 未知指针,可能为空可能为其他,需要动态分析
-        CONFIRMED,  // 确认的指针
-        NOTNULL,    // 非空，但是仍然未确定
+        ISNULL,     // 确认空指针
+        CONFIRMED,  // 确认非空的指针
     };
     State state;
     std::string toString() const override;
 
     ~LocSymExpr() override = default;
-    LocSymExpr(std::string name, const MemoryRegionPtr& region,
-               State state = State::CONFIRMED)
-        : SymExprBase(true),
-          state(state),
-          name_(std::move(name)),
-          region_(region) {}
     explicit LocSymExpr(const MemoryRegionPtr& region,
                         State state = State::CONFIRMED)
-        : SymExprBase(true), state(state), name_("Loc"), region_(region) {}
+        : SymExprBase(true), state(state), region_(region) {}
+    LocSymExpr(const LocSymExpr& other, State new_state)
+        : SymExprBase(other.unknown),
+          state(new_state),
+          region_(other.region_) {}
 
-    std::string getName() const { return name_; }
+    bool MayBeNull() const {
+        return state == State::UNKNOWN || state == State::ISNULL;
+    }
+    bool IsNull() const { return state == State::ISNULL; }
+    State getState() const { return state; }
+
     MemoryRegionPtr getRegion() const { return region_; }
-    bool isNull() const { return region_ == nullptr; }
 
    private:
-    std::string name_;
     MemoryRegionPtr region_ = nullptr;
 };
 using LocSymExprPtr = std::shared_ptr<LocSymExpr>;

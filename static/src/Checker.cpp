@@ -14,10 +14,18 @@
 namespace {}
 
 bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
-                              const SymExprPtr& ptr, CheckFlag flags,
+                              const SymExprPtr& symptr, CheckFlag flags,
                               const llvm::Instruction* inst,
                               const SymExprPtr& accessSize) {
-    // 必须检查致命错误（会导致程序崩溃
+    // 检查是不是指针
+    if (!symptr || !symptr->is<LocSymExpr>()) {
+        LOG_ERROR("Pointer expression is not a LocSymExpr: {}",
+                  getInstructionWithDebugInfo(inst));
+        RecordResult(inst, CheckerResult::GenError(Error::NotPointerType));
+        return false;
+    }
+    LocSymExprPtr ptr = std::static_pointer_cast<LocSymExpr>(symptr);
+    // 检查空指针
     auto result = checkNullPtr(ptr);
     if (result.status != CheckerStatus::Success) {
         if (flags & DoubleFreeFlag) {
@@ -25,10 +33,11 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
             return true;
         }
         RecordResult(inst, result);
-        return false;  // 立即返回
+        if (result.status == CheckerStatus::Error)
+            return false;  // 立即返回
     }
 
-    auto region = std::static_pointer_cast<LocSymExpr>(ptr)->getRegion();
+    auto region = ptr->getRegion();
 
     if (flags & UseAfterFreeFlag) {
         auto result = checkUseAfterFree(state, region);
@@ -97,12 +106,16 @@ CheckerResult PtrChecker::checkFree(ProgramState& state,
     return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkNullPtr(const SymExprPtr& locExpr) {
-    if (!getLocFromPtr(locExpr)) {
-        // 如果无法从一个Expr获得一个有效的内存区域，
-        return CheckerResult::GenError(Error::NullPtrDereference);
+CheckerResult PtrChecker::checkNullPtr(const LocSymExprPtr& locExpr) {
+    switch (locExpr->getState()) {
+        [[likely]] case LocSymExpr::State::CONFIRMED:
+            return CheckerResult::GenSuccess();
+        case LocSymExpr::State::UNKNOWN:
+            return CheckerResult::GenWarning(Error::NullPtrDereference);
+        case LocSymExpr::State::ISNULL:
+            return CheckerResult::GenError(Error::NullPtrDereference);
     }
-    return CheckerResult::GenSuccess();
+    return CheckerResult::GenError(Error::NullPtrDereference);
 }
 
 // 检查堆溢出

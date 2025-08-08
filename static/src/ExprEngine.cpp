@@ -2,7 +2,6 @@
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
-#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
@@ -17,7 +16,6 @@
 #include "SymExprManager.h"
 #include "utils.h"
 namespace {
-
 // 统计给定状态的大小
 void logStateSize(const ProgramState::ProgramStatePtr& state) {
     auto env_size = state->getEnvMap().size();
@@ -27,29 +25,6 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
     LOG_DEBUG("Current state size: env={}, store={}, mallocated={}, freed={}",
               env_size, store_size, mallocated_size, freed_size);
 }
-
-// 递归解析DIType获取基本具体类型的大小(字节)
-uint64_t getBaseTypeSize(llvm::DIType* type) {
-    if (!type)
-        return 0;
-    while (auto* derived_type = llvm::dyn_cast<llvm::DIDerivedType>(type)) {
-        type = derived_type->getBaseType();
-        if (!type)
-            return 0;
-    }
-
-    // 现在type时DICompositeType或DIBasicType
-    if (auto* composite_type = llvm::dyn_cast<llvm::DICompositeType>(type)) {
-        // 复合类型，返回其大小
-        return composite_type->getSizeInBits() / 8;  // 转换为字节
-    }
-    if (auto* basic_type = llvm::dyn_cast<llvm::DIBasicType>(type)) {
-        // 基本类型，直接返回大小
-        return basic_type->getSizeInBits() / 8;  // 转换为字节
-    }
-    return 0;
-}
-
 }  // namespace
 
 std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
@@ -344,7 +319,7 @@ void ExprEngine::initializeGlobals() {
                 init_expr = createLoc(func_region);
             } else if (llvm::dyn_cast<llvm::ConstantPointerNull>(initializer)) {
                 // 空指针初始化
-                init_expr = createLoc(nullptr);
+                init_expr = getNullLocExpr();
             } else {
                 // 其他类型初始化 - 可以根据需要扩展
                 init_expr = createVar(nullptr);

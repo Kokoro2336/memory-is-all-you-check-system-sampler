@@ -1,6 +1,8 @@
 #include "TransferVisitor.h"
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Type.h>
 #include <llvm/Support/Casting.h>
 #include <algorithm>
@@ -195,47 +197,18 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
 
     SymExprPtr value_expr = nullptr;
     // check safety
-    auto ptr_expr = ps_->envLookup(ptr);
-    auto ptr_exp = std::dynamic_pointer_cast<LocSymExpr>(ptr_expr);
-
-    if (!ptr_exp) {
-        LOG_ERROR("Pointer expression is not a LocSymExpr: {}",
-                  getInstructionWithDebugInfo(store_inst));
-        return;
-    }
-
-    // switch (ptr_exp->state) {
-    //     [[likely]] case LocSymExpr::State::CONFIRMED:
-    //         break;
-    //     case LocSymExpr::State::UNKNOWN:
-    //         // 报告一个可能为空的错误
-    //         RecordResult(store_inst,
-    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
-    //         [[fallthrough]];
-    //     case LocSymExpr::State::NOTNULL:
-    //         // 第一次Store,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
-    //         LOG_DEBUG("Store to unknown pointer: {}",
-    //                   getInstructionWithDebugInfo(store_inst));
-    //         // 创建一个新的内存区域
-    //         auto region = createSymbolicRegion(nullptr, access_size_expr);
-    //         // 创建一个确定的指针
-    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
-    //         // 绑定到环境
-    //         ps_->envBind(ptr, new_ptr_expr);
-    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
-    //         // 跳过检查
-    //         goto bind;
-    // }
+    const auto ptr_expr = ps_->envLookup(ptr);
 
     if (!PtrChecker::checkStorePtr(*ps_, exprEngine_.getSolver(), ptr_expr,
-                                   store_inst, access_size_expr))
+                                   store_inst, access_size_expr)) {
+        LOG_ERROR("[handleStore] Store pointer check failed");
         return;
-    // 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
-    // bind:
+    }
+    // 如果是空指针，需要特殊绑定空指针
     if (llvm::isa<llvm::ConstantPointerNull>(value)) {
         LOG_WARN("[handleStore] Store null pointer to {}",
                  getInstructionWithDebugInfo(store_inst));
-        value_expr = createLoc(nullptr);
+        value_expr = getNullLocExpr();
     } else {
         // 否则正常绑定
         value_expr = ps_->value2SymExprOrNew(value);
@@ -264,45 +237,15 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
     uint64_t access_size = exprEngine_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = createConst(access_size);
 
-    // 检查指针的有效性
-    auto ptr_exp = std::dynamic_pointer_cast<LocSymExpr>(ptr_expr);
-
-    if (!ptr_exp) {
-        LOG_ERROR("Pointer expression is not a LocSymExpr: {}",
-                  getInstructionWithDebugInfo(load_inst));
+    if (!PtrChecker::checkLoadPtr(*ps_, exprEngine_.getSolver(), ptr_expr,
+                                  load_inst, access_size_expr)) {
+        LOG_ERROR("[handleLoad] Load pointer check failed");
         return;
     }
 
-    // switch (ptr_exp->state) {
-    //     [[likely]] case LocSymExpr::State::CONFIRMED:
-    //         break;
-    //     case LocSymExpr::State::UNKNOWN:
-    //         // 报告一个可能为空的错误
-    //         RecordResult(load_inst,
-    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
-    //         [[fallthrough]];
-    //     case LocSymExpr::State::NOTNULL:
-    //         // 第一次Load,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
-    //         LOG_DEBUG("Load from unknown pointer: {}",
-    //                   getInstructionWithDebugInfo(load_inst));
-    //         // 创建一个新的内存区域
-    //         auto region = createSymbolicRegion(nullptr, access_size_expr);
-    //         // 创建一个确定的指针
-    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
-    //         // 绑定到环境
-    //         ps_->envBind(ptr, new_ptr_expr);
-    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
-    //         // 跳过检查
-    //         goto load;
-    // }
-
-    if (!PtrChecker::checkLoadPtr(*ps_, exprEngine_.getSolver(), ptr_expr,
-                                  load_inst, access_size_expr))
-        return;
-    // load:
-    // Load the value from the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
     auto loc_expr = ps_->storeLookup(loc);
+
     if (!loc_expr) {
         CheckerResult result =
             CheckerResult::GenWarning(Error::LoadFromUninitializedMemory);
@@ -345,7 +288,6 @@ void TransferVisitor::visitICmpInst(llvm::ICmpInst& i) {
     Value* lhs = icmp_inst->getOperand(0);
     Value* rhs = icmp_inst->getOperand(1);
     CompareSymExpr::Op op = ConvertICmpPredicate(icmp_inst->getPredicate());
-
     auto lhs_expr = ps_->value2SymExprOrNew(lhs);
     auto rhs_expr = ps_->value2SymExprOrNew(rhs);
 
@@ -379,55 +321,24 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
     // Get the base pointer
     auto* ptr = gep_inst->getPointerOperand();
     auto ptr_expr = ps_->envLookup(ptr);
-    // 检查是否为未知指针
-    auto ptr_loc = std::dynamic_pointer_cast<LocSymExpr>(ptr_expr);
-    if (!ptr_loc) {
-        LOG_ERROR("Pointer expression is not a LocSymExpr: {}",
-                  getInstructionWithDebugInfo(gep_inst));
+
+    auto ptr_exp = std::dynamic_pointer_cast<LocSymExpr>(ptr_expr);
+    if (!ptr_exp) {
+        LOG_ERROR(
+            "[handleGetElementPtrInst] Pointer operand is not a LocSymExpr");
         return;
     }
-
-    // 处理未知指针状态
-    // switch (ptr_loc->state) {
-    //     case LocSymExpr::State::UNKNOWN:
-    //         // 报告可能的空指针访问
-    //         RecordResult(gep_inst,
-    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
-    //         [[fallthrough]];
-    //     case LocSymExpr::State::NOTNULL: {
-    //         // 通过GEP操作确定指针状态 - 基于基类型大小
-    //         LOG_DEBUG("GEP on unknown pointer: {}",
-    //                   getInstructionWithDebugInfo(gep_inst));
-
-    //         // 关键：使用GEP的基类型大小，而不是偏移量
-    //         auto* base_type = gep_inst->getSourceElementType();
-    //         uint64_t base_type_size =
-    //             exprEngine_.DL.getTypeStoreSize(base_type);
-    //         auto size_expr = createConst(base_type_size);
-
-    //         // 创建一个新的确定内存区域
-    //         auto region = createSymbolicRegion(nullptr, size_expr);
-    //         LOG_INFO("bind pointer {} to new region with size {}",
-    //                  ptr->getName().str(), size_expr->toString());
-
-    //         // 创建确定的指针表达式
-    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
-
-    //         // 更新原指针的绑定
-    //         ps_->envBind(ptr, new_ptr_expr);
-    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
-
-    //         // 现在按照确定指针处理GEP
-    //         goto process_confirmed_pointer;
-    //     }
-    //     case LocSymExpr::State::CONFIRMED:
-    //         // 正常的确定指针处理
-    //         break;
-    // }
-
-    if (!PtrChecker::checkPointer(*ps_, exprEngine_.getSolver(), ptr_expr,
-                                  BaseFlag, gep_inst))
-        return;
+    // 检查空指针
+    switch (ptr_exp->getState()) {
+        case LocSymExpr::State::ISNULL:
+            LOG_ERROR("[handleGetElementPtrInst] Pointer is null: {}",
+                      getInstructionWithDebugInfo(gep_inst));
+            // 直接绑定空指针
+            ps_->envBind(gep_inst, getNullLocExpr());
+            return;
+        default:
+            break;
+    }
 
     // process_confirmed_pointer:
     // Get the base location
@@ -475,8 +386,8 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
 
     auto size_expr = createConst(element_size);
     auto element_region = createElementRegion(base_loc, offset_expr, size_expr);
-    // 创建新的位置表达式并绑定
-    auto loc_expr = createLoc(element_region);
+    // 新的指针继承原指针的状态
+    auto loc_expr = createLoc(element_region, ptr_exp->getState());
     ps_->envBind(gep_inst, loc_expr);
 }
 void TransferVisitor::visitSExtInst(llvm::SExtInst& i) {
@@ -740,7 +651,7 @@ void TransferVisitor::visitSelectInst(llvm::SelectInst& i) {
         LOG_WARN("[handleSelectInst] Select condition is not feasible: {}",
                  cond_expr->toString());
         // 如果条件不可行，绑定一个未定义的值
-        ps_->envBind(select_inst, createLoc(nullptr));
+        ps_->envBind(select_inst, createVar(select_inst));
     }
 }
 

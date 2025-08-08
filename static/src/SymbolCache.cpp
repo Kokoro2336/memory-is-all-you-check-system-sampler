@@ -142,7 +142,7 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
 }
 
 z3::expr SymbolCache::getZ3(const LocSymExprPtr& expr) {
-    if (expr->isNull()) {
+    if (!expr->getRegion()) {
         return getStaticNum(0);  // 如果是null，返回0
     }
     return getStaticNum(expr->getRegion()->id);

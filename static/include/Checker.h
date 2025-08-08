@@ -91,7 +91,7 @@ class PtrChecker {
     static CheckerResult checkFree(ProgramState& state,
                                    const MemoryRegionPtr& region);
 
-    static CheckerResult checkNullPtr(const SymExprPtr& locExpr);
+    static CheckerResult checkNullPtr(const LocSymExprPtr& locExpr);
 
     static CheckerResult recursiveCheckHeapOverflow(
         Solver& solver, const MemoryRegionPtr& region,
