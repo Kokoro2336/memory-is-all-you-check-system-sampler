@@ -23,6 +23,8 @@ class ExprEngine {
 
     std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
 
+    auto& getSolver() { return solver_; }
+
     friend class TransferVisitor;
 
    private:
@@ -56,7 +58,6 @@ class ExprEngine {
         workList_.emplace(state, callStack, workState);
     }
     // 现在Solver由WorkList管理
-    Solver& getSolver() { return solver_; }
     bool isFeasible(const SymExprPtr& expr) {
         return solver_.checkFeasible(expr);
     }

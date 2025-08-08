@@ -72,6 +72,14 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
     z3::expr left_expr = getZ3Expr(expr->getLhs());
     z3::expr right_expr = getZ3Expr(expr->getRhs());
 
+    // 如果是bool则转换成int
+    if (left_expr.is_bool()) {
+        left_expr = ctx_.int_val(left_expr.is_true() ? 1 : 0);
+    }
+    // if (right_expr.is_bool()) {
+    //     right_expr = ctx_.int_val(right_expr.is_true() ? 1 : 0);
+    // }
+
     switch (expr->getOp()) {
         case BinarySymExpr::Op::Add:
             return left_expr + right_expr;
@@ -81,7 +89,7 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
             return left_expr * right_expr;
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
-        case BinarySymExpr::Op::And:
+        // case BinarySymExpr::Op::And:
         //     return left_expr & right_expr;
         // case BinarySymExpr::Op::Or:
         //     return left_expr | right_expr;

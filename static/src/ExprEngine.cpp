@@ -2,6 +2,7 @@
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
@@ -25,6 +26,28 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
     auto freed_size = state->getFreedRegions().size();
     LOG_DEBUG("Current state size: env={}, store={}, mallocated={}, freed={}",
               env_size, store_size, mallocated_size, freed_size);
+}
+
+// 递归解析DIType获取基本具体类型的大小(字节)
+uint64_t getBaseTypeSize(llvm::DIType* type) {
+    if (!type)
+        return 0;
+    while (auto* derived_type = llvm::dyn_cast<llvm::DIDerivedType>(type)) {
+        type = derived_type->getBaseType();
+        if (!type)
+            return 0;
+    }
+
+    // 现在type时DICompositeType或DIBasicType
+    if (auto* composite_type = llvm::dyn_cast<llvm::DICompositeType>(type)) {
+        // 复合类型，返回其大小
+        return composite_type->getSizeInBits() / 8;  // 转换为字节
+    }
+    if (auto* basic_type = llvm::dyn_cast<llvm::DIBasicType>(type)) {
+        // 基本类型，直接返回大小
+        return basic_type->getSizeInBits() / 8;  // 转换为字节
+    }
+    return 0;
 }
 
 }  // namespace
@@ -172,7 +195,7 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
 
 ProgramState::ProgramStatePtr ExprEngine::initializeFunctionParameters(
     llvm::Function* func, const ProgramState::ProgramStatePtr& state) const {
-    // main函数特殊处理
+
     if (func->getName() == "main") {
         // main函数的参数通常是argc和argv
         if (func->arg_size() == 2) {
@@ -186,8 +209,6 @@ ProgramState::ProgramStatePtr ExprEngine::initializeFunctionParameters(
             auto new_state = state->addConstraint(constraint);
 
             new_state->envBind(argc, argc_expr);
-            // argv - 指针类型，绑定一个未知指针和一个最小的区域
-            // argv 指向的区域的大小为 argc * sizeof(char*)
             auto region = createSymbolicRegion(
                 nullptr, createBinary(createBinary(argc_expr, createConst(1),
                                                    BinarySymExprOp::Add),
@@ -203,13 +224,37 @@ ProgramState::ProgramStatePtr ExprEngine::initializeFunctionParameters(
         }
         return state;
     }
+    // 首先尝试获得调试信息
+    llvm::DISubprogram* sp = func->getSubprogram();
+    llvm::DISubroutineType* func_type =
+        sp ? llvm::dyn_cast<llvm::DISubroutineType>(sp->getType()) : nullptr;
+    llvm::DITypeRefArray param_types =
+        func_type ? func_type->getTypeArray() : llvm::DITypeRefArray();
+
     for (auto& arg : func->args()) {
         // 为每个参数创建未知符号
         SymExprPtr init_expr = nullptr;
         auto* arg_type = arg.getType();
         if (llvm::isa<llvm::PointerType>(arg_type)) {
+            uint64_t pointed_size = 1;
+            // 尝试通过调试信息获取指针指向类型的大小
+            if (param_types.size() > arg.getArgNo() + 1) {
+                llvm::DIType* arg_di_type = param_types[arg.getArgNo() + 1];
+                if (auto* derived_type =
+                        llvm::dyn_cast<llvm::DIDerivedType>(arg_di_type)) {
+                    auto* base_type = derived_type->getBaseType();
+                    pointed_size = getBaseTypeSize(base_type);
+                } else {
+                    pointed_size = getBaseTypeSize(arg_di_type);
+                }
+            }
+            LOG_INFO(
+                "Function {} parameter {} is a pointer, "
+                "using pointed type size = {}",
+                func->getName().str(), arg.getName().str(), pointed_size);
             // 绑定一个未知指针和一个最小的区域
-            auto region = createSymbolicRegion(nullptr, createConst(1));
+            auto region =
+                createSymbolicRegion(nullptr, createConst(pointed_size));
             init_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
             LOG_DEBUG("Initialize pointer parameter: {} as unknown pointer",
                       arg.getName().str());

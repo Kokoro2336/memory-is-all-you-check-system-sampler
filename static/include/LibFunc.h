@@ -10,12 +10,11 @@
 #include <functional>
 #include <map>
 #include <string>
-#include "ProgramState.h"
-#include "Solver.h"
+#include "ExprEngine.h"
 
 // 函数模型处理器类型
 using FunctionModelHandler = std::function<void(
-    llvm::CallInst*, ProgramState::ProgramStatePtr&, Solver& solver)>;
+    llvm::CallInst*, ProgramState::ProgramStatePtr&, ExprEngine& solver)>;
 
 class FunctionModelManager {
    public:
@@ -26,7 +25,7 @@ class FunctionModelManager {
 
     // 处理函数调用
     bool handleCall(llvm::CallInst* call, ProgramState::ProgramStatePtr& state,
-                    Solver& solver);
+                    ExprEngine& engine);
 
    private:
     FunctionModelManager();  // 单例模式
