@@ -204,34 +204,34 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
         return;
     }
 
-    switch (ptr_exp->state) {
-        [[likely]] case LocSymExpr::State::CONFIRMED:
-            break;
-        case LocSymExpr::State::UNKNOWN:
-            // 报告一个可能为空的错误
-            RecordResult(store_inst,
-                         CheckerResult::GenWarning(Error::NullPtrDereference));
-            [[fallthrough]];
-        case LocSymExpr::State::NOTNULL:
-            // 第一次Store,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
-            LOG_DEBUG("Store to unknown pointer: {}",
-                      getInstructionWithDebugInfo(store_inst));
-            // 创建一个新的内存区域
-            auto region = createSymbolicRegion(nullptr, access_size_expr);
-            // 创建一个确定的指针
-            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
-            // 绑定到环境
-            ps_->envBind(ptr, new_ptr_expr);
-            ptr_expr = new_ptr_expr;  // 更新指针表达式
-            // 跳过检查
-            goto bind;
-    }
+    // switch (ptr_exp->state) {
+    //     [[likely]] case LocSymExpr::State::CONFIRMED:
+    //         break;
+    //     case LocSymExpr::State::UNKNOWN:
+    //         // 报告一个可能为空的错误
+    //         RecordResult(store_inst,
+    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
+    //         [[fallthrough]];
+    //     case LocSymExpr::State::NOTNULL:
+    //         // 第一次Store,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
+    //         LOG_DEBUG("Store to unknown pointer: {}",
+    //                   getInstructionWithDebugInfo(store_inst));
+    //         // 创建一个新的内存区域
+    //         auto region = createSymbolicRegion(nullptr, access_size_expr);
+    //         // 创建一个确定的指针
+    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
+    //         // 绑定到环境
+    //         ps_->envBind(ptr, new_ptr_expr);
+    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
+    //         // 跳过检查
+    //         goto bind;
+    // }
 
     if (!PtrChecker::checkStorePtr(*ps_, exprEngine_.getSolver(), ptr_expr,
                                    store_inst, access_size_expr))
         return;
-// 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
-bind:
+    // 如果value为ptr null,则绑定的值为一个没有MemoryRegion的LocSymexpr
+    // bind:
     if (llvm::isa<llvm::ConstantPointerNull>(value)) {
         LOG_WARN("[handleStore] Store null pointer to {}",
                  getInstructionWithDebugInfo(store_inst));
@@ -273,33 +273,33 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
         return;
     }
 
-    switch (ptr_exp->state) {
-        [[likely]] case LocSymExpr::State::CONFIRMED:
-            break;
-        case LocSymExpr::State::UNKNOWN:
-            // 报告一个可能为空的错误
-            RecordResult(load_inst,
-                         CheckerResult::GenWarning(Error::NullPtrDereference));
-            [[fallthrough]];
-        case LocSymExpr::State::NOTNULL:
-            // 第一次Load,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
-            LOG_DEBUG("Load from unknown pointer: {}",
-                      getInstructionWithDebugInfo(load_inst));
-            // 创建一个新的内存区域
-            auto region = createSymbolicRegion(nullptr, access_size_expr);
-            // 创建一个确定的指针
-            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
-            // 绑定到环境
-            ps_->envBind(ptr, new_ptr_expr);
-            ptr_expr = new_ptr_expr;  // 更新指针表达式
-            // 跳过检查
-            goto load;
-    }
+    // switch (ptr_exp->state) {
+    //     [[likely]] case LocSymExpr::State::CONFIRMED:
+    //         break;
+    //     case LocSymExpr::State::UNKNOWN:
+    //         // 报告一个可能为空的错误
+    //         RecordResult(load_inst,
+    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
+    //         [[fallthrough]];
+    //     case LocSymExpr::State::NOTNULL:
+    //         // 第一次Load,我们延迟初始化这个指针，并且认为这个指针指向的地址大小就是本次访问的大小
+    //         LOG_DEBUG("Load from unknown pointer: {}",
+    //                   getInstructionWithDebugInfo(load_inst));
+    //         // 创建一个新的内存区域
+    //         auto region = createSymbolicRegion(nullptr, access_size_expr);
+    //         // 创建一个确定的指针
+    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
+    //         // 绑定到环境
+    //         ps_->envBind(ptr, new_ptr_expr);
+    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
+    //         // 跳过检查
+    //         goto load;
+    // }
 
     if (!PtrChecker::checkLoadPtr(*ps_, exprEngine_.getSolver(), ptr_expr,
                                   load_inst, access_size_expr))
         return;
-load:
+    // load:
     // Load the value from the location pointed to by ptr
     auto loc = getLocFromPtr(ptr_expr);
     auto loc_expr = ps_->storeLookup(loc);
@@ -388,48 +388,48 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
     }
 
     // 处理未知指针状态
-    switch (ptr_loc->state) {
-        case LocSymExpr::State::UNKNOWN:
-            // 报告可能的空指针访问
-            RecordResult(gep_inst,
-                         CheckerResult::GenWarning(Error::NullPtrDereference));
-            [[fallthrough]];
-        case LocSymExpr::State::NOTNULL: {
-            // 通过GEP操作确定指针状态 - 基于基类型大小
-            LOG_DEBUG("GEP on unknown pointer: {}",
-                      getInstructionWithDebugInfo(gep_inst));
+    // switch (ptr_loc->state) {
+    //     case LocSymExpr::State::UNKNOWN:
+    //         // 报告可能的空指针访问
+    //         RecordResult(gep_inst,
+    //                      CheckerResult::GenWarning(Error::NullPtrDereference));
+    //         [[fallthrough]];
+    //     case LocSymExpr::State::NOTNULL: {
+    //         // 通过GEP操作确定指针状态 - 基于基类型大小
+    //         LOG_DEBUG("GEP on unknown pointer: {}",
+    //                   getInstructionWithDebugInfo(gep_inst));
 
-            // 关键：使用GEP的基类型大小，而不是偏移量
-            auto* base_type = gep_inst->getSourceElementType();
-            uint64_t base_type_size =
-                exprEngine_.DL.getTypeStoreSize(base_type);
-            auto size_expr = createConst(base_type_size);
+    //         // 关键：使用GEP的基类型大小，而不是偏移量
+    //         auto* base_type = gep_inst->getSourceElementType();
+    //         uint64_t base_type_size =
+    //             exprEngine_.DL.getTypeStoreSize(base_type);
+    //         auto size_expr = createConst(base_type_size);
 
-            // 创建一个新的确定内存区域
-            auto region = createSymbolicRegion(nullptr, size_expr);
-            LOG_INFO("bind pointer {} to new region with size {}",
-                     ptr->getName().str(), size_expr->toString());
+    //         // 创建一个新的确定内存区域
+    //         auto region = createSymbolicRegion(nullptr, size_expr);
+    //         LOG_INFO("bind pointer {} to new region with size {}",
+    //                  ptr->getName().str(), size_expr->toString());
 
-            // 创建确定的指针表达式
-            auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
+    //         // 创建确定的指针表达式
+    //         auto new_ptr_expr = createLoc(region, LocSymExpr::State::CONFIRMED);
 
-            // 更新原指针的绑定
-            ps_->envBind(ptr, new_ptr_expr);
-            ptr_expr = new_ptr_expr;  // 更新指针表达式
+    //         // 更新原指针的绑定
+    //         ps_->envBind(ptr, new_ptr_expr);
+    //         ptr_expr = new_ptr_expr;  // 更新指针表达式
 
-            // 现在按照确定指针处理GEP
-            goto process_confirmed_pointer;
-        }
-        case LocSymExpr::State::CONFIRMED:
-            // 正常的确定指针处理
-            break;
-    }
+    //         // 现在按照确定指针处理GEP
+    //         goto process_confirmed_pointer;
+    //     }
+    //     case LocSymExpr::State::CONFIRMED:
+    //         // 正常的确定指针处理
+    //         break;
+    // }
 
     if (!PtrChecker::checkPointer(*ps_, exprEngine_.getSolver(), ptr_expr,
                                   BaseFlag, gep_inst))
         return;
 
-process_confirmed_pointer:
+    // process_confirmed_pointer:
     // Get the base location
     auto base_loc = getLocFromPtr(ptr_expr);
     auto base_size = base_loc->size;

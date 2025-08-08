@@ -60,6 +60,7 @@ struct WorkItem {
         return false;
     }
 
+    auto& getCallStack() const { return callStack; }
     ProgramState::ProgramStatePtr& getState() { return state; }
     llvm::BasicBlock* getBB() const { return workState.BB; }
     llvm::BasicBlock::iterator& getNextIt() { return workState.nextIt; }
