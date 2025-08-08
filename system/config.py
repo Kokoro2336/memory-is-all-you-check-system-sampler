@@ -1,3 +1,5 @@
+import signal
+
 LARGE_BLOCK_THRESHOLD = 1024
 
 # define alloc types
@@ -8,7 +10,9 @@ FREE = 3
 OTHER = 4
 
 # define epoch length
-EPOCH = 1000_000  # 1 milisecond as an epoch
+EPOCH = 10_000_000  # 1 milisecond as an epoch
+# define lsan check signal
+LSAN_CHECK_SIGNAL = signal.SIGRTMIN + 1
 
 alloc_types = [
     "MALLOC",

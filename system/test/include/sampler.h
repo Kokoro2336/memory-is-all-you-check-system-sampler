@@ -28,6 +28,7 @@
 extern "C" {
 #endif
 
+#define CHECK_CIRCLE 10000000
 /* 
  * Declaration of the initialization function. The implementation will be in a 
  * separate .c/.cpp file and linked with the final executable.
@@ -48,7 +49,6 @@ struct alloc_ctx {
     void* prev_ptr;     /* 上一个分配的指针 (用于 realloc) */
     size_t size;        /* 存储 malloc 的 size 参数 */
     u64 timestamp;      /* 入口时间戳 */
-    long lsan_check_id; /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 #ifdef __cplusplus
@@ -119,6 +119,7 @@ struct alloc_ctx {
 
 /* LSAN detection signal (SIGRTMIN+1 = 35) */
 #define LSAN_DETECTION_SIGNAL (SIGRTMIN+1)
+#define CHECK_CIRCLE 10000000
 
 typedef unsigned long int u64;
 typedef unsigned int u32;
@@ -130,20 +131,20 @@ struct process_info {
     u64 pid;
     u64 start_timestamp;
     char comm[256]; /* 进程名称 */
+    int is_end; /* 是否结束 */
 };
 
 struct alloc_ctx {
     void* prev_ptr;     /* 上一个分配的指针 (用于 realloc) */
     size_t size;        /* 存储 malloc 的 size 参数 */
     u64 timestamp;      /* 入口时间戳 */
-    long lsan_check_id; /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 struct lsan_result {
     u32 pid;
     u32 processed;  /* 0: 未处理, 1: 已处理 */
     u64 leak_bytes;
-    long lsan_check_id;     /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
+    long lsan_check_epoch;     /* LSAN检查ID，用于标识LSAN检查事件，传递给signal handler */
 };
 
 /* 信号处理相关的全局变量 */
@@ -152,6 +153,7 @@ extern volatile sig_atomic_t lsan_running;
 
 /* Function declarations */
 uint64_t get_monotonic_ns(void);
+long calculate_lsan_check_epoch(u64 current_timestamp, u64 process_start_timestamp);
 int set_target_process(void);
 int set_process_lsan_running(int state);
 int set_process_terminated(void);

@@ -25,6 +25,8 @@ alloc_events_list_lock = threading.Lock()
 final_features_lock = threading.Lock()
 # lock for alloc_sites
 junior_features_lock = threading.Lock()
+# lock for processes
+processes_lock = threading.Lock()
 
 class AllocSite(object):
     def __init__(self, addr, alloc_type, pid, start_timestamp):
@@ -40,30 +42,15 @@ class AllocSite(object):
         return f"AllocSite(addr={self.addr}, alloc_type={self.alloc_type}, pid={self.pid}, alloc_count={self.alloc_count}, free_count={self.free_count}, alloc_size={self.alloc_size}, free_size={self.free_size})"
 
 class AllocEvent:
-    def __init__(self, alloc_event=None, **kwargs):
-        if alloc_event is not None:
-            # 原有的初始化方式
-            self.pid = alloc_event.pid
-            self.size = alloc_event.size
-            self.addr = alloc_event.addr
-            self.timestamp = alloc_event.timestamp
-            self.alloc_type = alloc_event.alloc_type
-            self.prev_ptr = alloc_event.prev_ptr  # for realloc, this is the previous pointer
-        else:
-            # 新的关键字参数初始化方式
-            self.pid = kwargs.get('pid', 0)
-            self.size = kwargs.get('size', 0)
-            self.addr = kwargs.get('addr', 0)
-            self.timestamp = kwargs.get('timestamp', 0)
-            self.alloc_type = kwargs.get('alloc_type', MALLOC)
-            self.prev_ptr = kwargs.get('prev_ptr', 0)
-            self.lsan_check_id = kwargs.get('lsan_check_id', -1)  # LSAN检查ID
+    def __init__(self, **kwargs):
+        # 新的关键字参数初始化方式
+        self.pid = kwargs.get('pid', 0)
+        self.size = kwargs.get('size', 0)
+        self.addr = kwargs.get('addr', 0)
+        self.timestamp = kwargs.get('timestamp', 0)
+        self.alloc_type = kwargs.get('alloc_type', MALLOC)
+        self.prev_ptr = kwargs.get('prev_ptr', 0)
             
-            # leak bytes 应当为“距离上一次检测新增的泄漏”
-            self.raw_leak_bytes = kwargs.get('raw_leak_bytes', -1)
-            self.leak_bytes = 0
-            # self.alloc_site = kwargs.get('alloc_site', None)  # 关联的AllocSite对象
-
         with alloc_events_list_lock:
             if self.pid not in alloc_events.keys():
                 alloc_events[self.pid] = []
@@ -141,7 +128,7 @@ def extract_instantaneous_features(pid, current_epoch):
     
     return features
 
-def extract_window_features(pid, current_epoch, window_size=8):
+def extract_window_features(pid, current_epoch, window_size=7):
     try:
         # record the current window size
         BEST_PARAMETERS['window_size'] = window_size
@@ -346,7 +333,6 @@ def extract_junior_features(alloc_event: AllocEvent):
                     "size_free": 0,
                     # ?
                     "lifetime_free": 0,
-                    "leak_bytes": 0,
                 }
         
             # 更新epoch数据
@@ -356,9 +342,6 @@ def extract_junior_features(alloc_event: AllocEvent):
             else:
                 current_process[current_epoch]["num_frees"] += 1
                 current_process[current_epoch]["size_free"] += alloc_event.size
-
-            current_process[current_epoch]["leak_bytes"] += alloc_event.leak_bytes
-            current_process[current_epoch]["lsan_check_id"] = alloc_event.lsan_check_id
         
     except Exception as e:
         logging.exception("Error in extract_junior_features")

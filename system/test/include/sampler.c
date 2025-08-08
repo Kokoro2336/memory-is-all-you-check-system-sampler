@@ -238,9 +238,31 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     }
 
     u64 alloc_timestamp = ctx_data.timestamp;
-    long lsan_check_id = ctx_data.lsan_check_id;  // 获取LSAN检查ID
     printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
     close(lsan_processing_event_map_fd);
+    
+    /* 获取进程信息以计算epoch */
+    u64 current_timestamp = get_monotonic_ns();
+    long lsan_check_epoch = 0;  // 默认epoch
+    
+    /* 打开target_processes BPF map获取进程启动时间 */
+    int target_processes_map_fd = bpf_obj_get("/sys/fs/bpf/target_processes");
+    if (target_processes_map_fd >= 0) {
+        u64 pid_key = (u64)pid;
+        struct process_info proc_info;
+        int proc_lookup_result = bpf_map_lookup_elem(target_processes_map_fd, &pid_key, &proc_info);
+        if (proc_lookup_result == 0) {
+            /* 计算epoch */
+            lsan_check_epoch = calculate_lsan_check_epoch(current_timestamp, proc_info.start_timestamp);
+            printf("Process start_timestamp: %lu, current: %lu, calculated epoch: %ld\n", 
+                   proc_info.start_timestamp, current_timestamp, lsan_check_epoch);
+        } else {
+            printf("Warning: Failed to lookup process info for epoch calculation: %s\n", strerror(errno));
+        }
+        close(target_processes_map_fd);
+    } else {
+        printf("Warning: Failed to open target_processes map for epoch calculation: %s\n", strerror(errno));
+    }
     
     /* 打开lsan_output BPF map */
     int lsan_output_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_output");
@@ -258,7 +280,7 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
         .pid = (uint32_t)pid,
         .processed = 0,  /* 标记为未处理 */
         .leak_bytes = (uint64_t)leak_bytes,
-        .lsan_check_id = lsan_check_id  /* 使用从上下文中获取的LSAN检查ID */
+        .lsan_check_epoch = lsan_check_epoch  /* 使用计算出的LSAN检查epoch */
     };
 
     int ret = bpf_map_update_elem(lsan_output_map_fd, &alloc_timestamp, &result, BPF_ANY);
@@ -271,10 +293,10 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
     
     if (ret != 0) {
         printf("Warning: Failed to update lsan_output map: %s\n", strerror(errno));
-        printf("LSAN result noted (BPF update failed): PID=%d, leak_bytes=%ld\n", pid, leak_bytes);
+        printf("LSAN result noted (BPF update failed): PID=%d, leak_bytes=%ld, epoch=%ld\n", pid, leak_bytes, lsan_check_epoch);
     } else {
-        printf("LSAN result written to BPF map: PID=%d, leak_bytes=%ld, timestamp=%lu\n", 
-               pid, leak_bytes, alloc_timestamp);
+        printf("LSAN result written to BPF map: PID=%d, leak_bytes=%ld, timestamp=%lu, epoch=%ld\n", 
+               pid, leak_bytes, alloc_timestamp, lsan_check_epoch);
     }
 }
 
@@ -413,6 +435,23 @@ uint64_t get_monotonic_ns(void) {
     return ((uint64_t)ts.tv_sec * 1000000000ULL) + (uint64_t)ts.tv_nsec;
 }
 
+/* 计算LSAN检查epoch - 基于进程启动时间和当前时间的差值除以CHECK_CIRCLE */
+long calculate_lsan_check_epoch(u64 current_timestamp, u64 process_start_timestamp) {
+    if (current_timestamp < process_start_timestamp) {
+        fprintf(stderr, "Warning: Current timestamp (%lu) is less than process start timestamp (%lu)\n", 
+                current_timestamp, process_start_timestamp);
+        return 0;
+    }
+    
+    u64 elapsed_ns = current_timestamp - process_start_timestamp;
+    long epoch = (long)(elapsed_ns / CHECK_CIRCLE);
+    
+    printf("LSAN epoch calculation: elapsed_ns=%lu, CHECK_CIRCLE=%d, epoch=%ld\n", 
+           elapsed_ns, CHECK_CIRCLE, epoch);
+    
+    return epoch;
+}
+
 int set_target_process(void) {
     /* 获取锁以防止竞态条件 */
     int lock_fd = acquire_process_lock();
@@ -457,6 +496,7 @@ int set_target_process(void) {
     struct process_info process_i = {
         .pid = (u64) pid,
         .start_timestamp = (u64) get_monotonic_ns(),
+        .is_end = 0  /* 初始化为未结束状态 */
     };
     
     /* Copy process name to the comm field */
