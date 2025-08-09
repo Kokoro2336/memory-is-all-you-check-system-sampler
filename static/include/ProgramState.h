@@ -7,7 +7,6 @@
 #include <unordered_set>
 #include "BindMap.h"
 #include "Checker.h"
-#include "Def.h"
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "Solver.h"
@@ -45,7 +44,6 @@ class ProgramState {
     explicit ProgramState(const ProgramStatePtr& parent)
         : parent_(parent),
           constraintHead_(parent->constraintHead_),
-          mallocatedRegions_(parent->mallocatedRegions_),
           freedRegions_(parent->freedRegions_),
           dataLayout_(parent->dataLayout_) {}
 
@@ -65,8 +63,13 @@ class ProgramState {
         // 更新约束
         new_state->constraintHead_ = constraintHead_;
         // 合并 malloced 和 freed 区域
-        new_state->mallocatedRegions_.insert(mallocatedRegions_.begin(),
-                                             mallocatedRegions_.end());
+        for (const auto& region : mallocatedRegions_) {
+            // 如果逃逸了就合并
+            if (escapedMemRegions_.contains(region) &&
+                !freedRegions_.contains(region)) {
+                new_state->mallocatedRegions_.insert(region);
+            }
+        }
         new_state->freedRegions_.insert(freedRegions_.begin(),
                                         freedRegions_.end());
         return new_state;
@@ -143,6 +146,9 @@ class ProgramState {
     }
     const std::set<MemoryRegionPtr>& getEscapedMemRegions() const {
         return escapedMemRegions_;
+    }
+    bool checkEscaped(const MemoryRegionPtr& region) const {
+        return escapedMemRegions_.contains(region);
     }
     // 清除所有 "死" 符号，这些符号不应该被合并到父状态中
     void cleanDeadSymbols(llvm::Value* ret);

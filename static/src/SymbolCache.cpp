@@ -76,9 +76,9 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
     if (left_expr.is_bool()) {
         left_expr = ctx_.int_val(left_expr.is_true() ? 1 : 0);
     }
-    // if (right_expr.is_bool()) {
-    //     right_expr = ctx_.int_val(right_expr.is_true() ? 1 : 0);
-    // }
+    if (right_expr.is_bool()) {
+        right_expr = ctx_.int_val(right_expr.is_true() ? 1 : 0);
+    }
 
     switch (expr->getOp()) {
         case BinarySymExpr::Op::Add:
@@ -142,7 +142,7 @@ z3::expr SymbolCache::getZ3(const CompareSymExprPtr& expr) {
 }
 
 z3::expr SymbolCache::getZ3(const LocSymExprPtr& expr) {
-    if (expr->isNull()) {
+    if (!expr->getRegion()) {
         return getStaticNum(0);  // 如果是null，返回0
     }
     return getStaticNum(expr->getRegion()->id);

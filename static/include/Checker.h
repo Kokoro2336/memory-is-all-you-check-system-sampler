@@ -16,6 +16,7 @@
 #include "CheckResult.h"
 #include "Solver.h"
 #include "SymExpr.h"
+#include "WorkItemState.h"
 
 class ProgramState;
 
@@ -43,45 +44,57 @@ class PtrChecker {
     static bool checkPointer(ProgramState& state, Solver& solver,
                              const SymExprPtr& ptr, CheckFlag flags,
                              const llvm::Instruction* inst,
+                             const CallStack_t& currentCallStack,
                              const SymExprPtr& accessSize = nullptr);
 
     // 内存泄漏检测接口
-    static bool checkMemoryLeak(ProgramState& state);
+    static bool checkMemoryLeak(ProgramState& state, const CallStack_t& stack);
 
     // 针对具体指令类型的便捷检查方法
     static bool checkLoadPtr(ProgramState& state, Solver& solver,
                              const SymExprPtr& ptr,
                              const llvm::Instruction* inst,
+                             const CallStack_t& currentCallStack,
+
                              const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, solver, ptr, LoadFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, LoadFlag, inst,
+                            currentCallStack, accessSize);
     }
 
     static bool checkStorePtr(ProgramState& state, Solver& solver,
                               const SymExprPtr& ptr,
                               const llvm::Instruction* inst,
+                              const CallStack_t& currentCallStack,
                               const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, solver, ptr, StoreFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, StoreFlag, inst,
+                            currentCallStack, accessSize);
     }
 
     static bool checkFreePtr(ProgramState& state, Solver& solver,
                              const SymExprPtr& ptr,
                              const llvm::Instruction* inst,
+                             const CallStack_t& currentCallStack,
                              const SymExprPtr& accessSize = nullptr) {
-        return checkPointer(state, solver, ptr, FreeFlag, inst, accessSize);
+        return checkPointer(state, solver, ptr, FreeFlag, inst,
+                            currentCallStack, accessSize);
     }
 
     // 检查memcpy的特殊检测器
     static bool checkMemcpy(ProgramState& state, Solver& solver,
                             const SymExprPtr& dest, const SymExprPtr& src,
                             const llvm::Instruction* inst,
+                            const CallStack_t& currentCallStack,
                             const SymExprPtr& accessSize = nullptr) {
-        return (checkMemcpyWithOnePtr(state, solver, dest, inst, accessSize) &&
-                checkMemcpyWithOnePtr(state, solver, src, inst, accessSize));
+        return (checkMemcpyWithOnePtr(state, solver, dest, inst,
+                                      currentCallStack, accessSize) &&
+                checkMemcpyWithOnePtr(state, solver, src, inst,
+                                      currentCallStack, accessSize));
     }
 
     static bool checkMemcpyWithOnePtr(ProgramState& state, Solver& solver,
                                       const SymExprPtr& ptr,
                                       const llvm::Instruction* inst,
+                                      const CallStack_t& currentCallStack,
                                       const SymExprPtr& accessSize = nullptr);
 
     // 各类具体检查方法
@@ -91,7 +104,7 @@ class PtrChecker {
     static CheckerResult checkFree(ProgramState& state,
                                    const MemoryRegionPtr& region);
 
-    static CheckerResult checkNullPtr(const SymExprPtr& locExpr);
+    static CheckerResult checkNullPtr(const LocSymExprPtr& locExpr);
 
     static CheckerResult recursiveCheckHeapOverflow(
         Solver& solver, const MemoryRegionPtr& region,

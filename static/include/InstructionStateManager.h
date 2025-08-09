@@ -11,10 +11,12 @@
 #pragma once
 
 #include <llvm/IR/Instruction.h>
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include "InstructionState.h"
 #include "Log.h"
+#include "WorkItemState.h"
 
 class InstructionStateManager {
    public:
@@ -56,6 +58,32 @@ class InstructionStateManager {
         }
         return &it->second;
     }
+    size_t getCallStackId(const CallStack_t& stack) {
+        // 如果调用栈为空，返回一个特殊ID，比如0
+        if (stack.empty()) {
+            return 0;
+        }
+        // 检查该调用栈是否已经存在
+        auto it = callStackToIdMap_.find(stack);
+        if (it != callStackToIdMap_.end()) {
+            return it->second;
+        }
+        // 如果不存在，则添加新的调用栈
+        size_t new_id = callStacks_.size();
+        callStacks_.push_back(stack);
+        callStackToIdMap_[stack] = new_id;
+        return new_id;
+    }
+
+    // 新增：根据ID获取调用栈
+    const CallStack_t& getCallStackById(size_t id) const {
+        if (id >= callStacks_.size()) {
+            // 返回一个静态的空vector以避免越界
+            static const std::vector<CallFrame> EMPTYSTACK;
+            return EMPTYSTACK;
+        }
+        return callStacks_[id];
+    }
 
    private:
     InstructionStateManager() = default;
@@ -72,9 +100,13 @@ class InstructionStateManager {
 
     std::unordered_map<const llvm::Instruction*, InstructionState>
         instructionStates_;
+    std::vector<std::vector<CallFrame>> callStacks_ = {{}};  // ID 0 永远是空栈
+    std::map<std::vector<CallFrame>, size_t> callStackToIdMap_;
 };
 
 #define RecordEXE(inst) \
     InstructionStateManager::getInstance().recordInstructionExecution(inst)
 #define RecordResult(inst, result) \
     InstructionStateManager::getInstance().recordInstructionResult(inst, result)
+#define getCallStackId(stack) \
+    InstructionStateManager::getInstance().getCallStackId(stack)

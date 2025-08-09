@@ -14,24 +14,38 @@
 namespace {}
 
 bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
-                              const SymExprPtr& ptr, CheckFlag flags,
+                              const SymExprPtr& symptr, CheckFlag flags,
                               const llvm::Instruction* inst,
+                              const CallStack_t& currentCallStack,
                               const SymExprPtr& accessSize) {
-    // 必须检查致命错误（会导致程序崩溃
+    // 检查是不是指针
+    size_t stack_id = getCallStackId(currentCallStack);
+    if (!symptr || !symptr->is<LocSymExpr>()) {
+        LOG_ERROR("Pointer expression is not a LocSymExpr: {}",
+                  getInstructionWithDebugInfo(inst));
+        RecordResult(inst,
+                     CheckerResult::GenError(Error::NotPointerType, stack_id));
+        return false;
+    }
+    LocSymExprPtr ptr = std::static_pointer_cast<LocSymExpr>(symptr);
+    // 检查空指针
     auto result = checkNullPtr(ptr);
+    result.callStackID = stack_id;
     if (result.status != CheckerStatus::Success) {
         if (flags & DoubleFreeFlag) {
             // Free NULL 是安全的，直接返回正确即可
             return true;
         }
         RecordResult(inst, result);
-        return false;  // 立即返回
+        if (result.status == CheckerStatus::Error)
+            return false;  // 立即返回
     }
 
-    auto region = std::static_pointer_cast<LocSymExpr>(ptr)->getRegion();
+    auto region = ptr->getRegion();
 
     if (flags & UseAfterFreeFlag) {
         auto result = checkUseAfterFree(state, region);
+        result.callStackID = stack_id;
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -42,6 +56,7 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
 
     if (flags & DoubleFreeFlag) {
         auto result = checkFree(state, region);
+        result.callStackID = stack_id;
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -52,6 +67,7 @@ bool PtrChecker::checkPointer(ProgramState& state, Solver& solver,
 
     if (flags & HeapOverflowFlag) {
         auto result = recursiveCheckHeapOverflow(solver, region, accessSize);
+        result.callStackID = stack_id;
         if (result.status != CheckerStatus::Success) {
             RecordResult(inst, result);
         }
@@ -97,12 +113,17 @@ CheckerResult PtrChecker::checkFree(ProgramState& state,
     return CheckerResult::GenSuccess();
 }
 
-CheckerResult PtrChecker::checkNullPtr(const SymExprPtr& locExpr) {
-    if (!getLocFromPtr(locExpr)) {
-        // 如果无法从一个Expr获得一个有效的内存区域，
-        return CheckerResult::GenError(Error::NullPtrDereference);
+CheckerResult PtrChecker::checkNullPtr(const LocSymExprPtr& locExpr) {
+    switch (locExpr->getState()) {
+        [[likely]] case LocSymExpr::State::CONFIRMED:
+            return CheckerResult::GenSuccess();
+        case LocSymExpr::State::UNBIND:
+        case LocSymExpr::State::UNKNOWN:
+            return CheckerResult::GenWarning(Error::NullPtrDereference);
+        case LocSymExpr::State::ISNULL:
+            return CheckerResult::GenError(Error::NullPtrDereference);
     }
-    return CheckerResult::GenSuccess();
+    return CheckerResult::GenError(Error::NullPtrDereference);
 }
 
 // 检查堆溢出
@@ -166,8 +187,9 @@ CheckerResult PtrChecker::recursiveCheckHeapOverflow(
 bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state, Solver& solver,
                                        const SymExprPtr& ptr,
                                        const llvm::Instruction* inst,
+                                       const CallStack_t& stack,
                                        const SymExprPtr& accessSize) {
-    if (!checkPointer(state, solver, ptr, UseAfterFreeFlag, inst)) {
+    if (!checkPointer(state, solver, ptr, UseAfterFreeFlag, inst, stack)) {
         return false;  // 如果源指针检查失败，直接返回
     }
     // memcpy如果检测数组溢出应该只需要检查相对最原始指针的偏移
@@ -176,7 +198,10 @@ bool PtrChecker::checkMemcpyWithOnePtr(ProgramState& state, Solver& solver,
     auto result = checkBaseRegionHeapOverflow(
         solver, std::static_pointer_cast<LocSymExpr>(ptr)->getRegion(),
         accessSize);
+
     if (result.status != CheckerStatus::Success) {
+        size_t id = getCallStackId(stack);
+        result.callStackID = id;
         RecordResult(inst, result);
     }
     if (result.status == CheckerStatus::Error) {
@@ -236,9 +261,11 @@ CheckerResult PtrChecker::checkBaseRegionHeapOverflow(
     return CheckerResult::GenSuccess();
 }
 
-bool PtrChecker::checkMemoryLeak(ProgramState& state) {
+bool PtrChecker::checkMemoryLeak(ProgramState& state,
+                                 const CallStack_t& stack) {
     // 检查内存泄漏
     bool has_leak = false;
+    size_t id = getCallStackId(stack);
     for (const auto& region : state.getMallocedRegions()) {
         auto symbolic_region =
             std::dynamic_pointer_cast<SymbolicRegion>(region);
@@ -247,10 +274,12 @@ bool PtrChecker::checkMemoryLeak(ProgramState& state) {
                 "Memory leak check failed: region is not a SymbolicRegion");
             continue;  // 如果不是SymbolicRegion，跳过检查
         }
-        // 检查被分配的内存区域是否被释放
-        if (!state.checkFreed(symbolic_region)) {
+        // 如果分配的内存没有标记为释放或者逃逸
+        if (!state.checkFreed(symbolic_region) &&
+            !state.checkEscaped(symbolic_region)) {
             // 如果没有被释放，记录内存泄漏
             auto result = CheckerResult::GenWarning(Error::MemoryLeak);
+            result.callStackID = id;
             RecordResult(symbolic_region->allocInst,
                          result);  // 传入nullptr表示没有特定指令
             LOG_WARN("Memory leak detected: {}", symbolic_region->toString());

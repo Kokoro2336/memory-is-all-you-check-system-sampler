@@ -41,6 +41,17 @@ struct hash<std::pair<UnarySymExprOp, unsigned int>> {
         return h1 ^ (h2 << 1);
     }
 };
+
+template <>
+struct hash<std::pair<MemoryRegion*, LocSymExpr::State>> {
+    size_t operator()(
+        const std::pair<MemoryRegion*, LocSymExpr::State>& key) const {
+        size_t h1 = std::hash<MemoryRegion*>{}(key.first);
+        size_t h2 = std::hash<LocSymExpr::State>{}(key.second);
+        return h1 ^ (h2 << 1);
+    }
+};
+
 }  // namespace std
 
 // 全局单例的工厂类，拥有缓存与化简功能
@@ -103,26 +114,47 @@ class SymExprManager {
         return unary_expr;
     }
 
-    // 创建指针表达式
+    // 根据地址创建指针表达式
     LocSymExprPtr createLoc(
         const MemoryRegionPtr& region,
         LocSymExpr::State state = LocSymExpr::State::CONFIRMED) {
-        if (!region) {
+        if (!region || state == LocSymExpr::State::ISNULL) {
             // 返回空指针
-            return std::make_shared<LocSymExpr>(nullptr);
+            return nullLocExpr_;
         }
-        auto it = locCache_.find(region.get());
+        auto key = std::make_pair(region.get(), state);
+        auto it = locCache_.find(key);
         if (it != locCache_.end())
             return it->second;
         auto expr = std::make_shared<LocSymExpr>(region, state);
-        locCache_[region.get()] = expr;
+        locCache_[key] = expr;
         return expr;
     }
+    // 根据另一个LocSymExpr创建新的LocSymExpr(用于改变指针状态，例如确定指针非空or空)
+    LocSymExprPtr createLoc(
+        const LocSymExprPtr& other,
+        LocSymExpr::State new_state = LocSymExpr::State::CONFIRMED) {
+
+        // 如果原始就是空指针，不管怎么样都返回空指针
+        if (!other || other->IsNull()) {
+            return nullLocExpr_;
+        }
+        // 如果状态变化了，创建一个新的LocSymExpr
+        auto key = std::make_pair(other->getRegion().get(), new_state);
+        auto it = locCache_.find(key);
+        if (it != locCache_.end())
+            return it->second;
+        auto expr = std::make_shared<LocSymExpr>(*other, new_state);
+        locCache_[key] = expr;
+        return expr;
+    }
+    LocSymExprPtr getNullLocExpr() const { return nullLocExpr_; }
 
    private:
     using BinaryKey = std::tuple<BinarySymExpr::Op, IdType, IdType>;
     using CompareKey = std::tuple<CompareSymExpr::Op, IdType, IdType>;
     using UnaryKey = std::pair<UnarySymExprOp, IdType>;
+    using LocKey = std::pair<MemoryRegion*, LocSymExpr::State>;
 
     // 传入不能化简的lhs和rhs，缓存或拿取BinarySym
     SymExprPtr getBinary(const SymExprPtr& lhs, const SymExprPtr& rhs,
@@ -148,8 +180,10 @@ class SymExprManager {
     std::unordered_map<ConstType, SymExprPtr> constCache_;
     std::unordered_map<BinaryKey, SymExprPtr> binaryCache_;
     std::unordered_map<CompareKey, SymExprPtr> compareCache_;
-    std::unordered_map<MemoryRegion*, LocSymExprPtr> locCache_;
+    std::unordered_map<LocKey, LocSymExprPtr> locCache_;
     std::unordered_map<UnaryKey, SymExprPtr> unaryCache_;
+    std::shared_ptr<LocSymExpr> nullLocExpr_ =
+        std::make_shared<LocSymExpr>(nullptr, LocSymExpr::State::ISNULL);
 };
 #define SYM_EXPR_MANAGER SymExprManager::getInstance()
 
@@ -175,6 +209,14 @@ inline SymExprPtr createLoc(
     const MemoryRegionPtr& region,
     LocSymExpr::State state = LocSymExpr::State::CONFIRMED) {
     return SYM_EXPR_MANAGER.createLoc(region, state);
+}
+inline LocSymExprPtr createLoc(
+    const LocSymExprPtr& other,
+    LocSymExpr::State new_state = LocSymExpr::State::CONFIRMED) {
+    return SYM_EXPR_MANAGER.createLoc(other, new_state);
+}
+inline LocSymExprPtr getNullLocExpr() {
+    return SYM_EXPR_MANAGER.getNullLocExpr();
 }
 inline SymExprPtr createUnary(const SymExprPtr& expr, UnarySymExprOp op) {
     return SYM_EXPR_MANAGER.createUnary(expr, op);

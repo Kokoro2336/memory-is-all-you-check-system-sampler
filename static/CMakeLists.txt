@@ -19,6 +19,7 @@ target_link_libraries(MyStaticLib PUBLIC
     ${llvm_libs}
     z3
     spdlog::spdlog
+    nlohmann_json::nlohmann_json
 )
 
 # main程序

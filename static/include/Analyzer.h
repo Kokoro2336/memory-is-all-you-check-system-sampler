@@ -18,7 +18,8 @@
 
 #include <fstream>   // 新增: 用于文件输出流
 #include <iostream>  // 新增: 用于控制台输出 (std::cout, std::cerr)
-#include <string>    // 新增: 用于文件路径
+#include <nlohmann/json.hpp>
+#include <string>  // 新增: 用于文件路径
 
 #define StateManager InstructionStateManager::getInstance()
 namespace llvm {
@@ -26,6 +27,8 @@ class Instruction;
 class Function;
 class Module;
 }  // namespace llvm
+
+using json = nlohmann::json;
 
 // MetadataType
 enum class MetadataType {
@@ -37,8 +40,10 @@ enum class MetadataType {
 
 class Analyzer {
    public:
-    explicit Analyzer(const std::string& output_filepath = "")
+    explicit Analyzer(const std::string& output_filepath = "",
+                      const std::string& json_output_filepath = "")
         : output_filepath_(output_filepath),
+          json_output_filepath_(json_output_filepath),
           out_ptr_(&std::cout) {  // 默认指向 std::cout
         if (!output_filepath_.empty()) {
             owned_fout_.open(output_filepath_);
@@ -53,8 +58,6 @@ class Analyzer {
             owned_fout_.close();
         }
     }
-
-    static std::string generateInstructionReport(const llvm::Instruction* I);
 
     bool generateFunctionReport(const llvm::Function* F);
 
@@ -85,12 +88,43 @@ class Analyzer {
         }
     }
 
+    void generateJsonReport(const llvm::Module& M) {
+        if (json_output_filepath_.empty()) {
+            return;
+        }
+        json report_json;
+        for (const auto& f : M) {
+            if (f.isDeclaration()) {
+                continue;  // 跳过声明函数
+            }
+            auto json = generateJsonReportForFunction(&f);
+            if (json.is_null()) {
+                continue;  // 如果没有错误或警告，跳过
+            }
+            report_json[f.getName().str()] = json;
+        }
+
+        std::ofstream json_file(json_output_filepath_);
+        if (!json_file.is_open()) {
+            std::cerr << "Error opening JSON output file: "
+                      << json_output_filepath_ << std::endl;
+            return;
+        }
+        json_file << report_json.dump(4);  // 美化输出
+        json_file.close();
+    }
+
     static void setCaredErrors(const std::vector<std::string>& error_names);
 
    private:
     std::string output_filepath_;  // 存储输出文件路径
-    std::ofstream owned_fout_;     // 如果使用文件输出，则由此对象管理文件流
-    std::ostream* out_ptr_;  // 指向实际的输出流 (owned_fout_ 或 std::cout)
+    std::string json_output_filepath_;
+    std::ofstream owned_fout_;  // 如果使用文件输出，则由此对象管理文件流
+    std::ostream* out_ptr_;     // 指向实际的输出流 (owned_fout_ 或 std::cout)
+
+    static json generateInstructionJson(const llvm::Instruction* I);
+    static json generateJsonReportForFunction(const llvm::Function* F);
+    static std::string generateInstructionReport(const llvm::Instruction* I);
 
     static void addMetadataToInstruction(llvm::Instruction*,
                                          llvm::LLVMContext&);

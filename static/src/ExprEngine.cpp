@@ -2,7 +2,6 @@
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
-#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
@@ -15,9 +14,9 @@
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
+#include "WorkItemState.h"
 #include "utils.h"
 namespace {
-
 // 统计给定状态的大小
 void logStateSize(const ProgramState::ProgramStatePtr& state) {
     auto env_size = state->getEnvMap().size();
@@ -27,29 +26,6 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
     LOG_DEBUG("Current state size: env={}, store={}, mallocated={}, freed={}",
               env_size, store_size, mallocated_size, freed_size);
 }
-
-// 递归解析DIType获取基本具体类型的大小(字节)
-uint64_t getBaseTypeSize(llvm::DIType* type) {
-    if (!type)
-        return 0;
-    while (auto* derived_type = llvm::dyn_cast<llvm::DIDerivedType>(type)) {
-        type = derived_type->getBaseType();
-        if (!type)
-            return 0;
-    }
-
-    // 现在type时DICompositeType或DIBasicType
-    if (auto* composite_type = llvm::dyn_cast<llvm::DICompositeType>(type)) {
-        // 复合类型，返回其大小
-        return composite_type->getSizeInBits() / 8;  // 转换为字节
-    }
-    if (auto* basic_type = llvm::dyn_cast<llvm::DIBasicType>(type)) {
-        // 基本类型，直接返回大小
-        return basic_type->getSizeInBits() / 8;  // 转换为字节
-    }
-    return 0;
-}
-
 }  // namespace
 
 std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
@@ -163,25 +139,30 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
 
     // 获取函数入口基本块
     auto* entry_block = &func->getEntryBlock();
+    CallStack_t entry_callstack{
+        CallFrame{.callState = WorkItemState(),
+                  .callInst = nullptr,
+                  .functionName = func->getName().str()}};
 
     // 将入口点添加到工作列表
-    workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block, func);
+    workList_.emplace(entry_state, entry_callstack, entry_block, func);
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
     int step = 1000;
     while (!workList_.empty() && --step > 0) {
-        auto item = workList_.pop();
+        currentItem_ = workList_.pop();
         // 统计当前状态的大小
         // logStateSize(item.getState());
         // if constexpr (std::is_same_v<TieredDFSWorkList, decltype(workList_)>) {
         //     LOG_DEBUG("Covered blocks: {}", workList_.getCoveredBlocks());
         // }
 
-        auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
-        if (l && l->getHeader() == item.getBB()) {
-            processLoopHeader(item, l);
+        auto* l = getLoopInfo(currentItem_.getCurrFunc())
+                      .getLoopFor(currentItem_.getBB());
+        if (l && l->getHeader() == currentItem_.getBB()) {
+            processLoopHeader(currentItem_, l);
         } else {
-            processWorkItem(item);
+            processWorkItem(currentItem_);
         }
     }
 
@@ -344,7 +325,7 @@ void ExprEngine::initializeGlobals() {
                 init_expr = createLoc(func_region);
             } else if (llvm::dyn_cast<llvm::ConstantPointerNull>(initializer)) {
                 // 空指针初始化
-                init_expr = createLoc(nullptr);
+                init_expr = getNullLocExpr();
             } else {
                 // 其他类型初始化 - 可以根据需要扩展
                 init_expr = createVar(nullptr);

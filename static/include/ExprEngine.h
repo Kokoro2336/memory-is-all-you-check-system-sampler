@@ -24,6 +24,7 @@ class ExprEngine {
     std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
 
     auto& getSolver() { return solver_; }
+    auto& getCurrentItem() const { return currentItem_; }
 
     friend class TransferVisitor;
 
@@ -48,13 +49,12 @@ class ExprEngine {
     void initializeGlobals();
 
     void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack, llvm::BasicBlock* bb,
+                 const CallStack_t& callStack, llvm::BasicBlock* bb,
                  llvm::Function* currFunc, const int loopHeaderVisitCount = 0) {
         workList_.emplace(state, callStack, bb, currFunc, loopHeaderVisitCount);
     }
     void addWork(const ProgramState::ProgramStatePtr& state,
-                 const WorkItem::CallStack_t& callStack,
-                 const WorkItemState& workState) {
+                 const CallStack_t& callStack, const WorkItemState& workState) {
         workList_.emplace(state, callStack, workState);
     }
     // 现在Solver由WorkList管理

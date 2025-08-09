@@ -10,6 +10,7 @@
 #include <vector>
 #include "Log.h"
 #include "MemRegionManager.h"
+#include "MemoryRegion.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
 
@@ -54,20 +55,21 @@ SymExprPtr ProgramState::value2SymExprOrNew(llvm::Value* V) {
 void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
     std::set<const llvm::Value*> live_symbols;
 
-    // 1. 全局变量
-    for (const auto& [value, sym] : env_.getMap()) {
-        if (llvm::isa<llvm::GlobalValue>(value)) {
-            LOG_INFO("Marking global variable {} as live",
-                     value->getName().str());
-            live_symbols.insert(value);
-            if (sym->is<LocSymExpr>()) {
-                auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);
+    // 1. 全局变量 对全局变量的store都是应该保留的，并且，如果把指针存到全局变量里了，指针指向的内存也逃逸
+    for (const auto& [dest_region, src_sym] : store_.getMap()) {
+        if (dest_region && dest_region->is<MemoryRegion::Kind::Global>()) {
+            // 如果store的是全局变量
+            markEscaping(dest_region);
+            if (src_sym->is<LocSymExpr>()) {
+                // 如果是指针，标记其区域为逃逸
+                auto loc_sym = std::static_pointer_cast<LocSymExpr>(src_sym);
                 if (loc_sym->getRegion()) {
                     markEscaping(loc_sym->getRegion());
                 }
             }
         }
     }
+
     // 2. 函数返回值
     if (ret) {
         live_symbols.insert(ret);
@@ -107,6 +109,7 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
             it = env_map.erase(it);  // 删除死符号
         }
     }
+
     auto& store_map = store_.getMap();
     for (auto it = store_map.begin(); it != store_map.end();) {
         if (live_regions.contains(it->first)) {
@@ -114,6 +117,9 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
         } else {
             it = store_map.erase(it);  // 删除死区域
         }
+    }
+    for (const auto& region : live_regions) {
+        markEscaping(region);
     }
 }
 
