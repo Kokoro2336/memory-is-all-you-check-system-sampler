@@ -7,7 +7,6 @@
 #include <unordered_set>
 #include "BindMap.h"
 #include "Checker.h"
-#include "Def.h"
 #include "Log.h"
 #include "MemoryRegion.h"
 #include "Solver.h"

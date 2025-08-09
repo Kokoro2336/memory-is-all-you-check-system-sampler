@@ -8,9 +8,10 @@
 
 #include <llvm/IR/Instruction.h>
 #include <llvm/Support/raw_ostream.h>
+#include <set>
 #include <string>
-#include <unordered_map>
 #include "CheckResult.h"
+#include "ErrorInstance.h"
 #include "utils.h"
 
 // 为 ErrorType 提供 std::hash 特化 (如果 ErrorType 是 enum class)
@@ -29,9 +30,7 @@ struct InstructionState {
     std::string instStr;
     unsigned executionCount = 0;
     // 统计每种错误类型的出现次数
-    std::unordered_map<Error, unsigned int> errorCounts;
-    // 统计每种警告类型的出现次数
-    std::unordered_map<Error, unsigned int> warningCounts;
+    std::set<ErrorInstance> results;
 
     explicit InstructionState(const llvm::Instruction* instruction)
         : inst(instruction) {
@@ -47,41 +46,14 @@ struct InstructionState {
 
     // 记录一个检查结果
     void recordResult(const CheckerResult& result) {
-        if (result.status == CheckerStatus::Error) {
-            errorCounts[result.error]++;
-
-        } else if (result.status == CheckerStatus::Warning) {
-            warningCounts[result.error]++;
+        // CheckerResult 现在需要包含 callStackId
+        if (result.status == CheckerStatus::Error ||
+            result.status == CheckerStatus::Warning) {
+            // emplace 会直接用参数构造 ErrorInstance 并插入 set
+            results.emplace(result.error, result.callStackID);
         }
     }
 
-    // 获取特定错误类型的总次数
-    unsigned getTotalErrorCount() const {
-        unsigned total = 0;
-        for (const auto& pair : errorCounts) {
-            total += pair.second;
-        }
-        return total;
-    }
-
-    // 获取特定警告类型的总次数
-    unsigned getTotalWarningCount() const {
-        unsigned total = 0;
-        for (const auto& pair : warningCounts) {
-            total += pair.second;
-        }
-        return total;
-    }
-
-    // 获取特定错误类型的次数
-    unsigned getSpecificErrorCount(Error type) const {
-        auto it = errorCounts.find(type);
-        return (it != errorCounts.end()) ? it->second : 0;
-    }
-
-    // 获取特定警告类型的次数
-    unsigned getSpecificWarningCount(Error type) const {
-        auto it = warningCounts.find(type);
-        return (it != warningCounts.end()) ? it->second : 0;
-    }
+    // 提供对所有结果的访问
+    const std::set<ErrorInstance>& getResults() const { return results; }
 };

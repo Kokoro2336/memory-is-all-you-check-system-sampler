@@ -14,6 +14,7 @@
 #include "ProgramState.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
+#include "WorkItemState.h"
 #include "utils.h"
 namespace {
 // 统计给定状态的大小
@@ -138,25 +139,30 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
 
     // 获取函数入口基本块
     auto* entry_block = &func->getEntryBlock();
+    CallStack_t entry_callstack{
+        CallFrame{.callState = WorkItemState(),
+                  .callInst = nullptr,
+                  .functionName = func->getName().str()}};
 
     // 将入口点添加到工作列表
-    workList_.emplace(entry_state, WorkItem::CallStack_t{}, entry_block, func);
+    workList_.emplace(entry_state, entry_callstack, entry_block, func);
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
     int step = 1000;
     while (!workList_.empty() && --step > 0) {
-        auto item = workList_.pop();
+        currentItem_ = workList_.pop();
         // 统计当前状态的大小
         // logStateSize(item.getState());
         // if constexpr (std::is_same_v<TieredDFSWorkList, decltype(workList_)>) {
         //     LOG_DEBUG("Covered blocks: {}", workList_.getCoveredBlocks());
         // }
 
-        auto* l = getLoopInfo(item.getCurrFunc()).getLoopFor(item.getBB());
-        if (l && l->getHeader() == item.getBB()) {
-            processLoopHeader(item, l);
+        auto* l = getLoopInfo(currentItem_.getCurrFunc())
+                      .getLoopFor(currentItem_.getBB());
+        if (l && l->getHeader() == currentItem_.getBB()) {
+            processLoopHeader(currentItem_, l);
         } else {
-            processWorkItem(item);
+            processWorkItem(currentItem_);
         }
     }
 

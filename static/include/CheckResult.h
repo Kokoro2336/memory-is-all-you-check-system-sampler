@@ -61,19 +61,21 @@ inline std::string Error2String(Error error) {
 
 struct CheckerResult {
 
+    size_t callStackID = 0;
     CheckerStatus status;
     Error error;
 
-    CheckerResult(CheckerStatus s, Error err) : status(s), error(err) {}
+    CheckerResult(CheckerStatus s, Error err, size_t callStackID)
+        : callStackID(callStackID), status(s), error(err) {}
 
     static CheckerResult GenSuccess() {
-        return CheckerResult(CheckerStatus::Success, Error::None);
+        return CheckerResult(CheckerStatus::Success, Error::None, 0);
     }
-    static CheckerResult GenWarning(Error err) {
-        return CheckerResult(CheckerStatus::Warning, err);
+    static CheckerResult GenWarning(Error err, size_t callStackID = 0) {
+        return CheckerResult(CheckerStatus::Warning, err, callStackID);
     }
-    static CheckerResult GenError(Error err) {
-        return CheckerResult(CheckerStatus::Error, err);
+    static CheckerResult GenError(Error err, size_t callStackID = 0) {
+        return CheckerResult(CheckerStatus::Error, err, callStackID);
     }
 
     std::string toString() const {

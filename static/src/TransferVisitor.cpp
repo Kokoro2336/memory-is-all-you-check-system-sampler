@@ -200,8 +200,9 @@ void TransferVisitor::visitStoreInst(llvm::StoreInst& i) {
     // check safety
     const auto ptr_expr = ps_->envLookup(ptr);
 
-    if (!PtrChecker::checkStorePtr(*ps_, exprEngine_.getSolver(), ptr_expr,
-                                   store_inst, access_size_expr)) {
+    if (!PtrChecker::checkStorePtr(
+            *ps_, exprEngine_.getSolver(), ptr_expr, store_inst,
+            exprEngine_.getCurrentItem().getCallStack(), access_size_expr)) {
         LOG_ERROR("[handleStore] Store pointer check failed");
         return;
     }
@@ -238,8 +239,9 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
     uint64_t access_size = exprEngine_.DL.getTypeStoreSize(value_type);
     auto access_size_expr = createConst(access_size);
 
-    if (!PtrChecker::checkLoadPtr(*ps_, exprEngine_.getSolver(), ptr_expr,
-                                  load_inst, access_size_expr)) {
+    if (!PtrChecker::checkLoadPtr(
+            *ps_, exprEngine_.getSolver(), ptr_expr, load_inst,
+            exprEngine_.getCurrentItem().getCallStack(), access_size_expr)) {
         LOG_ERROR("[handleLoad] Load pointer check failed");
         return;
     }
@@ -455,7 +457,8 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     // 避免多次递归调用，查找调用栈，如果同名函数数目>2，则终止分析
 
     auto count = std::ranges::count_if(cs, [&callee](const CallFrame& frame) {
-        return frame.callInst->getCalledFunction() == callee;
+        return frame.callInst ? (frame.callInst->getCalledFunction() == callee)
+                              : false;
     });
 
     if (count > 2) {
@@ -464,13 +467,6 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
         return;  // 避免递归调用
     }
 
-    // if (std::ranges::find_if(cs, [&callee](const CallFrame& frame) {
-    //         return frame.callInst->getCalledFunction() == callee;
-    //     }) != cs.end()) {
-    //     LOG_WARN("Recursive call detected, skipping inline analysis for {}",
-    //              callee->getName().str());
-    //     return;  // 避免递归调用
-    // }
     // 创建一个全新的空状态
     auto callee_state = std::make_shared<ProgramState>(ps_);
     // 2) 绑定参数
@@ -507,17 +503,19 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     auto* ret = &i;
     ProgramState::ProgramStatePtr ps = currentItem_->state;
     if (currentItem_->callStack.empty()) {
-        return;  // 没有调用栈帧，无法处理返回
+        return;
     }
     // 1) 弹出调用帧
     auto frame = currentItem_->callStack.back();
-    CLOG_INFO("Process return : {} ",
-              frame.callInst->getFunction()->getName().str());
-    currentItem_->callStack.pop_back();
     // 2) 获取返回值
     auto* ret_value = ret->getReturnValue();
     ps->cleanDeadSymbols(ret_value);
-    PtrChecker::checkMemoryLeak(*ps);
+    PtrChecker::checkMemoryLeak(*ps, currentItem_->getCallStack());
+    if (!frame.callInst) {
+        // 从初始函数中返回
+        return;
+    }
+    currentItem_->callStack.pop_back();
     auto new_state = ps->mergeToParent();
     if (ret_value) {
         new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));

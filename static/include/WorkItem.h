@@ -2,38 +2,11 @@
 
 #include <llvm/IR/BasicBlock.h>
 #include "ProgramState.h"
+#include "WorkItemState.h"
 #include "config.h"
-
-struct WorkItemState {
-    llvm::BasicBlock* BB;
-    llvm::BasicBlock::iterator nextIt;
-    llvm::Function* currFunc = nullptr;
-    int loopHeaderVisitCount = 0;
-
-    WorkItemState(llvm::BasicBlock* bb, llvm::BasicBlock::iterator it,
-                  llvm::Function* currFunc, int cnt = 0)
-        : BB(bb), nextIt(it), currFunc(currFunc), loopHeaderVisitCount(cnt) {}
-    explicit WorkItemState(llvm::BasicBlock* bb, llvm::Function* currFunc,
-                           int cnt = 0)
-        : BB(bb),
-          nextIt(bb->begin()),
-          currFunc(currFunc),
-          loopHeaderVisitCount(cnt) {}
-    WorkItemState() {
-        BB = nullptr;
-        currFunc = nullptr;
-        loopHeaderVisitCount = 0;
-    }
-};
-
-struct CallFrame {
-    WorkItemState callState;
-    llvm::CallInst* callInst;
-};
 
 struct WorkItem {
     // 处理的基本块
-    using CallStack_t = std::vector<CallFrame>;
     ProgramState::ProgramStatePtr state = nullptr;
     CallStack_t callStack;
     WorkItemState workState;

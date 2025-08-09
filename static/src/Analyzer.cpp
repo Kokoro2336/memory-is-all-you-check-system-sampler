@@ -30,63 +30,41 @@ struct Metadata {
 // 根据配置和状态生成metadata逻辑
 Metadata generateMetadata(const InstructionState& state,
                           const MetadataRuleConfig& config) {
-    const auto& errors = state.errorCounts;
-    const auto& warnings = state.warningCounts;
-    // 只关心 cares_errors 中的错
-    // 一般一条指令只会有一种错误/警告
-    int total_errors = 0;
-    for (const auto& [error, count] : errors) {
-        if (cares_errors.contains(error)) {
-            total_errors += count;
-        }
-    }
-    int total_warnings = 0;
-    for (const auto& [warning, count] : warnings) {
-        if (cares_errors.contains(warning)) {
-            total_warnings += count;
+    int total_issues = 0;
+    for (const auto& instance : state.getResults()) {
+        if (cares_errors.contains(instance.errorType)) {
+            total_issues++;
         }
     }
     int execution_times = state.executionCount;
 
     // --- 逻辑判断 ---
-    Metadata m{MetadataType::Safe, 0};
+    Metadata m{.type = MetadataType::Safe, .N = 0};
 
-    // 0. 无错误无警告 -> Safe
-    if (total_errors == 0 && total_warnings == 0) {
+    // 0. 无问题 -> Safe
+    if (total_issues == 0) {
         m.type = MetadataType::Safe;
+        return m;
     }
-    // 1. 错误占比高 -> Dangerous
-    else if (total_errors > 0 &&
-             (static_cast<double>(total_errors) / execution_times) >
-                 config.error_dangerous_threshold_ratio) {
+
+    double issue_ratio = static_cast<double>(total_issues) / execution_times;
+
+    // 1. 问题占比高 -> Dangerous
+    // (使用一个统一的阈值，或者可以根据配置区分error/warning)
+    if (issue_ratio > config.error_dangerous_threshold_ratio) {
         m.type = MetadataType::Dangerous;
     }
-    // 2. 存在错误但占比不高 -> DubiousForFirstNTime
-    else if (total_errors > 0) {
+    // 2. 问题占比非常小 -> DubiousForFirstNTime
+    else if (issue_ratio < config.warning_dubious_first_n_min_ratio) {
         m.type = MetadataType::DubiousForFirstNTime;
-        m.N = config.error_dubious_first_n_times;
+        m.N = config.warning_dubious_first_n_times;
     }
-    // 3. 无错误，但有警告
+    // 3. 问题占比适中 -> DubiousForProbN
     else {
-        double warning_ratio =
-            static_cast<double>(total_warnings) / execution_times;
-        // 3.1 警告占比非常高 -> Dangerous
-        if (warning_ratio > config.warning_dangerous_threshold_ratio) {
-            m.type = MetadataType::Dangerous;
-        }
-        // 3.2 警告占比非常小 -> DubiousForFirstNTime
-        else if (warning_ratio < config.warning_dubious_first_n_min_ratio) {
-            m.type = MetadataType::DubiousForFirstNTime;
-            m.N = config.warning_dubious_first_n_times;
-        }
-        // 3.3 警告占比适中 -> DubiousForProbN
-        else {
-            m.type = MetadataType::DubiousForProbN;
-            // 检测概率为 warning_ratio 的倒数，故N为 (int)(1/warning_ratio)且至少为2
-            m.N = static_cast<int>(1.0 / warning_ratio);
-            m.N = std::max(m.N, 2);
-        }
+        m.type = MetadataType::DubiousForProbN;
+        m.N = std::max(static_cast<int>(1.0 / issue_ratio), 2);
     }
+
     return m;
 }
 }  // namespace
@@ -110,53 +88,48 @@ void Analyzer::setCaredErrors(const std::vector<std::string>& error_names) {
 }
 
 std::string Analyzer::generateInstructionReport(const llvm::Instruction* I) {
-    // Check if the instruction is a memory instruction
     auto state_opt = StateManager.getInstructionState(I);
 
-    if (state_opt.has_value()) {
-        auto* state = state_opt.value();
-        // 选取出在意的错误和警告
-
-        decltype(state->errorCounts) cared_errors;
-        for (const auto& [error, count] : state->errorCounts) {
-            if (cares_errors.contains(error)) {
-                cared_errors[error] = count;
-            }
-        }
-        decltype(state->warningCounts) cared_warnings;
-        for (const auto& [warning, count] : state->warningCounts) {
-            if (cares_errors.contains(warning)) {
-                cared_warnings[warning] = count;
-            }
-        }
-
-        if (cared_errors.empty() && cared_warnings.empty()) {
-            // 如果这个指令是安全的，就不输出
-            return "";
-        }
-        // Generate report for the memory instruction
-        std::ostringstream oss;
-        oss << "Instruction: " << getInstructionWithDebugInfo(I) << "\n";
-        oss << "{" << "\n";
-        oss << "\tExecution Count: " << state->executionCount << "\n";
-        if (!cared_errors.empty()) {
-            oss << "\tErrors:\n";
-            for (const auto& [error, count] : cared_errors) {
-                oss << "\t\t" << Error2String(error) << ": " << count
-                    << " times\n";
-            }
-        }
-        if (!cared_warnings.empty()) {
-            oss << "\tWarnings:\n";
-            for (const auto& [warning, count] : cared_warnings) {
-                oss << "\t\t" << Error2String(warning) << ": " << count
-                    << " times\n";
-            }
-        }
-        oss << "}\n";
-        return oss.str();
+    if (!state_opt.has_value()) {
+        return "";
     }
-    return "";
+
+    auto* state = state_opt.value();
+
+    std::vector<ErrorInstance> cared_results;
+    for (const auto& instance : state->getResults()) {
+        if (cares_errors.contains(instance.errorType)) {
+            cared_results.push_back(instance);
+        }
+    }
+
+    if (cared_results.empty()) {
+        return "";  // 如果没有关心的错误，就不输出
+    }
+
+    std::ostringstream oss;
+    oss << "Instruction: " << getInstructionWithDebugInfo(I) << "\n";
+    oss << "{" << "\n";
+    oss << "\tExecution Count: " << state->executionCount << "\n";
+
+    if (!cared_results.empty()) {
+        oss << "\tIssues (" << cared_results.size() << " total):\n";
+        // 为了更好的可读性，我们可以按错误类型分组
+        std::map<Error, std::vector<size_t>> grouped_issues;
+        for (const auto& instance : cared_results) {
+            grouped_issues[instance.errorType].push_back(instance.callStackId);
+        }
+
+        for (const auto& [error, stack_ids] : grouped_issues) {
+            oss << "\t\t" << Error2String(error) << ": " << stack_ids.size()
+                << " times (with "
+                << std::set<size_t>(stack_ids.begin(), stack_ids.end()).size()
+                << " unique call stacks)\n";
+        }
+    }
+
+    oss << "}\n";
+    return oss.str();
 }
 
 bool Analyzer::generateFunctionReport(const llvm::Function* F) {
@@ -239,45 +212,52 @@ json Analyzer::generateInstructionJson(const llvm::Instruction* I) {
     }
 
     auto* state = state_opt.value();
-    decltype(state->errorCounts) cared_errors;
-    decltype(state->warningCounts) cared_warnings;
-    // 取出在意的错误和警告
-    for (const auto& [error, count] : state->errorCounts) {
-        if (cares_errors.contains(error)) {
-            cared_errors[error] = count;
-        }
-    }
-    for (const auto& [warning, count] : state->warningCounts) {
-        if (cares_errors.contains(warning)) {
-            cared_warnings[warning] = count;
+
+    // --- FIX START: Adapt to new InstructionState ---
+    std::vector<ErrorInstance> cared_results;
+    for (const auto& instance : state->getResults()) {
+        if (cares_errors.contains(instance.errorType)) {
+            cared_results.push_back(instance);
         }
     }
 
-    if (cared_errors.empty() && cared_warnings.empty()) {
-        return json{};  // 如果没有错误和警告，返回空json
+    if (cared_results.empty()) {
+        return json{};  // 如果没有关心的错误，返回空json
     }
-    // 生成json报告
+    // --- FIX END ---
+
     json j;
     j["instruction"] = getInstructionWithDebugInfo(I);
     j["source_code"] = AnalysisManager::getSourceCode(I);
     j["execution_count"] = state->executionCount;
 
-    // 添加错误和警告信息
-    if (!cared_errors.empty()) {
-        json errors_json;
-        for (const auto& [error, count] : cared_errors) {
-            errors_json[Error2String(error)] = count;
-        }
-        j["errors"] = errors_json;
-    }
+    // --- FIX START: Add detailed issues with call stacks to JSON ---
+    json issues_json = json::array();
+    for (const auto& instance : cared_results) {
+        json issue_entry;
+        issue_entry["error_type"] = Error2String(instance.errorType);
 
-    if (!cared_warnings.empty()) {
-        json warnings_json;
-        for (const auto& [warning, count] : cared_warnings) {
-            warnings_json[Error2String(warning)] = count;
+        // 如果有调用栈，就序列化它
+        if (instance.callStackId > 0) {  // ID 0 是空栈
+            const auto& stack =
+                InstructionStateManager::getInstance().getCallStackById(
+                    instance.callStackId);
+            json stack_json = json::array();
+            for (const auto& frame : stack) {
+                // 将每个调用帧转换为有用的信息
+                if (frame.callInst == nullptr) {
+                    stack_json.push_back(frame.functionName);
+                    continue;
+                }
+                stack_json.push_back(
+                    getInstructionWithDebugInfo(frame.callInst));
+            }
+            issue_entry["call_stack"] = stack_json;
         }
-        j["warnings"] = warnings_json;
+        issues_json.push_back(issue_entry);
     }
+    j["issues"] = issues_json;
+    // --- FIX END ---
 
     return j;
 }

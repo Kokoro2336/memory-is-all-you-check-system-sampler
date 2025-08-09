@@ -37,6 +37,7 @@ void handleFree(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
     // Unbind the region from the store
     if (!PtrChecker::checkFreePtr(*ps_, engine.getSolver(), ptr_expr, callInst,
+                                  engine.getCurrentItem().getCallStack(),
                                   nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
@@ -62,7 +63,7 @@ void handleCalloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     ps_->setMalloced(region);
 }
 void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                   ExprEngine& _) {
+                   ExprEngine& engine) {
     // Handle realloc
     Value* ptr = callInst->getArgOperand(0);
     Value* size = callInst->getArgOperand(1);
@@ -70,7 +71,8 @@ void handleRealloc(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     auto size_expr = ps_->value2SymExpr(size);
 
     // Unbind the region from the store
-    if (!PtrChecker::checkFreePtr(*ps_, _.getSolver(), ptr_expr, callInst,
+    if (!PtrChecker::checkFreePtr(*ps_, engine.getSolver(), ptr_expr, callInst,
+                                  engine.getCurrentItem().getCallStack(),
                                   nullptr))
         return;
     auto loc = getLocFromPtr(ptr_expr);
@@ -112,7 +114,9 @@ inline void Memncpy(ProgramState::ProgramStatePtr& ps_, const SymExprPtr& src,
                     const SymExprPtr& dst, const SymExprPtr& size,
                     llvm::CallInst* callInst, ExprEngine& engine) {
     auto& solver = engine.getSolver();
-    if (!PtrChecker::checkMemcpy(*ps_, solver, dst, src, callInst, size)) {
+    if (!PtrChecker::checkMemcpy(*ps_, solver, dst, src, callInst,
+                                 engine.getCurrentItem().getCallStack(),
+                                 size)) {
         return;
     }
     // 将源区域的值复制到目标区域
@@ -153,7 +157,8 @@ void handleStrcpy(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 
     auto dest_expr = ps_->envLookup(dest);
     auto src_expr = ps_->envLookup(src);
-    if (!PtrChecker::checkPointer(*ps_, solver, src_expr, BaseFlag, callInst)) {
+    if (!PtrChecker::checkPointer(*ps_, solver, src_expr, BaseFlag, callInst,
+                                  engine.getCurrentItem().getCallStack())) {
         return;
     }
     auto src_loc = getLocFromPtr(src_expr);
@@ -167,7 +172,8 @@ void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
     // 处理strlen函数调用
     auto* str = callInst->getArgOperand(0);
     auto str_expr = ps_->envLookup(str);
-    if (!PtrChecker::checkPointer(*ps_, solver, str_expr, 0, callInst)) {
+    if (!PtrChecker::checkPointer(*ps_, solver, str_expr, 0, callInst,
+                                  engine.getCurrentItem().getCallStack())) {
         return;
     }
     auto loc = getLocFromPtr(str_expr);
@@ -179,7 +185,7 @@ void handleStrlen(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 }
 
 void handleSnprintf(llvm::CallInst* callInst,
-                    ProgramState::ProgramStatePtr& ps_, ExprEngine& solver) {
+                    ProgramState::ProgramStatePtr& ps_, ExprEngine& engine) {
     // 处理snprintf函数调用
     auto* buffer = callInst->getArgOperand(0);
     auto* size = callInst->getArgOperand(1);
@@ -192,8 +198,9 @@ void handleSnprintf(llvm::CallInst* callInst,
 
     // snprintf可以类似于往buffer中写入accessSize = size_expr的内容
     // 直接使用Store来检查即可
-    if (!PtrChecker::checkMemcpyWithOnePtr(*ps_, solver.getSolver(),
-                                           buffer_expr, callInst, size_expr)) {
+    if (!PtrChecker::checkMemcpyWithOnePtr(
+            *ps_, engine.getSolver(), buffer_expr, callInst,
+            engine.getCurrentItem().getCallStack(), size_expr)) {
         return;
     }
     // 绑定snprintf的结果
@@ -206,15 +213,16 @@ void handleSprintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
 }
 
 void handlePrintf(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
-                  ExprEngine& solver) {
+                  ExprEngine& engine) {
     // 处理printf函数调用
     unsigned arg_size = callInst->arg_size();
     for (unsigned i = 0; i < arg_size; ++i) {
         auto* arg = callInst->getArgOperand(i);
         if (arg->getType()->isPointerTy()) {
             auto ptr_expr = ps_->envLookup(arg);
-            PtrChecker::checkPointer(*ps_, solver.getSolver(), ptr_expr,
-                                     UseAfterFreeFlag, callInst);
+            PtrChecker::checkPointer(*ps_, engine.getSolver(), ptr_expr,
+                                     UseAfterFreeFlag, callInst,
+                                     engine.getCurrentItem().getCallStack());
         }
     }
 }
@@ -228,7 +236,8 @@ void handleUnknownFunc(llvm::CallInst* callInst,
         if (arg->getType()->isPointerTy()) {
             auto ptr_expr = ps_->envLookup(arg);
             PtrChecker::checkPointer(*ps_, engine.getSolver(), ptr_expr,
-                                     UseAfterFreeFlag, callInst);
+                                     UseAfterFreeFlag, callInst,
+                                     engine.getCurrentItem().getCallStack());
         }
     }
 }
