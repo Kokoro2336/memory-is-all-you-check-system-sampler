@@ -69,6 +69,7 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Support/TypeSize.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Instrumentation/AddressSanitizerCommon.h"
@@ -85,11 +86,29 @@
 #include <cstdint>
 #include <iomanip>
 #include <limits>
-#include <optional>
 #include <sstream>
 #include <string>
-#include <sys/types.h>
 #include <tuple>
+
+// ASAN-- Helper Headers
+#include "SlimasanProject.h"
+#include "llvm/Analysis/AliasAnalysis.h"
+#include "llvm/Analysis/CFG.h"
+#include "llvm/Analysis/Loads.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/OptimizationRemarkEmitter.h"
+#include "llvm/Analysis/PostDominators.h"
+#include "llvm/Analysis/RegionInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
+#include "llvm/IR/PassManager.h"
+#include "llvm/Transforms/Scalar.h"
+
+// ASAN-- Scalable Value
+#define RZ_SIZE 16
+#define CHECK_RANGE 64
+#define CHECK_RANGE_LOOP 32
+#define MAX_STEP_SIZE 8
 
 using namespace llvm;
 
@@ -303,9 +322,10 @@ static cl::opt<bool> ClGlobals("asan-globals",
                                cl::desc("Handle global objects"), cl::Hidden,
                                cl::init(true));
 
-static cl::opt<bool> ClInitializers("asan-initialization-order",
-                                    cl::desc("Handle C++ initializer order"),
-                                    cl::Hidden, cl::init(true));
+static cl::opt<bool>
+    ClInitializers("asan-initialization-order",
+                   cl::desc("Handle C++ initializer order"), cl::Hidden,
+                   cl::init(false)); // ASAN--: Removing Unsatisfiable Checks
 
 static cl::opt<bool> ClInvalidPointerPairs(
     "asan-detect-invalid-pointer-pair",
@@ -395,7 +415,7 @@ static cl::opt<bool> ClOptGlobals("asan-opt-globals",
 static cl::opt<bool>
     ClOptStack("asan-opt-stack",
                cl::desc("Don't instrument scalar stack variables"), cl::Hidden,
-               cl::init(false));
+               cl::init(true)); // ASAN--: Removing Unsatisfiable Checks
 
 static cl::opt<bool> ClDynamicAllocaStack(
     "asan-stack-dynamic-alloca",
@@ -808,29 +828,32 @@ struct AddressSanitizer {
   bool ignoreAccess(Instruction *Inst, Value *Ptr);
   void getInterestingMemoryOperands(
       Instruction *I, SmallVectorImpl<InterestingMemoryOperand> &Interesting);
+
   void instrumentMop(ObjectSizeOffsetVisitor &ObjSizeVis,
                      InterestingMemoryOperand &O, bool UseCalls,
                      const DataLayout &DL, RuntimeCallInserter &RTCI);
+
+  // ASAN-- helper function
+  void instrumentMopLoop(ObjectSizeOffsetVisitor &ObjSizeVis,
+                         InterestingMemoryOperand &O, Instruction *PrevI,
+                         bool UseCalls, const DataLayout &DL,
+                         RuntimeCallInserter &RTCI);
+  void InvariantOptimizeHandler(Loop *L, std::set<Instruction *> &optimized,
+                                Function &F, InterestingMemoryOperand &Oper,
+                                ObjectSizeOffsetVisitor &ObjSizeVis,
+                                bool UseCalls);
+  void MonotonicOptimizeHandler(Loop *L, std::set<Instruction *> &optimized,
+                                Function &F, InterestingMemoryOperand &Oper,
+                                ObjectSizeOffsetVisitor &ObjSizeVis,
+                                bool UseCalls, ScalarEvolution *SE);
+
   void instrumentPointerComparisonOrSubtraction(Instruction *I,
                                                 RuntimeCallInserter &RTCI);
-  void instrumentProbabilisticCheck(Instruction *I, Value *Addr,
-                                    uint32_t TypeStoreSize, bool IsWrite,
-                                    int Probability, RuntimeCallInserter &RTCI);
   void instrumentAddress(Instruction *OrigIns, Instruction *InsertBefore,
                          Value *Addr, MaybeAlign Alignment,
                          uint32_t TypeStoreSize, bool IsWrite,
                          Value *SizeArgument, bool UseCalls, uint32_t Exp,
                          RuntimeCallInserter &RTCI);
-  void instrumentAddressProb(Instruction *OrigIns, Instruction *InsertBefore,
-                             Value *Addr, MaybeAlign Alignment,
-                             uint32_t TypeStoreSize, bool IsWrite,
-                             Value *SizeArgument, bool UseCalls, uint32_t Exp,
-                             RuntimeCallInserter &RTCI, uint32_t SampleRate);
-  void instrumentAddressTime(Instruction *OrigIns, Instruction *InsertBefore,
-                             Value *Addr, MaybeAlign Alignment,
-                             uint32_t TypeStoreSize, bool IsWrite,
-                             Value *SizeArgument, bool UseCalls, uint32_t Exp,
-                             RuntimeCallInserter &RTCI, uint32_t Time);
   Instruction *instrumentAMDGPUAddress(Instruction *OrigIns,
                                        Instruction *InsertBefore, Value *Addr,
                                        uint32_t TypeStoreSize, bool IsWrite,
@@ -847,7 +870,7 @@ struct AddressSanitizer {
                                    Type *IntptrTy, Value *Mask, Value *EVL,
                                    Value *Stride, Instruction *I, Value *Addr,
                                    MaybeAlign Alignment, unsigned Granularity,
-                                   Type *OpType, bool IsWrite, MetadataInfo M,
+                                   Type *OpType, bool IsWrite,
                                    Value *SizeArgument, bool UseCalls,
                                    uint32_t Exp, RuntimeCallInserter &RTCI);
   Value *createSlowPathCmp(IRBuilder<> &IRB, Value *AddrLong,
@@ -858,14 +881,69 @@ struct AddressSanitizer {
                                  RuntimeCallInserter &RTCI);
   void instrumentMemIntrinsic(MemIntrinsic *MI, RuntimeCallInserter &RTCI);
   Value *memToShadow(Value *Shadow, IRBuilder<> &IRB);
+
+  // ASAN-- Helper Functions
+  void slimAsanOptimization(
+      Function &F,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+      AliasAnalysis *AA, LoopInfo *LI, ScalarEvolution *SE,
+      ObjectSizeOffsetVisitor &ObjSizeVis, bool UseCalls);
+  void sequentialExecuteOptimization(
+      Function &F,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+      AliasAnalysis *AA);
+  void sequentialExecuteOptimizationPostDom(
+      Function &F,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+      AliasAnalysis *AA);
+  bool ConservativeCallIntrinsicCheck(Instruction *InstStart,
+                                      Instruction *InstEnd,
+                                      std::set<Instruction *> &callIntrinsicSet,
+                                      llvm::DominatorTree &DT,
+                                      llvm::PostDominatorTree &PDT);
+  void
+  ConservativeCallIntrinsicCollect(Function &F,
+                                   std::set<Instruction *> &callIntrinsicSet);
+  void sequentialExecuteOptimizationBoost(
+      Function &F,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument);
+  void baseAddrOffsetMapPreprocessing(
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+      std::map<std::pair<Value *, std::string>,
+               std::set<std::pair<int64_t, Instruction *>>>
+          &baseAddrOffsetMap_multi);
+  void optimizeInstrumentation(
+      Function &F,
+      std::list<std::pair<
+          int, std::pair<std::pair<int64_t, llvm::Instruction *>,
+                         std::vector<std::pair<int64_t, llvm::Instruction *>>>>>
+          &rankPotentialRemoveInsts,
+      std::set<Instruction *> &deleted,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument);
+  void mrgNeighborChks(
+      Function &F,
+      std::map<std::pair<Value *, std::string>,
+               std::set<std::pair<int64_t, Instruction *>>>
+          &baseAddrOffsetMap_multi,
+      std::set<Instruction *> &deleted,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument);
+  void loopOptimization(
+      Function &F,
+      SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+      LoopInfo *LI, ScalarEvolution *SE, ObjectSizeOffsetVisitor &ObjSizeVis,
+      bool UseCalls);
+  enum addrType loopOptimizationCategorise(Function &F, Loop *L,
+                                           InterestingMemoryOperand Oper,
+                                           ScalarEvolution *SE);
+
   bool suppressInstrumentationSiteForDebug(int &Instrumented);
-  bool instrumentFunction(Function &F, const TargetLibraryInfo *TLI);
+  bool instrumentFunction(Function &F, const TargetLibraryInfo *TLI,
+                          AAResults *AA, LoopInfo *LI, ScalarEvolution *SE);
   bool maybeInsertAsanInitAtFunctionEntry(Function &F);
   bool maybeInsertDynamicShadowAtFunctionEntry(Function &F);
   void markEscapedLocalAllocas(Function &F);
 
 private:
-  static constexpr unsigned ASanCounterAddrSpace = 0;
   friend struct FunctionStackPoisoner;
 
   void initializeCallbacks(const TargetLibraryInfo *TLI);
@@ -874,6 +952,11 @@ private:
   bool GlobalIsLinkerInitialized(GlobalVariable *G);
   bool isSafeAccess(ObjectSizeOffsetVisitor &ObjSizeVis, Value *Addr,
                     TypeSize TypeStoreSize) const;
+
+  // ASAN--: Removing Unsatisfiable Checks
+  bool isSafeAccessBoost(ObjectSizeOffsetVisitor &ObjSizeVis,
+                         Instruction *IndexInst, Value *Addr,
+                         Function *F, Type *OpType) const;
 
   /// Helper to cleanup per-function state.
   struct FunctionStateRAII {
@@ -1354,8 +1437,14 @@ PreservedAnalyses AddressSanitizerPass::run(Module &M,
         M, SSGI, Options.InstrumentationWithCallsThreshold,
         Options.MaxInlinePoisoningSize, Options.CompileKernel, Options.Recover,
         Options.UseAfterScope, Options.UseAfterReturn);
+
+    // Get required analyses
     const TargetLibraryInfo &TLI = FAM.getResult<TargetLibraryAnalysis>(F);
-    Modified |= FunctionSanitizer.instrumentFunction(F, &TLI);
+    auto &AA = FAM.getResult<AAManager>(F);               // Alias Analysis
+    auto &LI = FAM.getResult<LoopAnalysis>(F);            // Loop Info
+    auto &SE = FAM.getResult<ScalarEvolutionAnalysis>(F); // Scalar Evolution
+
+    Modified |= FunctionSanitizer.instrumentFunction(F, &TLI, &AA, &LI, &SE);
   }
   Modified |= ModuleSanitizer.instrumentModule();
   if (!Modified)
@@ -1684,43 +1773,10 @@ static void doInstrumentAddress(AddressSanitizer *Pass, Instruction *I,
                                 Instruction *InsertBefore, Value *Addr,
                                 MaybeAlign Alignment, unsigned Granularity,
                                 TypeSize TypeStoreSize, bool IsWrite,
-                                MetadataInfo M, Value *SizeArgument,
-                                bool UseCalls, uint32_t Exp,
-                                RuntimeCallInserter &RTCI) {
-  dbgs() << "The flag of this instruction is: " << M.Kind << "\n";
-  // 使用函数指针替代Lambda包装器
-  auto InstrumentStandard = [&]() {
-    Pass->instrumentAddress(I, InsertBefore, Addr, Alignment, TypeStoreSize,
-                            IsWrite, nullptr, UseCalls, Exp, RTCI);
-  };
-
-  auto instrumentProb = [&]() {
-    Pass->instrumentAddressProb(I, InsertBefore, Addr, Alignment, TypeStoreSize,
-                                IsWrite, nullptr, UseCalls, Exp, RTCI, M.N);
-  };
-
-  auto instrumentTime = [&]() {
-    Pass->instrumentAddressTime(I, InsertBefore, Addr, Alignment, TypeStoreSize,
-                                IsWrite, nullptr, UseCalls, Exp, RTCI, M.N);
-  };
-
-  // 使用std::function统一类型
-  std::function<void()> instrumentFunc;
-
-  // 根据元数据类型选择插桩函数
-  switch (M.Kind) {
-  case MetadataInfo::DubiousProbN:
-    instrumentFunc = instrumentProb;
-    break;
-  case MetadataInfo::DubiousForFirstNTime:
-    instrumentFunc = instrumentTime;
-    break;
-  default: // NONE 和 DANGER
-    instrumentFunc = InstrumentStandard;
-    break;
-  }
-
-  // 如果不是可变大小类型
+                                Value *SizeArgument, bool UseCalls,
+                                uint32_t Exp, RuntimeCallInserter &RTCI) {
+  // Instrument a 1-, 2-, 4-, 8-, or 16- byte access with one check
+  // if the data is properly aligned.
   if (!TypeStoreSize.isScalable()) {
     const auto FixedSize = TypeStoreSize.getFixedValue();
     switch (FixedSize) {
@@ -1730,38 +1786,21 @@ static void doInstrumentAddress(AddressSanitizer *Pass, Instruction *I,
     case 64:
     case 128:
       if (!Alignment || *Alignment >= Granularity ||
-          *Alignment >= FixedSize / 8) {
-        instrumentFunc(); // 执行选定的插桩函数
-        return;
-      }
+          *Alignment >= FixedSize / 8)
+        return Pass->instrumentAddress(I, InsertBefore, Addr, Alignment,
+                                       FixedSize, IsWrite, nullptr, UseCalls,
+                                       Exp, RTCI);
     }
   }
-
-  // 处理非常规大小或对齐的情况
-  switch (M.Kind) {
-  case MetadataInfo::DubiousProbN:
-    Pass->instrumentUnusualSizeOrAlignment(I, InsertBefore, Addr, TypeStoreSize,
-                                           IsWrite, nullptr, UseCalls, Exp,
-                                           RTCI);
-    break;
-  case MetadataInfo::DubiousForFirstNTime:
-    Pass->instrumentUnusualSizeOrAlignment(I, InsertBefore, Addr, TypeStoreSize,
-                                           IsWrite, nullptr, UseCalls, Exp,
-                                           RTCI);
-    break;
-  default:
-    Pass->instrumentUnusualSizeOrAlignment(I, InsertBefore, Addr, TypeStoreSize,
-                                           IsWrite, nullptr, UseCalls, Exp,
-                                           RTCI);
-    break;
-  }
+  Pass->instrumentUnusualSizeOrAlignment(I, InsertBefore, Addr, TypeStoreSize,
+                                         IsWrite, nullptr, UseCalls, Exp, RTCI);
 }
 
 void AddressSanitizer::instrumentMaskedLoadOrStore(
     AddressSanitizer *Pass, const DataLayout &DL, Type *IntptrTy, Value *Mask,
     Value *EVL, Value *Stride, Instruction *I, Value *Addr,
     MaybeAlign Alignment, unsigned Granularity, Type *OpType, bool IsWrite,
-    MetadataInfo M, Value *SizeArgument, bool UseCalls, uint32_t Exp,
+    Value *SizeArgument, bool UseCalls, uint32_t Exp,
     RuntimeCallInserter &RTCI) {
   auto *VTy = cast<VectorType>(OpType);
   TypeSize ElemTypeSize = DL.getTypeStoreSizeInBits(VTy->getScalarType());
@@ -1821,67 +1860,128 @@ void AddressSanitizer::instrumentMaskedLoadOrStore(
         }
         doInstrumentAddress(Pass, I, &*IRB.GetInsertPoint(),
                             InstrumentedAddress, Alignment, Granularity,
-                            ElemTypeSize, IsWrite, M, SizeArgument, UseCalls,
-                            Exp, RTCI);
+                            ElemTypeSize, IsWrite, SizeArgument, UseCalls, Exp,
+                            RTCI);
       });
 }
 
-void AddressSanitizer::instrumentProbabilisticCheck(Instruction *I, Value *Addr,
-                                                    uint32_t TypeStoreSize,
-                                                    bool IsWrite,
-                                                    int Probability,
-                                                    RuntimeCallInserter &RTCI) {
-  // LLVM_DEBUG({
-  dbgs() << "[miaoSan instrument] Adding probabilistic check ("
-         << (IsWrite ? "store" : "load") << ") at: ";
-  I->print(dbgs());
-  dbgs() << " Probability: " << Probability << "%\n";
-  // });
-  IRBuilder<> IRB(I);
-  Value *Size = ConstantInt::get(IntptrTy, TypeStoreSize / 8);
-  Value *IsWriteVal = IRB.getInt1(IsWrite);
-  Value *ProbVal = ConstantInt::get(IRB.getInt32Ty(), Probability);
+static void instrumentMaskedLoadOrStoreLoop(
+    AddressSanitizer *Pass, const DataLayout &DL, Type *IntptrTy, Value *Mask,
+    Instruction *I, Instruction *PrevI, Value *Addr, MaybeAlign Alignment,
+    unsigned Granularity, uint32_t TypeSize, bool IsWrite, Type *OpType, Value *SizeArgument,
+    bool UseCalls, uint32_t Exp, RuntimeCallInserter &RTCI) {
+  auto *VTy = cast<VectorType>(OpType);
+  llvm::TypeSize ElemTypeSize = DL.getTypeStoreSizeInBits(VTy->getScalarType());
+  unsigned Num = VTy->getElementCount().getKnownMinValue();
+  auto Zero = ConstantInt::get(IntptrTy, 0);
+  for (unsigned Idx = 0; Idx < Num; ++Idx) {
+    Value *InstrumentedAddress = nullptr;
+    Instruction *InsertBefore = PrevI;
+    if (auto *Vector = dyn_cast<ConstantVector>(Mask)) {
+      // dyn_cast as we might get UndefValue
+      if (auto *Masked = dyn_cast<ConstantInt>(Vector->getOperand(Idx))) {
+        if (Masked->isZero())
+          // Mask is constant false, so no instrumentation needed.
+          continue;
+        // If we have a true or undef value, fall through to doInstrumentAddress
+        // with InsertBefore == I
+      }
+    } else {
+      IRBuilder<> IRB(I);
+      Value *MaskElem = IRB.CreateExtractElement(Mask, Idx);
+      Instruction *ThenTerm = SplitBlockAndInsertIfThen(MaskElem, I, false);
+      InsertBefore = ThenTerm;
+    }
 
-  // Get random value
-  Module *M = I->getModule();
-  FunctionCallee RandomFn =
-      M->getOrInsertFunction("__miao_random",
-                             IRB.getFloatTy() // Returns float in [0,1) range
-      );
-
-  Value *Rand = IRB.CreateCall(RandomFn);
-
-  // Compare against threshold
-  Value *Threshold = ConstantFP::get(Rand->getType(), Probability / 100.0);
-  Value *ShouldCheck = IRB.CreateFCmpOLT(Rand, Threshold);
-
-  // Split basic block
-  BasicBlock *OrigBB = I->getParent();
-  BasicBlock *CheckBB = OrigBB->splitBasicBlock(I, "prob.check");
-  BasicBlock *MergeBB = CheckBB->splitBasicBlock(I, "merge");
-
-  // Create conditional branch
-  OrigBB->getTerminator()->eraseFromParent();
-  IRB.SetInsertPoint(OrigBB);
-  IRB.CreateCondBr(ShouldCheck, CheckBB, MergeBB);
-
-  // Insert actual check in CheckBB
-  IRB.SetInsertPoint(&CheckBB->front());
-  FunctionCallee CheckFn =
-      M->getOrInsertFunction("__asan_prob_check", IRB.getVoidTy(), IntptrTy,
-                             IntptrTy, IRB.getInt1Ty(), IRB.getInt32Ty());
-  RTCI.createRuntimeCall(IRB, CheckFn, {Addr, Size, IsWriteVal, ProbVal});
-  IRB.CreateBr(MergeBB);
+    IRBuilder<> IRB(InsertBefore);
+    InstrumentedAddress =
+        IRB.CreateGEP(VTy, Addr, {Zero, ConstantInt::get(IntptrTy, Idx)});
+    doInstrumentAddress(Pass, I, InsertBefore, InstrumentedAddress, Alignment,
+                        Granularity, ElemTypeSize, IsWrite, SizeArgument,
+                        UseCalls, Exp, RTCI);
+  }
 }
 
 void AddressSanitizer::instrumentMop(ObjectSizeOffsetVisitor &ObjSizeVis,
                                      InterestingMemoryOperand &O, bool UseCalls,
                                      const DataLayout &DL,
                                      RuntimeCallInserter &RTCI) {
-  // 无 metadata 的指令直接跳过插桩
-  if (O.Metadata.Kind == MetadataInfo::Safe) {
-    return;
+  Value *Addr = O.getPtr();
+  Instruction *Insn = O.getInsn();
+
+  // Optimization experiments.
+  // The experiments can be used to evaluate potential optimizations that remove
+  // instrumentation (assess false negatives). Instead of completely removing
+  // some instrumentation, you set Exp to a non-zero value (mask of optimization
+  // experiments that want to remove instrumentation of this instruction).
+  // If Exp is non-zero, this pass will emit special calls into runtime
+  // (e.g. __asan_report_exp_load1 instead of __asan_report_load1). These calls
+  // make runtime terminate the program in a special way (with a different
+  // exit status). Then you run the new compiler on a buggy corpus, collect
+  // the special terminations (ideally, you don't see them at all -- no false
+  // negatives) and make the decision on the optimization.
+  uint32_t Exp = ClForceExperiment;
+
+  if (ClOpt && ClOptGlobals) {
+    // If initialization order checking is disabled, a simple access to a
+    // dynamically initialized global is always valid.
+    GlobalVariable *G = dyn_cast<GlobalVariable>(getUnderlyingObject(Addr));
+
+    if (G && (!ClInitializers || GlobalIsLinkerInitialized(G))) {
+
+      if (isSafeAccess(ObjSizeVis, Addr, O.TypeStoreSize)) {
+
+        NumOptimizedAccessesToGlobalVar++;
+        return;
+      }
+      // ASAN--: Removing Unsatisfiable Checks
+      if (isSafeAccessBoost(ObjSizeVis, Insn, Addr, Insn->getFunction(), O.OpType)) {
+        NumOptimizedAccessesToGlobalVar++;
+        return;
+      }
+    }
   }
+
+  if (ClOpt && ClOptStack) {
+
+    if (isa<AllocaInst>(getUnderlyingObject(Addr))) {
+
+      if (isSafeAccess(ObjSizeVis, Addr, O.TypeStoreSize)) {
+
+        NumOptimizedAccessesToStackVar++;
+        return;
+      }
+      // ASAN--: Removing Unsatisfiable Checks
+      if (isSafeAccessBoost(ObjSizeVis, Insn, Addr, Insn->getFunction(), O.OpType)) {
+        NumOptimizedAccessesToStackVar++;
+        return;
+      }
+    }
+  }
+
+  if (O.IsWrite)
+    NumInstrumentedWrites++;
+  else
+    NumInstrumentedReads++;
+
+  unsigned Granularity = 1 << Mapping.Scale;
+  if (O.MaybeMask) {
+    instrumentMaskedLoadOrStore(this, DL, IntptrTy, O.MaybeMask, O.MaybeEVL,
+                                O.MaybeStride, O.getInsn(), Addr, O.Alignment,
+                                Granularity, O.OpType, O.IsWrite, nullptr,
+                                UseCalls, Exp, RTCI);
+  } else {
+    doInstrumentAddress(this, O.getInsn(), O.getInsn(), Addr, O.Alignment,
+                        Granularity, O.TypeStoreSize, O.IsWrite, nullptr,
+                        UseCalls, Exp, RTCI);
+  }
+}
+
+void AddressSanitizer::instrumentMopLoop(ObjectSizeOffsetVisitor &ObjSizeVis,
+                                         InterestingMemoryOperand &O,
+                                         Instruction *PrevI, bool UseCalls,
+                                         const DataLayout &DL,
+                                         RuntimeCallInserter &RTCI) {
   Value *Addr = O.getPtr();
 
   // Optimization experiments.
@@ -1924,15 +2024,13 @@ void AddressSanitizer::instrumentMop(ObjectSizeOffsetVisitor &ObjSizeVis,
 
   unsigned Granularity = 1 << Mapping.Scale;
   if (O.MaybeMask) {
-    instrumentMaskedLoadOrStore(this, DL, IntptrTy, O.MaybeMask, O.MaybeEVL,
-                                O.MaybeStride, O.getInsn(), Addr, O.Alignment,
-                                Granularity, O.OpType, O.IsWrite, O.Metadata,
-                                nullptr, UseCalls, Exp, RTCI);
+    instrumentMaskedLoadOrStoreLoop(
+        this, DL, IntptrTy, O.MaybeMask, O.getInsn(), PrevI, Addr, O.Alignment,
+        Granularity, O.TypeStoreSize, O.IsWrite, O.OpType, nullptr, UseCalls, Exp, RTCI);
   } else {
-    dbgs() << " Entering doInstrumentAddress()";
-    doInstrumentAddress(this, O.getInsn(), O.getInsn(), Addr, O.Alignment,
-                        Granularity, O.TypeStoreSize, O.IsWrite, O.Metadata,
-                        nullptr, UseCalls, Exp, RTCI);
+    doInstrumentAddress(this, O.getInsn(), PrevI, Addr, O.Alignment,
+                        Granularity, O.TypeStoreSize, O.IsWrite, nullptr,
+                        UseCalls, Exp, RTCI);
   }
 }
 
@@ -2036,7 +2134,6 @@ void AddressSanitizer::instrumentAddress(Instruction *OrigIns,
                                          Value *SizeArgument, bool UseCalls,
                                          uint32_t Exp,
                                          RuntimeCallInserter &RTCI) {
-  dbgs() << "Safe Normal Check\n";
   if (TargetTriple.isAMDGPU()) {
     InsertBefore = instrumentAMDGPUAddress(
         OrigIns, InsertBefore, Addr, TypeStoreSize, IsWrite, SizeArgument);
@@ -2146,231 +2243,6 @@ void AddressSanitizer::instrumentUnusualSizeOrAlignment(
     instrumentAddress(I, InsertBefore, LastByte, {}, 8, IsWrite, Size, false,
                       Exp, RTCI);
   }
-}
-
-void AddressSanitizer::instrumentAddressProb(
-    Instruction *OrigIns, Instruction *InsertBefore, Value *Addr,
-    MaybeAlign Alignment, uint32_t TypeStoreSize, bool IsWrite,
-    Value *SizeArgument, bool UseCalls, uint32_t Exp, RuntimeCallInserter &RTCI,
-    uint32_t SampleRate) {
-  dbgs() << " Probability: " << SampleRate << "\n";
-  // AMD platforms
-  if (TargetTriple.isAMDGPU()) {
-    InsertBefore = instrumentAMDGPUAddress(
-        OrigIns, InsertBefore, Addr, TypeStoreSize, IsWrite, SizeArgument);
-    if (!InsertBefore)
-      return;
-  }
-
-  InstrumentationIRBuilder IRB(InsertBefore);
-  size_t AccessSizeIndex = TypeStoreSizeToSizeIndex(TypeStoreSize);
-
-  if (UseCalls && ClOptimizeCallbacks) {
-    const ASanAccessInfo AccessInfo(IsWrite, CompileKernel, AccessSizeIndex);
-    IRB.CreateIntrinsic(Intrinsic::asan_check_memaccess, {},
-                        {IRB.CreatePointerCast(Addr, PtrTy),
-                         ConstantInt::get(Int32Ty, AccessInfo.Packed)});
-    return;
-  }
-
-  Value *AddrLong = IRB.CreatePointerCast(Addr, IntptrTy);
-  if (UseCalls) {
-    if (Exp == 0)
-      AddressSanitizer::instrumentProbabilisticCheck(
-          OrigIns, Addr, TypeStoreSize, IsWrite, SampleRate, RTCI);
-    else
-      RTCI.createRuntimeCall(
-          IRB, AsanMemoryAccessCallback[IsWrite][1][AccessSizeIndex],
-          {AddrLong, ConstantInt::get(IRB.getInt32Ty(), Exp)});
-    return;
-  }
-  dbgs() << "Jumping over callbacks, instrumenting%\n";
-  // 概率检测逻辑 (仅在内联检测模式下生效)
-  Type *ShadowTy =
-      IntegerType::get(*C, std::max(8U, TypeStoreSize >> Mapping.Scale));
-  Type *ShadowPtrTy = PointerType::get(*C, 0);
-  Value *ShadowPtr = memToShadow(AddrLong, IRB);
-  const uint64_t ShadowAlign =
-      std::max<uint64_t>(Alignment.valueOrOne().value() >> Mapping.Scale, 1);
-  Value *ShadowValue = IRB.CreateAlignedLoad(
-      ShadowTy, IRB.CreateIntToPtr(ShadowPtr, ShadowPtrTy), Align(ShadowAlign));
-
-  Value *Cmp = IRB.CreateIsNotNull(ShadowValue);
-  size_t Granularity = 1ULL << Mapping.Scale;
-  Instruction *CrashTerm = nullptr;
-
-  // === 新增概率检测逻辑 ===
-  // 仅在内联检测模式、小对象访问、非强制慢路径且采样率>1时生效
-  if (!UseCalls && !ClAlwaysSlowPath && SampleRate > 1 &&
-      (TypeStoreSize < 8 * Granularity)) {
-    dbgs() << "Prob worked!\n";
-    Type *Int64Ty = IRB.getInt64Ty();
-    // 地址伪随机哈希：Addr * Magic
-    Value *Addr64 = IRB.CreateZExt(AddrLong, Int64Ty);
-    Value *Magic =
-        ConstantInt::get(Int64Ty, 11400714819323198485ULL); // 64位黄金分割质数
-    Value *Hash = IRB.CreateMul(Addr64, Magic);
-    // 计算：Hash % SampleRate
-    Value *SampleRateVal = ConstantInt::get(Int64Ty, SampleRate);
-    Value *Random = IRB.CreateURem(Hash, SampleRateVal);
-    // 仅当余数为0时触发检测 (1/SampleRate概率)
-    Value *Trigger = IRB.CreateICmpEQ(Random, ConstantInt::get(Int64Ty, 0));
-    // 合并原检测条件与概率触发条件
-    Cmp = IRB.CreateAnd(Cmp, Trigger);
-  }
-
-  bool GenSlowPath = (ClAlwaysSlowPath || (TypeStoreSize < 8 * Granularity));
-
-  if (TargetTriple.isAMDGCN()) {
-    if (GenSlowPath) {
-      auto *Cmp2 = createSlowPathCmp(IRB, AddrLong, ShadowValue, TypeStoreSize);
-      Cmp = IRB.CreateAnd(Cmp, Cmp2);
-    }
-    CrashTerm = genAMDGPUReportBlock(IRB, Cmp, Recover);
-  } else if (GenSlowPath) {
-    // We use branch weights for the slow path check, to indicate that the slow
-    // path is rarely taken. This seems to be the case for SPEC benchmarks.
-    Instruction *CheckTerm = SplitBlockAndInsertIfThen(
-        Cmp, InsertBefore, false, MDBuilder(*C).createUnlikelyBranchWeights());
-    assert(cast<BranchInst>(CheckTerm)->isUnconditional());
-    BasicBlock *NextBB = CheckTerm->getSuccessor(0);
-    IRB.SetInsertPoint(CheckTerm);
-    Value *Cmp2 = createSlowPathCmp(IRB, AddrLong, ShadowValue, TypeStoreSize);
-    if (Recover) {
-      CrashTerm = SplitBlockAndInsertIfThen(Cmp2, CheckTerm, false);
-    } else {
-      BasicBlock *CrashBlock =
-          BasicBlock::Create(*C, "", NextBB->getParent(), NextBB);
-      CrashTerm = new UnreachableInst(*C, CrashBlock);
-      BranchInst *NewTerm = BranchInst::Create(CrashBlock, NextBB, Cmp2);
-      ReplaceInstWithInst(CheckTerm, NewTerm);
-    }
-  } else {
-    CrashTerm = SplitBlockAndInsertIfThen(Cmp, InsertBefore, !Recover);
-  }
-
-  Instruction *Crash = generateCrashCode(
-      CrashTerm, AddrLong, IsWrite, AccessSizeIndex, SizeArgument, Exp, RTCI);
-  if (OrigIns->getDebugLoc())
-    Crash->setDebugLoc(OrigIns->getDebugLoc());
-}
-
-void AddressSanitizer::instrumentAddressTime(
-    Instruction *OrigIns, Instruction *InsertBefore, Value *Addr,
-    MaybeAlign Alignment, uint32_t TypeStoreSize, bool IsWrite,
-    Value *SizeArgument, bool UseCalls, uint32_t Exp, RuntimeCallInserter &RTCI,
-    uint32_t Time) {
-  dbgs() << "Time Normal Check\n";
-  if (TargetTriple.isAMDGPU()) {
-    InsertBefore = instrumentAMDGPUAddress(
-        OrigIns, InsertBefore, Addr, TypeStoreSize, IsWrite, SizeArgument);
-    if (!InsertBefore)
-      return;
-  }
-
-  InstrumentationIRBuilder IRB(InsertBefore);
-  size_t AccessSizeIndex = TypeStoreSizeToSizeIndex(TypeStoreSize);
-
-  if (UseCalls && ClOptimizeCallbacks) {
-    const ASanAccessInfo AccessInfo(IsWrite, CompileKernel, AccessSizeIndex);
-    IRB.CreateIntrinsic(Intrinsic::asan_check_memaccess, {},
-                        {IRB.CreatePointerCast(Addr, PtrTy),
-                         ConstantInt::get(Int32Ty, AccessInfo.Packed)});
-    return;
-  }
-
-  Value *AddrLong = IRB.CreatePointerCast(Addr, IntptrTy);
-  if (UseCalls) {
-    if (Exp == 0)
-      RTCI.createRuntimeCall(
-          IRB, AsanMemoryAccessCallback[IsWrite][0][AccessSizeIndex], AddrLong);
-    else
-      RTCI.createRuntimeCall(
-          IRB, AsanMemoryAccessCallback[IsWrite][1][AccessSizeIndex],
-          {AddrLong, ConstantInt::get(IRB.getInt32Ty(), Exp)});
-    return;
-  }
-
-  Type *ShadowTy =
-      IntegerType::get(*C, std::max(8U, TypeStoreSize >> Mapping.Scale));
-  Type *ShadowPtrTy = PointerType::get(*C, 0);
-  Value *ShadowPtr = memToShadow(AddrLong, IRB);
-  const uint64_t ShadowAlign =
-      std::max<uint64_t>(Alignment.valueOrOne().value() >> Mapping.Scale, 1);
-  Value *ShadowValue = IRB.CreateAlignedLoad(
-      ShadowTy, IRB.CreateIntToPtr(ShadowPtr, ShadowPtrTy), Align(ShadowAlign));
-
-  Value *Cmp = IRB.CreateIsNotNull(ShadowValue);
-  size_t Granularity = 1ULL << Mapping.Scale;
-  Instruction *CrashTerm = nullptr;
-  // === 新增时间限制检测 ===
-  // 仅在内联检测模式（!UseCalls）时生效
-  if (!UseCalls && !ClAlwaysSlowPath && Time > 0 &&
-      (TypeStoreSize < 8 * Granularity)) {
-    // 获取当前模块
-    dbgs() << "Time worked!\n";
-    Module *M = IRB.GetInsertBlock()->getModule();
-
-    // 定义或获取全局计数器
-    GlobalVariable *Counter = M->getGlobalVariable("__asan_global_counter");
-    if (!Counter) {
-      Counter = new GlobalVariable(
-          *M, IRB.getInt32Ty(), false, GlobalValue::LinkOnceODRLinkage,
-          ConstantInt::get(IRB.getInt32Ty(), 0), "__asan_global_counter");
-      Counter->setInitializer(ConstantInt::get(IRB.getInt32Ty(), 0));
-    }
-
-    // 原子递增全局计数器
-    Value *OldVal = IRB.CreateAtomicRMW(
-        AtomicRMWInst::Add, Counter, ConstantInt::get(IRB.getInt32Ty(), 1),
-        MaybeAlign(), AtomicOrdering::SequentiallyConsistent);
-
-    // 计算新值 = 旧值 + 1
-    Value *NewVal =
-        IRB.CreateAdd(OldVal, ConstantInt::get(IRB.getInt32Ty(), 1));
-
-    // 检查是否在时间限制内
-    Value *WithinTime =
-        IRB.CreateICmpULT(NewVal, ConstantInt::get(IRB.getInt32Ty(), Time));
-
-    // 合并条件：原检测条件 + 时间限制
-    Cmp = IRB.CreateAnd(Cmp, WithinTime);
-  }
-  // === 结束新增代码 ===
-  bool GenSlowPath = (ClAlwaysSlowPath || (TypeStoreSize < 8 * Granularity));
-
-  if (TargetTriple.isAMDGCN()) {
-    if (GenSlowPath) {
-      auto *Cmp2 = createSlowPathCmp(IRB, AddrLong, ShadowValue, TypeStoreSize);
-      Cmp = IRB.CreateAnd(Cmp, Cmp2);
-    }
-    CrashTerm = genAMDGPUReportBlock(IRB, Cmp, Recover);
-  } else if (GenSlowPath) {
-    // We use branch weights for the slow path check, to indicate that the slow
-    // path is rarely taken. This seems to be the case for SPEC benchmarks.
-    Instruction *CheckTerm = SplitBlockAndInsertIfThen(
-        Cmp, InsertBefore, false, MDBuilder(*C).createUnlikelyBranchWeights());
-    assert(cast<BranchInst>(CheckTerm)->isUnconditional());
-    BasicBlock *NextBB = CheckTerm->getSuccessor(0);
-    IRB.SetInsertPoint(CheckTerm);
-    Value *Cmp2 = createSlowPathCmp(IRB, AddrLong, ShadowValue, TypeStoreSize);
-    if (Recover) {
-      CrashTerm = SplitBlockAndInsertIfThen(Cmp2, CheckTerm, false);
-    } else {
-      BasicBlock *CrashBlock =
-          BasicBlock::Create(*C, "", NextBB->getParent(), NextBB);
-      CrashTerm = new UnreachableInst(*C, CrashBlock);
-      BranchInst *NewTerm = BranchInst::Create(CrashBlock, NextBB, Cmp2);
-      ReplaceInstWithInst(CheckTerm, NewTerm);
-    }
-  } else {
-    CrashTerm = SplitBlockAndInsertIfThen(Cmp, InsertBefore, !Recover);
-  }
-
-  Instruction *Crash = generateCrashCode(
-      CrashTerm, AddrLong, IsWrite, AccessSizeIndex, SizeArgument, Exp, RTCI);
-  if (OrigIns->getDebugLoc())
-    Crash->setDebugLoc(OrigIns->getDebugLoc());
 }
 
 void ModuleAddressSanitizer::poisonOneInitializer(Function &GlobalInit) {
@@ -3136,7 +3008,7 @@ int ModuleAddressSanitizer::GetAsanVersion() const {
   bool isAndroid = M.getTargetTriple().isAndroid();
   int Version = 8;
   // 32-bit Android is one version ahead because of the switch to dynamic
-  // shadow.instrumentAddress
+  // shadow.
   Version += (LongSize == 32 && isAndroid);
   return Version;
 }
@@ -3371,9 +3243,1223 @@ bool AddressSanitizer::suppressInstrumentationSiteForDebug(int &Instrumented) {
   return !ShouldInstrument;
 }
 
+void AddressSanitizer::sequentialExecuteOptimizationPostDom(
+    Function &F,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+    AliasAnalysis *AA) {
+
+  auto PDT = PostDominatorTree();
+  PDT.recalculate(F);
+  std::map<Value *, std::set<InterestingMemoryOperand *>> AddrToInstructions;
+
+  // pre-processing
+  // group instructions that access the same address (alias considered)
+  for (InterestingMemoryOperand &Operand : OperandsToInstrument) {
+    if (Value *Addr = Operand.getPtr()) {
+
+      if (AddrToInstructions.find(Addr) == AddrToInstructions.end()) {
+
+        bool aliasFound = false;
+        // handle the possibility of alias
+        for (auto item : AddrToInstructions) {
+          if (AA->isMustAlias(item.first, Addr)) {
+            aliasFound = true;
+            AddrToInstructions[item.first].insert(&Operand);
+            break;
+          }
+        }
+        // found an alias, done
+        if (aliasFound)
+          continue;
+
+        // never appeared in the map, so add a slot
+        AddrToInstructions.insert(
+            std::pair<Value *, std::set<InterestingMemoryOperand *>>(
+                Addr, std::set<InterestingMemoryOperand *>()));
+      }
+      // add the inst to the target slot (either the newly created one or an
+      // existing one)
+      AddrToInstructions[Addr].insert(&Operand);
+    }
+  }
+
+  std::set<Instruction *> deleted;
+
+  for (auto item : AddrToInstructions) {
+    for (auto inst1 : item.second) {
+      // well, the instruction has been deleted, so who cares
+      if (deleted.find(inst1->getInsn()) != deleted.end())
+        continue;
+
+      for (auto inst2 : item.second) {
+        // avoid checking itself
+        if (inst1->getInsn() == inst2->getInsn() ||
+            deleted.find(inst2->getInsn()) != deleted.end())
+          continue;
+
+        if (PDT.dominates(inst1->getInsn()->getParent(),
+                          inst2->getInsn()->getParent())) {
+          deleted.insert(inst2->getInsn());
+        }
+      }
+    }
+  }
+  // Let's only keep the non-deleted ones
+  SmallVector<InterestingMemoryOperand, 16> SEOTempToInstrument(
+      OperandsToInstrument);
+  OperandsToInstrument.clear();
+
+  for (auto item : SEOTempToInstrument) {
+    if (deleted.find(item.getInsn()) == deleted.end())
+      OperandsToInstrument.push_back(item);
+  }
+}
+
+void AddressSanitizer::ConservativeCallIntrinsicCollect(
+    Function &F, std::set<Instruction *> &callIntrinsicSet) {
+
+  for (auto &BB : F) {
+    for (auto &Inst : BB) {
+      // Here we check if current instruction is call instruction
+      if (CallInst *CI = dyn_cast<CallInst>(&Inst)) {
+        callIntrinsicSet.insert(&Inst);
+        continue;
+      }
+      IntrinsicInst *II = dyn_cast<IntrinsicInst>(&Inst);
+      // Here we check if Intrinsic ID is lifetime_end
+      if (II && II->getIntrinsicID() == Intrinsic::lifetime_end) {
+        callIntrinsicSet.insert(&Inst);
+        continue;
+      }
+    }
+  }
+}
+
+bool isPostDominatWrapper(Instruction *InstStart, Instruction *TargetInst,
+                          llvm::PostDominatorTree &PDT) {
+
+  BasicBlock *StartBB = InstStart->getParent();
+  BasicBlock *TargetBB = TargetInst->getParent();
+  if (StartBB == TargetBB) {
+    for (auto &itrInst : *StartBB) {
+      if (&itrInst == InstStart) {
+        return false;
+      }
+      if (&itrInst == TargetInst) {
+        return true;
+      }
+    }
+  }
+  return PDT.dominates(StartBB, TargetBB);
+}
+
+bool AddressSanitizer::ConservativeCallIntrinsicCheck(
+    Instruction *InstStart, Instruction *InstEnd,
+    std::set<Instruction *> &callIntrinsicSet, llvm::DominatorTree &DT,
+    llvm::PostDominatorTree &PDT) {
+
+  for (auto TargetInst : callIntrinsicSet) {
+    // InstStart -> TargetInst -> InstEnd && InstStart !PostDominat TargetInst
+    if (isPotentiallyReachable(InstStart, TargetInst) &&
+        isPotentiallyReachable(TargetInst, InstEnd) &&
+        !isPostDominatWrapper(InstStart, TargetInst, PDT)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void AddressSanitizer::sequentialExecuteOptimization(
+    Function &F,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+    AliasAnalysis *AA) {
+
+  auto DT = DominatorTree(F);
+  std::map<Value *, std::set<InterestingMemoryOperand *>> AddrToInstructions;
+  auto PDT = PostDominatorTree();
+  PDT.recalculate(F);
+
+  // pre-processing
+  // group instructions that access the same address (alias considered)
+  for (InterestingMemoryOperand &Operand : OperandsToInstrument) {
+    if (Value *Addr = Operand.getPtr()) {
+
+      if (AddrToInstructions.find(Addr) == AddrToInstructions.end()) {
+
+        bool aliasFound = false;
+        // handle the possibility of alias
+        for (auto item : AddrToInstructions) {
+          if (AA->isMustAlias(item.first, Addr)) {
+            aliasFound = true;
+            AddrToInstructions[item.first].insert(&Operand);
+            break;
+          }
+        }
+        // found an alias, done
+        if (aliasFound)
+          continue;
+
+        // never appeared in the map, so add a slot
+        AddrToInstructions.insert(
+            std::pair<Value *, std::set<InterestingMemoryOperand *>>(
+                Addr, std::set<InterestingMemoryOperand *>()));
+      }
+      // add the inst to the target slot (either the newly created one or an
+      // existing one)
+      AddrToInstructions[Addr].insert(&Operand);
+    }
+  }
+
+  std::set<Instruction *> deleted;
+
+  std::set<Instruction *> callIntrinsicSet;
+
+  ConservativeCallIntrinsicCollect(F, callIntrinsicSet);
+
+  for (auto item : AddrToInstructions) {
+    for (auto inst1 : item.second) {
+      // well, the instruction has been deleted, so who cares
+      if (deleted.find(inst1->getInsn()) != deleted.end())
+        continue;
+
+      for (auto inst2 : item.second) {
+        // avoid checking itself
+        if (inst1->getInsn() == inst2->getInsn() ||
+            deleted.find(inst2->getInsn()) != deleted.end())
+          continue;
+
+        if (DT.dominates(inst1->getInsn(), inst2->getInsn()) &&
+            ConservativeCallIntrinsicCheck(inst1->getInsn(), inst2->getInsn(),
+                                           callIntrinsicSet, DT, PDT)) {
+          deleted.insert(inst2->getInsn());
+        }
+      }
+    }
+  }
+  // Let's only keep the non-deleted ones
+  SmallVector<InterestingMemoryOperand, 16> SEOTempToInstrument(
+      OperandsToInstrument);
+  OperandsToInstrument.clear();
+
+  for (auto item : SEOTempToInstrument) {
+    if (deleted.find(item.getInsn()) == deleted.end())
+      OperandsToInstrument.push_back(item);
+  }
+}
+
+void preprocessPotentialRemoveInsts(
+    Function &F,
+    std::pair<const std::pair<llvm::Value *, std::string>,
+              std::set<std::pair<int64_t, llvm::Instruction *>>>
+        &baseAddrOffsetSet,
+    std::map<Instruction *, std::set<std::pair<Instruction *, Instruction *>>>
+        &potentialRemoveInsts) {
+
+  auto DT = DominatorTree(F);
+
+  auto PDT = PostDominatorTree();
+
+  PDT.recalculate(F);
+
+  // offsetInstA is node A
+  for (auto offsetInstA : baseAddrOffsetSet.second) {
+    // offsetInstB is node B
+    for (auto offsetInstB : baseAddrOffsetSet.second) {
+      if (offsetInstA == offsetInstB)
+        continue;
+      // offsetInstC is node C
+      for (auto offsetInstC : baseAddrOffsetSet.second) {
+        if (offsetInstA == offsetInstC || offsetInstB == offsetInstC)
+          continue;
+
+        // Here we ensure (A dominate B OR A post-dominate B) AND (OFFSET(C) >
+        // OFFSET(B) AND OFFSET(B) > OFFSET(A) AND OFFSET(C) - OFFSET(A) < 16)
+        if ((DT.dominates(offsetInstA.second, offsetInstB.second) ||
+             PDT.dominates((offsetInstA.second)->getParent(),
+                           (offsetInstB.second)->getParent())) &&
+            (offsetInstC.first > offsetInstB.first &&
+             offsetInstB.first > offsetInstA.first &&
+             offsetInstC.first - offsetInstA.first < RZ_SIZE)) {
+          // If above conditions are satisfied, then ASan check on B can be
+          // removed.
+          if (potentialRemoveInsts.find(offsetInstB.second) ==
+              potentialRemoveInsts.end()) {
+            potentialRemoveInsts.insert(
+                std::pair<Instruction *,
+                          std::set<std::pair<Instruction *, Instruction *>>>(
+                    offsetInstB.second,
+                    std::set<std::pair<Instruction *, Instruction *>>()));
+          }
+          // Store the ASan check removable instruction B, and the pair of
+          // instructions A and C that ensure the ASan Check to map
+          std::pair<Instruction *, Instruction *> InstsPair;
+          InstsPair.first = offsetInstA.second;
+          InstsPair.second = offsetInstC.second;
+          potentialRemoveInsts[offsetInstB.second].insert(InstsPair);
+        }
+      }
+    }
+  }
+}
+
+void rankRemovableInsts(
+    std::map<Instruction *, std::set<std::pair<Instruction *, Instruction *>>>
+        &potentialRemoveInsts,
+    std::list<std::pair<int, Instruction *>> &rankPotentialRemoveInsts) {
+  for (auto instVectorMap = potentialRemoveInsts.begin();
+       instVectorMap != potentialRemoveInsts.end(); ++instVectorMap) {
+    int countInst = 0;
+    for (auto instVector = potentialRemoveInsts.begin();
+         instVector != potentialRemoveInsts.end(); ++instVector) {
+      if (instVector == instVectorMap)
+        continue;
+      for (auto instPair = (*instVector).second.begin();
+           instPair != (*instVector).second.end(); ++instPair) {
+        if ((*instVector).first == instPair->first ||
+            (*instVector).first == instPair->second) {
+          countInst++;
+        }
+      }
+    }
+    rankPotentialRemoveInsts.push_back(
+        std::pair<int, Instruction *>(countInst, (*instVectorMap).first));
+  }
+}
+
+void removeInstructionFunc(
+    std::map<Instruction *, std::set<std::pair<Instruction *, Instruction *>>>
+        &potentialRemoveInsts,
+    std::set<Instruction *> &deleted) {
+
+  std::list<std::pair<int, Instruction *>> rankPotentialRemoveInsts;
+
+  rankRemovableInsts(potentialRemoveInsts, rankPotentialRemoveInsts);
+
+  rankPotentialRemoveInsts.sort();
+
+  for (auto countInst : rankPotentialRemoveInsts) {
+    bool removeInst = true;
+    for (auto elem : deleted) {
+      removeInst = false;
+      for (auto instPair : potentialRemoveInsts[countInst.second]) {
+        if (instPair.first != elem && instPair.second != elem) {
+          removeInst = true;
+          break;
+        }
+      }
+      if (!removeInst)
+        break;
+    }
+    if (!removeInst)
+      continue;
+    deleted.insert(countInst.second);
+    // remove all pairs that contain current key instruction and update the map
+    for (auto instVectorMap = potentialRemoveInsts.begin();
+         instVectorMap != potentialRemoveInsts.end(); ++instVectorMap) {
+      for (auto instPair = (*instVectorMap).second.begin();
+           instPair != (*instVectorMap).second.end();) {
+        if (countInst.second == instPair->first ||
+            countInst.second == instPair->second) {
+          instPair = (*instVectorMap).second.erase(instPair);
+        } else {
+          ++instPair;
+        }
+      }
+    }
+  }
+}
+
+void rmNeighborChks(Function &F,
+                    std::map<std::pair<Value *, std::string>,
+                             std::set<std::pair<int64_t, Instruction *>>>
+                        &baseAddrOffsetMap_multi,
+                    std::set<Instruction *> &deleted) {
+
+  for (auto baseAddrOffsetSet : baseAddrOffsetMap_multi) {
+    // Create a map to store the ASan check removable instruction, and the pair
+    // of instruction to ensure the ASan check
+    std::map<Instruction *, std::set<std::pair<Instruction *, Instruction *>>>
+        potentialRemoveInsts;
+    // Cases for size of set >= 3
+    if ((baseAddrOffsetSet.second).size() >= 3) {
+      preprocessPotentialRemoveInsts(F, baseAddrOffsetSet,
+                                     potentialRemoveInsts);
+      removeInstructionFunc(potentialRemoveInsts, deleted);
+    }
+  }
+}
+
+void singleIndexCaseHandler(
+    std::map<std::pair<Value *, std::string>,
+             std::set<std::pair<int64_t, Instruction *>>>
+        &baseAddrOffsetMap_multi,
+    GetElementPtrInst *Gep_Inst, Instruction *Inst) {
+
+  Value *baseAddr = Gep_Inst->getPointerOperand();
+  // In order to make form unified, we create a string place holder
+  std::string offsets_single;
+  std::pair<Value *, std::string> key;
+  std::pair<int64_t, Instruction *> value;
+
+  if (auto *offsetAddr = dyn_cast<ConstantInt>(Gep_Inst->idx_begin())) {
+    key.first = baseAddr;
+    key.second = offsets_single;
+    if (baseAddrOffsetMap_multi.find(key) == baseAddrOffsetMap_multi.end()) {
+      // never appeared in the map, so add a slot
+      baseAddrOffsetMap_multi.insert(
+          std::pair<std::pair<Value *, std::string>,
+                    std::set<std::pair<int64_t, Instruction *>>>(
+              key, std::set<std::pair<int64_t, Instruction *>>()));
+    }
+    // Convert last offset into int
+    int64_t intLastOffset = offsetAddr->getSExtValue();
+    value.first = intLastOffset;
+    value.second = Inst;
+    baseAddrOffsetMap_multi[key].insert(value);
+  }
+  return;
+}
+
+void multiIndexCaseHandler(std::map<std::pair<Value *, std::string>,
+                                    std::set<std::pair<int64_t, Instruction *>>>
+                               &baseAddrOffsetMap_multi,
+                           GetElementPtrInst *Gep_Inst, Instruction *Inst) {
+
+  Value *baseAddr = Gep_Inst->getPointerOperand();
+  std::pair<Value *, std::string> key;
+  std::pair<int64_t, Instruction *> value;
+
+  // String to collect offsets from beg to end - 1
+  std::string offsets;
+  bool offsetConstantInt = true;
+  for (auto &index :
+       make_range(Gep_Inst->idx_begin(), Gep_Inst->idx_end() - 1)) {
+    if (auto *offsetAddr_multi = dyn_cast<ConstantInt>(index)) {
+      int64_t intOffset = offsetAddr_multi->getSExtValue();
+      offsets.push_back(intOffset);
+    } else {
+      offsetConstantInt = false;
+      break;
+    }
+  }
+
+  if (!offsetConstantInt) {
+    return;
+  }
+
+  // Here we check the value of last offset
+  if (auto *offsetAddr_last = dyn_cast<ConstantInt>(Gep_Inst->idx_end() - 1)) {
+    key.first = baseAddr;
+    key.second = offsets;
+    if (baseAddrOffsetMap_multi.find(key) == baseAddrOffsetMap_multi.end()) {
+      // never appeared in the map, so add a slot
+      baseAddrOffsetMap_multi.insert(
+          std::pair<std::pair<Value *, std::string>,
+                    std::set<std::pair<int64_t, Instruction *>>>(
+              key, std::set<std::pair<int64_t, Instruction *>>()));
+    }
+    // Convert last offset into int
+    int64_t intLastOffset = offsetAddr_last->getSExtValue();
+    value.first = intLastOffset;
+    value.second = Inst;
+    baseAddrOffsetMap_multi[key].insert(value);
+  }
+  return;
+}
+
+void AddressSanitizer::baseAddrOffsetMapPreprocessing(
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+    std::map<std::pair<Value *, std::string>,
+             std::set<std::pair<int64_t, Instruction *>>>
+        &baseAddrOffsetMap_multi) {
+
+  for (auto oper : OperandsToInstrument) {
+
+    Value *addr = oper.getPtr();
+    if (!addr)
+      continue;
+
+    while (CastInst *Cast_Inst = dyn_cast<CastInst>(addr))
+      addr = Cast_Inst->getOperand(0);
+
+    // Check if current address is from a gep instruction
+    if (GetElementPtrInst *Gep_Inst = dyn_cast<GetElementPtrInst>(addr)) {
+
+      if (Gep_Inst->getNumIndices() == 1) {
+        singleIndexCaseHandler(baseAddrOffsetMap_multi, Gep_Inst,
+                               oper.getInsn());
+        continue;
+      }
+      multiIndexCaseHandler(baseAddrOffsetMap_multi, Gep_Inst, oper.getInsn());
+      continue;
+    }
+  }
+}
+
+void updateBaseAddrOffsetMap(
+    std::map<std::pair<Value *, std::string>,
+             std::set<std::pair<int64_t, Instruction *>>>
+        &baseAddrOffsetMap_multi,
+    std::set<Instruction *> &deleted) {
+  for (auto baseAddrOffsetSet = baseAddrOffsetMap_multi.begin();
+       baseAddrOffsetSet != baseAddrOffsetMap_multi.end();
+       ++baseAddrOffsetSet) {
+    for (auto offsetInst = (*baseAddrOffsetSet).second.begin();
+         offsetInst != (*baseAddrOffsetSet).second.end();) {
+      if (deleted.find((*offsetInst).second) != deleted.end()) {
+        offsetInst = (*baseAddrOffsetSet).second.erase(offsetInst);
+      } else {
+        ++offsetInst;
+      }
+    }
+  }
+}
+
+// Fucntion to handle DT and PDT for pairwised nodes
+static bool checkConditionPairwisedNodes(llvm::DominatorTree &DT,
+                                         llvm::PostDominatorTree &PDT,
+                                         Instruction *A, Instruction *B) {
+  return DT.dominates(A, B) && (A->getParent() == B->getParent() ||
+                                PDT.dominates(B->getParent(), A->getParent()));
+}
+
+void preprocessInstructionsMap(
+    Function &F,
+    std::pair<const std::pair<llvm::Value *, std::string>,
+              std::set<std::pair<int64_t, llvm::Instruction *>>>
+        &baseAddrOffsetSet,
+    std::map<std::pair<int64_t, llvm::Instruction *>,
+             std::vector<std::pair<int64_t, llvm::Instruction *>>>
+        &instructionsMap) {
+
+  llvm::DominatorTree DT = DominatorTree(F);
+
+  llvm::PostDominatorTree PDT = PostDominatorTree();
+
+  PDT.recalculate(F);
+  // offsetInstA is node A
+  for (auto offsetInstA : baseAddrOffsetSet.second) {
+    // offsetInstB is node B
+    for (auto offsetInstB : baseAddrOffsetSet.second) {
+      if (offsetInstA == offsetInstB)
+        continue;
+
+      // Here we ensure (A dominate B OR B post-dominte A) AND distance between
+      // A and B is less than 64
+      if (offsetInstA.first - offsetInstB.first < CHECK_RANGE &&
+          offsetInstB.first - offsetInstA.first < CHECK_RANGE &&
+          (checkConditionPairwisedNodes(DT, PDT, offsetInstA.second,
+                                        offsetInstB.second) ||
+           (checkConditionPairwisedNodes(DT, PDT, offsetInstB.second,
+                                         offsetInstA.second)))) {
+        // If all above conditions are satisfied, then we can remove the ASan
+        // check on B
+        if (instructionsMap.find(offsetInstA) == instructionsMap.end()) {
+          instructionsMap.insert(
+              std::pair<std::pair<int64_t, llvm::Instruction *>,
+                        std::vector<std::pair<int64_t, llvm::Instruction *>>>(
+                  offsetInstA,
+                  std::vector<std::pair<int64_t, llvm::Instruction *>>()));
+        }
+        // Store the ASan check removable instruction B to map
+        instructionsMap[offsetInstA].push_back(offsetInstB);
+      } else {
+        break;
+      }
+    }
+  }
+}
+
+void prioritiseRemovableInst(
+    std::map<std::pair<int64_t, llvm::Instruction *>,
+             std::vector<std::pair<int64_t, llvm::Instruction *>>>
+        &instructionsMap,
+    std::list<std::pair<
+        int, std::pair<std::pair<int64_t, llvm::Instruction *>,
+                       std::vector<std::pair<int64_t, llvm::Instruction *>>>>>
+        &rankPotentialRemoveInsts) {
+
+  for (auto instVector : instructionsMap) {
+    rankPotentialRemoveInsts.push_back(
+        std::pair<
+            int,
+            std::pair<std::pair<int64_t, llvm::Instruction *>,
+                      std::vector<std::pair<int64_t, llvm::Instruction *>>>>(
+            instVector.second.size(), instVector));
+  }
+
+  rankPotentialRemoveInsts.sort();
+
+  rankPotentialRemoveInsts.reverse();
+}
+
+std::pair<int64_t, llvm::Instruction *> getLastInst(
+    Function &F,
+    std::pair<int,
+              std::pair<std::pair<int64_t, llvm::Instruction *>,
+                        std::vector<std::pair<int64_t, llvm::Instruction *>>>>
+        optInst) {
+
+  llvm::DominatorTree DT = DominatorTree(F);
+
+  std::pair<int64_t, llvm::Instruction *> lastInst = optInst.second.first;
+
+  for (auto eachInst : optInst.second.second) {
+    if (DT.dominates(eachInst.second, lastInst.second)) {
+      continue;
+    } else {
+      lastInst = eachInst;
+    }
+  }
+
+  return lastInst;
+}
+
+std::pair<int64_t, llvm::Instruction *> getMinDistance(
+    std::pair<int,
+              std::pair<std::pair<int64_t, llvm::Instruction *>,
+                        std::vector<std::pair<int64_t, llvm::Instruction *>>>>
+        optInst) {
+
+  std::pair<int64_t, llvm::Instruction *> minOffset =
+      optInst.second.second.front();
+
+  for (auto eachInst : optInst.second.second) {
+    if (eachInst.first < minOffset.first) {
+      minOffset = eachInst;
+    } else {
+      continue;
+    }
+  }
+
+  return minOffset;
+}
+
+int getMaxDistance(
+    std::pair<int,
+              std::pair<std::pair<int64_t, llvm::Instruction *>,
+                        std::vector<std::pair<int64_t, llvm::Instruction *>>>>
+        optInst) {
+
+  int maxOffset = 0;
+
+  for (auto eachInst : optInst.second.second) {
+    if (eachInst.first > maxOffset) {
+      maxOffset = eachInst.first;
+    } else {
+      continue;
+    }
+  }
+
+  return maxOffset;
+}
+
+void AddressSanitizer::optimizeInstrumentation(
+    Function &F,
+    std::list<std::pair<
+        int, std::pair<std::pair<int64_t, llvm::Instruction *>,
+                       std::vector<std::pair<int64_t, llvm::Instruction *>>>>>
+        &rankPotentialRemoveInsts,
+    std::set<Instruction *> &deleted,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument) {
+
+  bool IsWrite;
+  MaybeAlign Alignment;
+  TypeSize TypeSize{0, false};
+  Value *addr;
+  Instruction *cur_Inst;
+
+  // 创建 RuntimeCallInserter
+  RuntimeCallInserter RTCI(F);
+
+  for (auto optInst = rankPotentialRemoveInsts.begin();
+       optInst != rankPotentialRemoveInsts.end(); ++optInst) {
+
+    std::pair<int64_t, llvm::Instruction *> lastInst =
+        getLastInst(F, (*optInst));
+
+    std::pair<int64_t, llvm::Instruction *> minInst = getMinDistance(*optInst);
+
+    int maxDistance = getMaxDistance(*optInst) - minInst.first;
+
+    for (auto item : OperandsToInstrument) {
+      if (item.getInsn() == minInst.second) {
+        addr = item.getPtr();
+        IsWrite = item.IsWrite;
+        Alignment = item.Alignment;
+        TypeSize = item.TypeStoreSize;
+        cur_Inst = item.getInsn();
+      }
+    }
+
+    if (!addr) {
+      deleted.insert(cur_Inst);
+      continue;
+    }
+
+    // Map current address to shadow memory, and check 64 bits range
+    IRBuilder<> IRB(lastInst.second);
+    Value *AddrLong = IRB.CreatePointerCast(addr, IntptrTy);
+    Type *ShadowTy = IntegerType::get(*C, 8U);
+    if (8 <= maxDistance && maxDistance < 16) {
+      ShadowTy = IntegerType::get(*C, 16U);
+    } else if (16 <= maxDistance && maxDistance < 32) {
+      ShadowTy = IntegerType::get(*C, 32U);
+    } else if (32 <= maxDistance && maxDistance < 64) {
+      ShadowTy = IntegerType::get(*C, 64U);
+    }
+    Type *ShadowPtrTy = PointerType::get(ShadowTy->getContext(), 0);
+    Value *ShadowPtr = memToShadow(AddrLong, IRB);
+    Value *CmpVal = Constant::getNullValue(ShadowTy);
+    Value *ShadowValue = IRB.CreateAlignedLoad(
+        ShadowTy, IRB.CreateIntToPtr(ShadowPtr, ShadowPtrTy), Align(1));
+    Value *Cmp = IRB.CreateICmpNE(ShadowValue, CmpVal);
+
+    Instruction *CheckTerm =
+        SplitBlockAndInsertIfThen(Cmp, lastInst.second, false);
+
+    IRBuilder<> IRBasanCheck(CheckTerm);
+    // If shadow memory check != 0, then we do regular ASan check
+    unsigned Granularity = 1 << Mapping.Scale;
+    if ((TypeSize == 8 || TypeSize == 16 || TypeSize == 32 || TypeSize == 64 ||
+         TypeSize == 128) &&
+        (!Alignment || *Alignment >= Granularity ||
+         *Alignment >= TypeSize / 8)) {
+      instrumentAddress(CheckTerm, CheckTerm, addr, {}, TypeSize, IsWrite,
+                        nullptr, false, 0, RTCI);
+    } else {
+      instrumentUnusualSizeOrAlignment(CheckTerm, CheckTerm, addr, TypeSize,
+                                       IsWrite, nullptr, false, 0, RTCI);
+    }
+    deleted.insert((*optInst).second.first.second);
+
+    for (auto eachInst : (*optInst).second.second) {
+      // For each instruction, we will check the BoostInit value to decide add
+      // ASan check or not
+      bool IsWrite;
+      MaybeAlign Alignment;
+      llvm::TypeSize TypeSize{0, false};
+      Value *eachAddr;
+
+      for (auto item : OperandsToInstrument) {
+        if (item.getInsn() == minInst.second) {
+          eachAddr = item.getPtr();
+          IsWrite = item.IsWrite;
+          Alignment = item.Alignment;
+          TypeSize = item.TypeStoreSize;
+        }
+      }
+
+      if (!eachAddr) {
+        deleted.insert(eachInst.second);
+        continue;
+      }
+
+      unsigned Granularity = 1 << Mapping.Scale;
+      if ((TypeSize == 8 || TypeSize == 16 || TypeSize == 32 ||
+           TypeSize == 64 || TypeSize == 128) &&
+          (!Alignment || *Alignment >= Granularity ||
+           *Alignment >= TypeSize / 8)) {
+        instrumentAddress(CheckTerm, CheckTerm, eachAddr, {}, TypeSize, IsWrite,
+                          nullptr, false, 0, RTCI);
+      } else {
+        instrumentUnusualSizeOrAlignment(CheckTerm, CheckTerm, eachAddr,
+                                         TypeSize, IsWrite, nullptr, false, 0,
+                                         RTCI);
+      }
+      deleted.insert(eachInst.second);
+    }
+
+    // eliminate the removable instructions, and update the list
+    for (auto optInstChild = rankPotentialRemoveInsts.begin();
+         optInstChild != rankPotentialRemoveInsts.end();) {
+
+      if (std::find(
+              (*optInst).second.second.begin(), (*optInst).second.second.end(),
+              (*optInstChild).second.first) != (*optInst).second.second.end()) {
+        optInstChild = rankPotentialRemoveInsts.erase(optInstChild);
+      } else {
+        ++optInstChild;
+      }
+    }
+  }
+}
+
+void AddressSanitizer::mrgNeighborChks(
+    Function &F,
+    std::map<std::pair<Value *, std::string>,
+             std::set<std::pair<int64_t, Instruction *>>>
+        &baseAddrOffsetMap_multi,
+    std::set<Instruction *> &deleted,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument) {
+
+  auto DT = DominatorTree(F);
+
+  auto PDT = PostDominatorTree();
+
+  PDT.recalculate(F);
+
+  for (auto baseAddrOffsetSet : baseAddrOffsetMap_multi) {
+    // Create a map to store the instruction, and a vector of instructions it
+    // can remove
+    std::map<std::pair<int64_t, llvm::Instruction *>,
+             std::vector<std::pair<int64_t, llvm::Instruction *>>>
+        instructionsMap;
+    std::list<std::pair<
+        int, std::pair<std::pair<int64_t, llvm::Instruction *>,
+                       std::vector<std::pair<int64_t, llvm::Instruction *>>>>>
+        rankPotentialRemoveInsts;
+    // Cases for size of set >= 2
+    if ((baseAddrOffsetSet.second).size() >= 2) {
+
+      preprocessInstructionsMap(F, baseAddrOffsetSet, instructionsMap);
+
+      prioritiseRemovableInst(instructionsMap, rankPotentialRemoveInsts);
+
+      optimizeInstrumentation(F, rankPotentialRemoveInsts, deleted,
+                              OperandsToInstrument);
+    }
+  }
+}
+
+void AddressSanitizer::sequentialExecuteOptimizationBoost(
+    Function &F,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument) {
+
+  std::map<std::pair<Value *, std::string>,
+           std::set<std::pair<int64_t, Instruction *>>>
+      baseAddrOffsetMap_multi;
+
+  baseAddrOffsetMapPreprocessing(OperandsToInstrument, baseAddrOffsetMap_multi);
+
+  std::set<Instruction *> deleted;
+
+  // ASAN--: Removing Neighbor Checks
+  rmNeighborChks(F, baseAddrOffsetMap_multi, deleted);
+
+  updateBaseAddrOffsetMap(baseAddrOffsetMap_multi, deleted);
+
+  // ASAN--: Merging Neighbor Checks
+  mrgNeighborChks(F, baseAddrOffsetMap_multi, deleted, OperandsToInstrument);
+
+  SmallVector<InterestingMemoryOperand, 16> SEOTempToInstrument(
+      OperandsToInstrument);
+  OperandsToInstrument.clear();
+
+  for (auto item : SEOTempToInstrument) {
+    if (deleted.find(item.getInsn()) == deleted.end())
+      OperandsToInstrument.push_back(item);
+  }
+}
+
+void AddressSanitizer::InvariantOptimizeHandler(
+    Loop *L, std::set<Instruction *> &optimized, Function &F,
+    InterestingMemoryOperand &Oper, ObjectSizeOffsetVisitor &ObjSizeVis,
+    bool UseCalls) {
+  RuntimeCallInserter RTCI(F);
+  auto DT = DominatorTree(F);
+  auto ExitBB = L->getExitBlock();
+
+  bool IsWrite = Oper.IsWrite;
+  MaybeAlign Alignment = Oper.Alignment;
+  TypeSize TypeSize = Oper.TypeStoreSize;
+
+  Value *addr = Oper.getPtr();
+  if (!addr) {
+    return;
+  }
+
+  if (!ExitBB) {
+    return;
+  }
+
+  auto exitInst = (*ExitBB).getFirstNonPHI();
+
+  if (DT.dominates(Oper.getInsn(), ExitBB)) {
+    instrumentMopLoop(ObjSizeVis, Oper, exitInst, UseCalls,
+                      F.getParent()->getDataLayout(), RTCI);
+    optimized.insert(Oper.getInsn());
+    return;
+  } else {
+    // Create local variable Tracer, and assign 0 as initial value
+    IRBuilder<> IRBinit(F.getEntryBlock().getFirstNonPHI());
+    Value *Tracer = IRBinit.CreateAlloca(IntptrTy, nullptr, "Tracer");
+    IRBinit.CreateStore(ConstantInt::get(IntptrTy, 0), Tracer);
+
+    // Assign memory access address to the Tracer
+    IRBuilder<> IRBassign(Oper.getInsn());
+    Value *AddrCast = IRBassign.CreatePointerCast(addr, IntptrTy);
+    IRBassign.CreateStore(AddrCast, Tracer);
+
+    // Check the Tracer value to decide add ASan check or not.
+    IRBuilder<> IRBcheck(exitInst);
+    Value *LITracer =
+        IRBcheck.CreateLoad(Tracer->getType(), Tracer, "load.tracer");
+    Value *Cmp = IRBcheck.CreateICmpNE(LITracer, ConstantInt::get(IntptrTy, 0));
+    Instruction *CheckTerm = SplitBlockAndInsertIfThen(Cmp, exitInst, false);
+
+    IRBuilder<> IRBasanCheck(CheckTerm);
+    if (ClOpt && ClOptGlobals) {
+      GlobalVariable *G =
+          dyn_cast<GlobalVariable>(getUnderlyingObject(LITracer));
+      if (G && (!ClInitializers || GlobalIsLinkerInitialized(G)) &&
+          isSafeAccess(ObjSizeVis, LITracer, TypeSize)) {
+        optimized.insert(Oper.getInsn());
+        return;
+      }
+    }
+
+    if (ClOpt && ClOptStack) {
+      // A direct inbounds access to a stack variable is always valid.
+      if (isa<AllocaInst>(getUnderlyingObject(LITracer)) &&
+          isSafeAccess(ObjSizeVis, LITracer, TypeSize)) {
+        optimized.insert(Oper.getInsn());
+        return;
+      }
+    }
+
+    unsigned Granularity = 1 << Mapping.Scale;
+    if ((TypeSize == 8 || TypeSize == 16 || TypeSize == 32 || TypeSize == 64 ||
+         TypeSize == 128) &&
+        (!Alignment || *Alignment >= Granularity ||
+         *Alignment >= TypeSize / 8)) {
+      instrumentAddress(CheckTerm, CheckTerm, LITracer, {}, TypeSize, IsWrite,
+                        nullptr, UseCalls, 0, RTCI);
+    } else {
+      instrumentUnusualSizeOrAlignment(CheckTerm, CheckTerm, LITracer, TypeSize,
+                                       IsWrite, nullptr, UseCalls, 0, RTCI);
+    }
+
+    // Condition to handel current loop is outer most loop
+    if (L->getParentLoop() == nullptr) {
+      optimized.insert(Oper.getInsn());
+      return;
+    }
+
+    // If current loop is inner loop, we will re-init the tracer to 0
+    IRBuilder<> IRBreInit(exitInst);
+    IRBreInit.CreateStore(ConstantInt::get(IntptrTy, 0), Tracer);
+    optimized.insert(Oper.getInsn());
+    return;
+  }
+  return;
+}
+
+enum SCEVType SCEVTypeCalculation(std::vector<SCEVType> SCEVTypeCombination) {
+
+  if (std::find(SCEVTypeCombination.begin(), SCEVTypeCombination.end(),
+                SEUnknown) != SCEVTypeCombination.end()) {
+    return SEUnknown;
+  }
+
+  for (auto type : SCEVTypeCombination) {
+    if (type == SEIncrease) {
+      return SEIncrease;
+    }
+    if (type == SEDecrease) {
+      return SEDecrease;
+    }
+  }
+  return SEUnknown;
+}
+
+enum SCEVType getInitValueFromSCEV(const SCEV *Expr, Value **initValue,
+                                   ScalarEvolution *SE, Loop *L,
+                                   int64_t &initIndex, int64_t &stepSize) {
+
+  if (const SCEVConstant *SC = dyn_cast<SCEVConstant>(Expr)) {
+    *initValue = SC->getValue();
+    return SEConstant;
+  }
+
+  if (const SCEVAddRecExpr *AddRec = dyn_cast<SCEVAddRecExpr>(Expr)) {
+    const SCEV *start = AddRec->getStart();
+    if (const SCEVConstant *init = dyn_cast<SCEVConstant>(start)) {
+      auto *index = init->getValue();
+      int64_t indexint = index->getSExtValue();
+      initIndex = indexint;
+    }
+    SCEVType initType =
+        getInitValueFromSCEV(start, initValue, SE, L, initIndex, stepSize);
+    if (initType == SEUnknown) {
+      return SEUnknown;
+    }
+
+    const SCEV *Step = AddRec->getStepRecurrence(*SE);
+    if (const SCEVConstant *SC = dyn_cast<SCEVConstant>(Step)) {
+      auto *StepRecurrence = SC->getValue();
+      int64_t StepRecurrenceInt = StepRecurrence->getSExtValue();
+      stepSize = StepRecurrenceInt;
+      if (StepRecurrenceInt < 0) {
+        return SEDecrease;
+      }
+      if (StepRecurrenceInt > 0) {
+        return SEIncrease;
+      }
+    }
+    return SEUnknown;
+  }
+
+  if (const SCEVUnknown *SU = dyn_cast<SCEVUnknown>(Expr)) {
+    *initValue = SU->getValue();
+    std::vector<Value *> backs;
+    std::vector<Value *> processedAddr;
+
+    if (checkAddrType(*initValue, backs, processedAddr, SE, L) == IBIO) {
+      return SELoopInvariant;
+    }
+    return SEUnknown;
+  }
+
+  if (const SCEVAddExpr *AddExpr = dyn_cast<SCEVAddExpr>(Expr)) {
+    std::vector<SCEVType> SCEVTypeCombination;
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        AddExpr->getOperand(0), initValue, SE, L, initIndex, stepSize));
+    for (unsigned i = 1, e = AddExpr->getNumOperands(); i != e; ++i) {
+      SCEVTypeCombination.push_back(getInitValueFromSCEV(
+          AddExpr->getOperand(i), initValue, SE, L, initIndex, stepSize));
+    }
+    return SCEVTypeCalculation(SCEVTypeCombination);
+  }
+
+  if (const SCEVMulExpr *MulExpr = dyn_cast<SCEVMulExpr>(Expr)) {
+    std::vector<SCEVType> SCEVTypeCombination;
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        MulExpr->getOperand(0), initValue, SE, L, initIndex, stepSize));
+    for (unsigned i = 1, e = MulExpr->getNumOperands(); i != e; ++i) {
+      SCEVTypeCombination.push_back(getInitValueFromSCEV(
+          MulExpr->getOperand(i), initValue, SE, L, initIndex, stepSize));
+    }
+    return SCEVTypeCalculation(SCEVTypeCombination);
+  }
+
+  if (const SCEVUDivExpr *UDivExpr = dyn_cast<SCEVUDivExpr>(Expr)) {
+    std::vector<SCEVType> SCEVTypeCombination;
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        UDivExpr->getLHS(), initValue, SE, L, initIndex, stepSize));
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        UDivExpr->getRHS(), initValue, SE, L, initIndex, stepSize));
+    return SCEVTypeCalculation(SCEVTypeCombination);
+  }
+
+  if (const SCEVSMaxExpr *SMaxExpr = dyn_cast<SCEVSMaxExpr>(Expr)) {
+    std::vector<SCEVType> SCEVTypeCombination;
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        SMaxExpr->getOperand(0), initValue, SE, L, initIndex, stepSize));
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        SMaxExpr->getOperand(1), initValue, SE, L, initIndex, stepSize));
+    return SCEVTypeCalculation(SCEVTypeCombination);
+  }
+
+  if (const SCEVUMaxExpr *UMaxExpr = dyn_cast<SCEVUMaxExpr>(Expr)) {
+    std::vector<SCEVType> SCEVTypeCombination;
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        UMaxExpr->getOperand(0), initValue, SE, L, initIndex, stepSize));
+    SCEVTypeCombination.push_back(getInitValueFromSCEV(
+        UMaxExpr->getOperand(1), initValue, SE, L, initIndex, stepSize));
+    return SCEVTypeCalculation(SCEVTypeCombination);
+  }
+
+  if (const SCEVTruncateExpr *Truncate = dyn_cast<SCEVTruncateExpr>(Expr)) {
+    const SCEV *op = Truncate->getOperand();
+    SCEVType TruncateSCEVType =
+        getInitValueFromSCEV(op, initValue, SE, L, initIndex, stepSize);
+    // The bit size of the value must be larger than the bit size of the
+    // destination type, ty2.
+    return TruncateSCEVType;
+  }
+
+  if (const SCEVZeroExtendExpr *ZeroExtend =
+          dyn_cast<SCEVZeroExtendExpr>(Expr)) {
+    const SCEV *op = ZeroExtend->getOperand();
+    SCEVType ZeroExtendSCEVType =
+        getInitValueFromSCEV(op, initValue, SE, L, initIndex, stepSize);
+    // The bit size of the value must be smaller than the bit size of the
+    // destination type, ty2.
+    return ZeroExtendSCEVType;
+  }
+
+  if (const SCEVSignExtendExpr *SignExtend =
+          dyn_cast<SCEVSignExtendExpr>(Expr)) {
+    const SCEV *op = SignExtend->getOperand();
+    SCEVType SignExtendSCEVType =
+        getInitValueFromSCEV(op, initValue, SE, L, initIndex, stepSize);
+    // The bit size of the value must be smaller than the bit size of the
+    // destination type, ty2.
+    return SignExtendSCEVType;
+  }
+
+  if (const SCEVCouldNotCompute *CNC = dyn_cast<SCEVCouldNotCompute>(Expr)) {
+    return SEUnknown;
+  }
+
+  return SEUnknown;
+}
+
+void AddressSanitizer::MonotonicOptimizeHandler(
+    Loop *L, std::set<Instruction *> &optimized, Function &F,
+    InterestingMemoryOperand &Oper, ObjectSizeOffsetVisitor &ObjSizeVis,
+    bool UseCalls, ScalarEvolution *SE) {
+
+  RuntimeCallInserter RTCI(F);
+  bool IsWrite = Oper.IsWrite;
+  MaybeAlign Alignment = Oper.Alignment;
+  TypeSize TypeSize = Oper.TypeStoreSize;
+  unsigned Granularity = 1 << Mapping.Scale;
+  Instruction *Inst = Oper.getInsn();
+  auto DT = DominatorTree(F);
+  auto ExitBB = L->getExitBlock();
+
+  if (!ExitBB) {
+    return;
+  }
+
+  auto exitInst = (*ExitBB).getFirstNonPHI();
+
+  Value *addr = Oper.getPtr();
+  if (!addr)
+    return;
+
+  const SCEV *PtrSCEVA = SE->getSCEV(addr);
+
+  Value *initValue;
+
+  int64_t initIndex;
+
+  int64_t stepSize;
+
+  SCEVType initType =
+      getInitValueFromSCEV(PtrSCEVA, &initValue, SE, L, initIndex, stepSize);
+
+  if (initType == SEUnknown) {
+    return;
+  }
+
+  if (stepSize > MAX_STEP_SIZE) {
+    return;
+  }
+
+  IRBuilder<> IRBinsertCheck(Inst);
+
+  Value *AddrLong = IRBinsertCheck.CreatePointerCast(addr, IntptrTy);
+
+  Value *RHS = ConstantInt::get(IntptrTy, CHECK_RANGE_LOOP);
+
+  Value *ModInst = IRBinsertCheck.CreateURem(AddrLong, RHS);
+
+  Value *StepSizeLong = ConstantInt::get(IntptrTy, std::abs(stepSize));
+
+  Value *Cmp = IRBinsertCheck.CreateICmpULT(ModInst, StepSizeLong);
+
+  Instruction *CheckTerm = SplitBlockAndInsertIfThen(Cmp, Inst, false);
+
+  IRBuilder<> IRBasanCheck(CheckTerm);
+
+  if ((TypeSize == 8 || TypeSize == 16 || TypeSize == 32 || TypeSize == 64 ||
+       TypeSize == 128) &&
+      (!Alignment || *Alignment >= Granularity || *Alignment >= TypeSize / 8)) {
+    instrumentAddress(CheckTerm, CheckTerm, addr, {}, TypeSize, IsWrite,
+                      nullptr, UseCalls, 0, RTCI);
+  } else {
+    instrumentUnusualSizeOrAlignment(CheckTerm, CheckTerm, addr, TypeSize,
+                                     IsWrite, nullptr, UseCalls, 0, RTCI);
+  }
+
+  if (DT.dominates(Inst, ExitBB)) {
+
+    IRBuilder<> IRBreChk(exitInst);
+    Value *InitValue = IRBreChk.CreatePointerCast(initValue, IntptrTy);
+    Value *ExitCmp = IRBreChk.CreateICmpNE(InitValue, AddrLong);
+    Instruction *ExitCheckTerm =
+        SplitBlockAndInsertIfThen(ExitCmp, exitInst, false);
+    if ((TypeSize == 8 || TypeSize == 16 || TypeSize == 32 || TypeSize == 64 ||
+         TypeSize == 128) &&
+        (!Alignment || *Alignment >= Granularity ||
+         *Alignment >= TypeSize / 8)) {
+      instrumentAddress(ExitCheckTerm, ExitCheckTerm, addr, {}, TypeSize,
+                        IsWrite, nullptr, UseCalls, 0, RTCI);
+    } else {
+      instrumentUnusualSizeOrAlignment(ExitCheckTerm, ExitCheckTerm, addr,
+                                       TypeSize, IsWrite, nullptr, UseCalls, 0,
+                                       RTCI);
+    }
+  }
+
+  optimized.insert(Inst);
+  return;
+}
+
+enum addrType AddressSanitizer::loopOptimizationCategorise(
+    Function &F, Loop *L, InterestingMemoryOperand Oper, ScalarEvolution *SE) {
+
+  std::vector<Value *> backs;
+  std::vector<Value *> processedAddr;
+
+  if (Value *addr = Oper.getPtr()) {
+    btraceInLoop(addr, backs, L);
+    return checkAddrType(addr, backs, processedAddr, SE, L);
+  }
+  return UNKNOWN;
+}
+
+void AddressSanitizer::loopOptimization(
+    Function &F,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+    LoopInfo *LI, ScalarEvolution *SE, ObjectSizeOffsetVisitor &ObjSizeVis,
+    bool UseCalls) {
+
+  std::set<Instruction *> optimized;
+  for (auto Oper : OperandsToInstrument) {
+    // Check if current instruction is inside loop
+    if (Loop *L = LI->getLoopFor(Oper.getInsn()->getParent())) {
+      // We will categorise the type of optimization
+      if (loopOptimizationCategorise(F, L, Oper, SE) == IBIO) {
+        // optimized.insert(Oper.getInsn());
+        InvariantOptimizeHandler(L, optimized, F, Oper, ObjSizeVis, UseCalls);
+      } else {
+        // optimized.insert(Oper.getInsn());
+        MonotonicOptimizeHandler(L, optimized, F, Oper, ObjSizeVis, UseCalls,
+                                 SE);
+      }
+    }
+  }
+
+  // errs() << "Original Size: " << OperandsToInstrument.size() << "\n";
+  SmallVector<InterestingMemoryOperand, 16> LOTempToInstrument(
+      OperandsToInstrument);
+  OperandsToInstrument.clear();
+
+  // errs() << "Remove Size: " << optimized.size() << "\n";
+
+  for (auto item : LOTempToInstrument) {
+    if (optimized.find(item.getInsn()) == optimized.end())
+      OperandsToInstrument.push_back(item);
+  }
+  // errs() << "After Size: " << OperandsToInstrument.size() << "\n";
+}
+
+void AddressSanitizer::slimAsanOptimization(
+    Function &F,
+    SmallVector<InterestingMemoryOperand, 16> &OperandsToInstrument,
+    AliasAnalysis *AA, LoopInfo *LI, ScalarEvolution *SE,
+    ObjectSizeOffsetVisitor &ObjSizeVis, bool UseCalls) {
+
+  // ASAN--: Removing Recurring Checks
+  sequentialExecuteOptimizationPostDom(F, OperandsToInstrument, AA);
+
+  sequentialExecuteOptimization(F, OperandsToInstrument, AA);
+  // ASAN--: Optimizing Neighbor Checks
+  sequentialExecuteOptimizationBoost(F, OperandsToInstrument);
+  // ASAN--: Optimizing Checks in Loops
+  loopOptimization(F, OperandsToInstrument, LI, SE, ObjSizeVis, UseCalls);
+}
+
 bool AddressSanitizer::instrumentFunction(Function &F,
-                                          const TargetLibraryInfo *TLI) {
+                                          const TargetLibraryInfo *TLI,
+                                          AAResults *AA, LoopInfo *LI,
+                                          ScalarEvolution *SE) {
   bool FunctionModified = false;
+
   // Do not apply any instrumentation for naked functions.
   if (F.hasFnAttribute(Attribute::Naked))
     return FunctionModified;
@@ -3385,8 +4471,8 @@ bool AddressSanitizer::instrumentFunction(Function &F,
     FunctionModified = true;
 
   // Leave if the function doesn't need instrumentation.
-  // if (!F.hasFnAttribute(Attribute::SanitizeAddress))
-  //  return FunctionModified;
+  if (!F.hasFnAttribute(Attribute::SanitizeAddress))
+    return FunctionModified;
 
   if (F.hasFnAttribute(Attribute::DisableSanitizerInstrumentation))
     return FunctionModified;
@@ -3475,6 +4561,10 @@ bool AddressSanitizer::instrumentFunction(Function &F,
                        (unsigned)InstrumentationWithCallsThreshold);
   const DataLayout &DL = F.getDataLayout();
   ObjectSizeOffsetVisitor ObjSizeVis(DL, TLI, F.getContext());
+
+  // ASAN-- Optimizations
+  slimAsanOptimization(F, OperandsToInstrument, AA, LI, SE, ObjSizeVis,
+                       UseCalls);
 
   // Instrument.
   int NumInstrumented = 0;
@@ -4235,4 +5325,80 @@ bool AddressSanitizer::isSafeAccess(ObjectSizeOffsetVisitor &ObjSizeVis,
   // . Size - Offset >= NeededSize  (unsigned)
   return Offset >= 0 && Size >= uint64_t(Offset) &&
          Size - uint64_t(Offset) >= TypeStoreSize / 8;
+}
+
+// ASAN--: Removing Unsatisfiable Checks
+bool AddressSanitizer::isSafeAccessBoost(ObjectSizeOffsetVisitor &ObjSizeVis,
+                                         Instruction *IndexInst, Value *Addr,
+                                         Function *F, Type *OpType) const {
+
+  auto DT = DominatorTree(*F);
+
+  if (GetElementPtrInst *Gep_Inst = dyn_cast<GetElementPtrInst>(Addr)) {
+
+    for (auto &Index : make_range(Gep_Inst->idx_begin(), Gep_Inst->idx_end())) {
+
+      for (User *U : Index->users()) {
+
+        if (CmpInst *i_cmp = dyn_cast<CmpInst>(U)) {
+
+          if (DT.dominates(i_cmp, IndexInst)) {
+            if (Index == i_cmp->getOperand(0) &&
+                isa<ConstantData>(i_cmp->getOperand(1))) {
+
+              auto IndexSize = i_cmp->getOperand(1);
+
+              auto ConstantSize = dyn_cast<ConstantInt>(IndexSize);
+
+              int64_t MaxOffset = ConstantSize->getSExtValue();
+
+              auto type = Gep_Inst->getPointerOperandType();
+
+              if (auto pttp = cast<PointerType>(type)) {
+                auto pttpee = OpType;
+
+                if (isa<ArrayType>(pttpee)) {
+                  auto ObjSize = pttpee->getArrayNumElements();
+
+                  return ObjSize >= MaxOffset;
+                }
+              }
+              if (isa<ArrayType>(type)) {
+                auto ObjSize = type->getArrayNumElements();
+
+                return ObjSize >= MaxOffset;
+              }
+            }
+
+            if (Index == i_cmp->getOperand(1) &&
+                isa<ConstantData>(i_cmp->getOperand(0))) {
+
+              auto IndexSize = i_cmp->getOperand(0);
+
+              auto ConstantSize = dyn_cast<ConstantInt>(IndexSize);
+
+              int64_t MaxOffset = ConstantSize->getSExtValue();
+
+              auto type = Gep_Inst->getPointerOperandType();
+
+              if (auto pttp = cast<PointerType>(type)) {
+                auto pttpee = OpType;
+
+                if (isa<ArrayType>(pttpee)) {
+                  auto ObjSize = pttpee->getArrayNumElements();
+
+                  return ObjSize >= MaxOffset;
+                }
+              }
+              if (isa<ArrayType>(type)) {
+                auto ObjSize = type->getArrayNumElements();
+                return ObjSize >= MaxOffset;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
