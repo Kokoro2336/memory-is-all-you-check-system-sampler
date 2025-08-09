@@ -38,3 +38,6 @@ alloc_events/*
 alloc_events/**
 cpu2006*
 test.c
+origin/
+origin/*
+origin/**
