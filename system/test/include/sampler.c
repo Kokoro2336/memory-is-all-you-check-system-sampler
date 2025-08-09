@@ -72,44 +72,6 @@ int set_process_lsan_running(int state) {
     return 0;
 }
 
-/* 清除BPF端的信号发送标志 */
-void clear_signal_sent_flag(void) {
-    /* 获取锁以防止竞态条件 */
-    int lock_fd = acquire_process_lock();
-    if (lock_fd < 0) {
-        fprintf(stderr, "Failed to acquire process lock for clearing signal flag, continuing without lock\n");
-        /* 不返回错误，继续尝试清除标志 */
-    }
-    
-    int map_fd = bpf_obj_get("/sys/fs/bpf/signal_sent_flag");
-    if (map_fd < 0) {
-        printf("Warning: Failed to open signal_sent_flag map: %s\n", strerror(errno));
-        printf("This may be normal if BPF monitoring is not active\n");
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return;
-    }
-
-    int pid = getpid();
-    uint64_t pid_key = (uint64_t)pid;  // signal_sent_flag仍使用pid作为key
-    uint32_t reset_flag = 0;
-
-    int result = bpf_map_update_elem(map_fd, &pid_key, &reset_flag, BPF_ANY);
-    close(map_fd);
-    
-    /* 释放锁 */
-    if (lock_fd >= 0) {
-        release_process_lock(lock_fd);
-    }
-    
-    if (result != 0) {
-        printf("Warning: Failed to clear signal flag in BPF map: %s\n", strerror(errno));
-    } else {
-        printf("Signal flag cleared for PID: %d\n", pid);
-    }
-}
-
 /* LSAN信号处理函数 */
 void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
     if (sig == LSAN_DETECTION_SIGNAL) {
@@ -122,9 +84,6 @@ void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
         
         /* 执行LSAN检测 */
         perform_lsan_detection();
-        
-        /* 清除BPF端的信号发送标志 */
-        clear_signal_sent_flag();
         
         lsan_running = 0;
         set_process_lsan_running(LSAN_IDLE);    /* 检测完成后重新启用ebpf检测 */
@@ -210,36 +169,14 @@ void write_leak_bytes_to_bpf_map(long leak_bytes) {
         /* 不返回错误，继续尝试写入 BPF map */
     }
     
-    /* 获取分配时间时间戳 */
+    /* 获取当前时间戳 */
     pid_t pid = getpid();
     pid_t tid = syscall(SYS_gettid);
     u64 pid_tgid = ((uint64_t)pid << 32) | (uint32_t)tid;
     
-    /* 打开lsan_processing_event BPF map */
-    int lsan_processing_event_map_fd = bpf_obj_get("/sys/fs/bpf/lsan_processing_event");
-    if (lsan_processing_event_map_fd < 0) {
-        printf("Warning: Failed to open lsan_processing_event map: %s\n", strerror(errno));
-        printf("This may be normal if BPF monitoring is not active\n");
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return;
-    }
-    
-    struct alloc_ctx ctx_data;
-    int lookup_result = bpf_map_lookup_elem(lsan_processing_event_map_fd, &pid_tgid, &ctx_data);
-    if (lookup_result != 0) {
-        printf("Warning: Failed to lookup allocation context: %s\n", strerror(errno));
-        close(lsan_processing_event_map_fd);
-        if (lock_fd >= 0) {
-            release_process_lock(lock_fd);
-        }
-        return;
-    }
-
-    u64 alloc_timestamp = ctx_data.timestamp;
+    /* 使用get_monotonic_ns()获取当前时间戳 */
+    u64 alloc_timestamp = get_monotonic_ns();
     printf("Writing LSAN result for PID %d, leak_bytes: %ld, timestamp: %lu\n", pid, leak_bytes, alloc_timestamp);
-    close(lsan_processing_event_map_fd);
     
     /* 获取进程信息以计算epoch */
     u64 current_timestamp = get_monotonic_ns();

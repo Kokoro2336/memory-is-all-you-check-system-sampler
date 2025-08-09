@@ -3,8 +3,6 @@ from dataproc import *
 from model import *
 import ctypes
 import bcc
-import queue
-import tqdm
 import os
 import sys
 import time
@@ -16,8 +14,10 @@ import traceback
 
 # stop signal for threads
 stop_signal = threading.Event()
-# lock for bpf
-bpf_lock = threading.Lock()
+# lock for bpf(general)
+bpf_general_lock = threading.Lock()
+# lock for lsan_running_state specially
+bpf_lsan_running_state_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
 # raw binary alloc event data's list
@@ -32,15 +32,18 @@ class LSANResult:
         self.pid = result.pid  # 进程ID
         self.timestamp = key.value  # 时间戳
         self.raw_leak_bytes = result.leak_bytes  # 原始泄漏字节数
-        self.lsan_check_id = result.lsan_check_epoch  # LSAN检查ID
+        self.lsan_check_epoch = result.lsan_check_epoch  # LSAN检查ID
         self.leak_bytes = None
+
+        if self.pid not in lsan_results:
+            lsan_results[self.pid] = {}
 
         # 当发送信号时必然已经是下一个epoch，所以该次检测的epoch是当前epoch - 1
         lsan_results[self.pid][self.lsan_check_epoch - 1] = self
         logging.info(self)
 
     def __repr__(self):
-        return f"LSANResult: pid={self.pid}, lsan_check_id: {self.lsan_check_id}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}"
+        return f"LSANResult: pid={self.pid}, lsan_check_epoch: {self.lsan_check_epoch}, timestamp: {self.timestamp}, raw_leak_bytes: {self.raw_leak_bytes}"
 
 def setup_logging():
     """
@@ -80,7 +83,7 @@ def perf_buffer_poll_thread(bpf):
         raw_alloc_event = bpf["alloc_events"].event(data)   # parse immediately
         raw_alloc_events.append(raw_alloc_event)
 
-    with bpf_lock:
+    with bpf_general_lock:
         # 打开 Perf Buffer 并将回调函数关联起来
         bpf["alloc_events"].open_perf_buffer(perf_event_callback, page_cnt=8192)
     
@@ -88,7 +91,7 @@ def perf_buffer_poll_thread(bpf):
     # bcc 会在后台处理事件并调用我们的回调函数
     while not stop_signal.is_set():
         try:
-            with bpf_lock:
+            with bpf_general_lock:
                 bpf.perf_buffer_poll(timeout=100)
         except Exception:
             logging.exception("Error in perf_buffer_poll_thread: ")
@@ -97,50 +100,74 @@ def perf_buffer_poll_thread(bpf):
     return
 
 def sending_signal():
+    """Periodically send LSAN signal to target processes when a new epoch begins.
+
+    Deadlock avoidance: NEVER hold processes_lock while holding bpf_general_lock. We snapshot
+    process state first (under processes_lock), then operate on BPF maps (under bpf_general_lock),
+    and finally update per-process epoch back under processes_lock.
+    """
     try:
         while not stop_signal.is_set():
             current_time = time.monotonic_ns()
-            try:
-                with processes_lock:
-                    for pid, process_i in processes.items():
-                        if process_i['ended']:
-                            time.sleep(0)
-                            continue
 
-                        current_epoch = calculate_epoch(process_i['start_timestamp'], current_time)
+            # Snapshot processes to avoid holding processes_lock while working with BPF maps
+            with processes_lock:
+                proc_snapshot = [
+                    (pid, info['start_timestamp'], info['current_epoch'], info['ended'])
+                    for pid, info in processes.items()
+                ]
 
-                        if current_epoch > process_i['current_epoch']:
-                            lsan_running_state_table = bpf.get_table("lsan_running_state")
-                            for key, lsan_running_state in lsan_running_state_table.items():
-                                pid_tgid = key.value
-                                tgid = pid_tgid >> 32  # 获取 TGID
-                                if tgid != pid:
-                                    continue  # 只处理当前进程的 LSAN 状态
-                            
-                                if lsan_running_state == 0:
-                                    # 发送 LSAN check 信号给目标进程
-                                    os.kill(pid, LSAN_CHECK_SIGNAL)
-                                else:
-                                    time.sleep(0)
-                                    continue
-
-                            # 更新当前epoch
-                            process_i['current_epoch'] = current_epoch
-                            logging.info(f"Sent LSAN check signal to PID {pid} at epoch {current_epoch}")
-                            print(f"Sent LSAN check signal to PID {pid} at epoch {current_epoch}")
-
-            except RuntimeError as e:
-                if "dictionary changed size during iteration" in str(e):
-                    logging.warning("Dictionary changed during iteration, continuing...")
-                    time.sleep(0)
+            for pid, start_ts, recorded_epoch, ended in proc_snapshot:
+                if ended:
+                    continue
+                try:
+                    current_epoch = calculate_epoch(start_ts, current_time)
+                except Exception as e:
+                    logging.error(f"calculate_epoch failed for PID {pid}: {e}")
                     continue
 
-            time.sleep(0)
+                if current_epoch <= recorded_epoch:
+                    continue  # nothing new
+
+                # Interact with BPF map separately
+                try:
+                    with bpf_lsan_running_state_lock:
+                        lsan_running_state_table = bpf.get_table("lsan_running_state")
+                        # Key format: upper 32 bits TGID, lower 32 bits PID (main thread => pid)
+                        pid_tgid_val = (pid << 32) | pid
+                        key = ctypes.c_uint64(pid_tgid_val)
+                        try:
+                            state = lsan_running_state_table[key]
+                        except KeyError:
+                            # Entry not yet present; skip until created
+                            continue
+                        if state.value != 0:
+                            continue  # already running
+
+                        try:
+                            os.kill(pid, LSAN_CHECK_SIGNAL)
+                            # Mark LSAN running state = 1
+                            lsan_running_state_table[key] = ctypes.c_uint32(1)
+                        except OSError as e:
+                            logging.error(f"Failed to send LSAN check signal to PID {pid}: {e}")
+                            continue
+
+                except Exception as e:
+                    logging.exception(f"Error operating on lsan_running_state for PID {pid}: {e}")
+                    continue
+
+                # Update epoch after successful signal
+                with processes_lock:
+                    if pid in processes and processes[pid]['current_epoch'] < current_epoch:
+                        processes[pid]['current_epoch'] = current_epoch
+                        logging.info(f"Sent LSAN check signal to PID {pid} at epoch {current_epoch}")
+                        print(f"Sent LSAN check signal to PID {pid} at epoch {current_epoch}")
+
+            time.sleep(0.015)  # slight backoff reduces contention
 
     except Exception as e:
         logging.exception(f"Error in sending_signal: {e}")
         stop_signal.set()
-
     return
 
 def polling_lsan_output_map(bpf):
@@ -149,32 +176,36 @@ def polling_lsan_output_map(bpf):
         while not stop_signal.is_set():
             # 获取lsan_output map
             try:
-                lsan_map = bpf["lsan_output"]
-                
-                # 遍历BPF map中的所有条目
-                for key, result in lsan_map.items():
-                    try:
-                        # 检查是否已处理
-                        if result.processed == 0:  # 未处理
-                            LSANResult(key, result)
-                            
-                            # 标记为已处理
-                            result.processed = 1
-                            lsan_map[key] = result
-                            
-                    except Exception as e:
-                        logging.exception(f"Error processing LSAN map entry: {e}")
-                        continue
-                        
+                with bpf_general_lock:
+                    lsan_map = bpf["lsan_output"]
+                    
+                    # 遍历BPF map中的所有条目
+                    for key, result in lsan_map.items():
+                        try:
+                            # 检查是否已处理
+                            if result.processed == 0:  # 未处理
+                                LSANResult(key, result)
+                                
+                                # 标记为已处理
+                                result.processed = 1
+                                lsan_map[key] = result
+                                
+                        except Exception as e:
+                            logging.exception(f"Error processing LSAN map entry: {e}")
+                            continue
+
             except Exception as e:
                 logging.exception(f"Error accessing lsan_output map: {e}")
             
-            time.sleep(1)  # 避免过于频繁的轮询
+            time.sleep(0)  # 避免过于频繁的轮询
             
     except Exception as e:
         logging.exception(f"Error in LSAN polling: {e}")
         stop_signal.set()
 
+    results_list = [results for results in lsan_results.values()]
+    sum_results_num = sum(len(results) for results in results_list)
+    logging.info(f"LSAN polling thread terminated, found {sum_results_num} LSAN results")
     return
 
 def setup_lsan_environment():
@@ -277,37 +308,49 @@ def find_liblsan_path(pid=None):
 
 # polling the fifo to manage target processes:
 def polling_target(bpf):
+    """Poll target_processes BPF map and mirror into userspace 'processes'.
+
+    Avoid deadlock by NOT nesting bpf_general_lock and processes_lock in opposite order
+    elsewhere. We read a snapshot of the BPF map under bpf_general_lock, then release it
+    before acquiring processes_lock to modify shared state.
+    """
     try:
         new_added_list = []
         while not stop_signal.is_set():
-            with bpf_lock:
-                target_processes = bpf.get_table("target_processes")
-                for pid, process_i in target_processes.items():
-                    if pid.value not in new_added_list:
-                        new_added_list.append(pid.value)
+            # Take snapshot of BPF map
+            try:
+                with bpf_general_lock:
+                    target_processes = bpf.get_table("target_processes")
+                    snapshot = list(target_processes.items())
+            except Exception as e:
+                logging.exception(f"Error reading target_processes map: {e}")
+                time.sleep(0.05)
+                continue
 
-                        # update target_processes of dataproc.py
-                        with processes_lock:
-                            processes[pid.value] = {
-                                'start_timestamp': process_i.start_timestamp,
-                                'comm': process_i.comm.decode('utf-8', errors='ignore'),  # decode bytes to string
-                                'current_epoch': 0,
-                                'ended': False,
-                            }
-                        logging.info(f"New target process added: PID = {pid.value}")
-                        print(f"New target process added: PID = {pid.value}")
+            # Process snapshot without holding bpf_general_lock
+            for pid_key, process_i in snapshot:
+                pid_val = pid_key.value
+                added = False
+                with processes_lock:
+                    if pid_val not in processes:
+                        processes[pid_val] = {
+                            'start_timestamp': process_i.start_timestamp,
+                            'comm': process_i.comm.decode('utf-8', errors='ignore'),
+                            'current_epoch': 0,
+                            'ended': False,
+                        }
+                        new_added_list.append(pid_val)
+                        added = True
+                    if process_i.is_end == 1 and pid_val in processes:
+                        processes[pid_val]['ended'] = True
+                if added:
+                    logging.info(f"New target process added: PID = {pid_val}")
+                    print(f"New target process added: PID = {pid_val}")
 
-                    # check if process ended
-                    if process_i.is_end == 1:
-                        with processes_lock:
-                            processes[pid.value]['ended'] = True
-
-            time.sleep(0)  # sleep for 1s before polling again
-
+            time.sleep(0.01)
     except Exception as e:
         logging.exception(f"Error in polling target processes: {e}")
         stop_signal.set()
-
     logging.info(f"total target processes: {len(new_added_list)}")
     return
 
@@ -544,6 +587,8 @@ def sort_alloc_events_and_calculate_leak_bytes():
                     lsan_result.leak_bytes = lsan_result.raw_leak_bytes - prev_result.raw_leak_bytes
                 else:
                     lsan_result.leak_bytes = lsan_result.raw_leak_bytes  # 第一个epoch的泄漏字节数就是原始值    
+
+                logging.info(f"lsan result calculated: {lsan_result.pid}, epoch: {epoch}, leak_bytes: {lsan_result.leak_bytes}")
 
     except Exception as e:
         logging.exception(f"Error in sort_alloc_events_and_calculate_leak_bytes: {e}")
@@ -823,11 +868,37 @@ if __name__ == "__main__":
         print("Stopping tracing...")
 
     # wait for the threads to finish
+    print("Waiting for t1 (polling_target)...")
+    logging.info("Waiting for t1 (polling_target)...")
     t1.join()
-    t2.join()
+    print("t1 finished")
+    logging.info("t1 finished")
+
+    print("Waiting for t2 (trace_alloc_events)...")
+    logging.info("Waiting for t2 (trace_alloc_events)...")
+    t2.join() 
+    print("t2 finished")
+    logging.info("t2 finished")
+
+    print("Waiting for t3 (polling_lsan_output_map)...")
+    logging.info("Waiting for t3 (polling_lsan_output_map)...")
     t3.join()
+    print("t3 finished")
+    logging.info("t3 finished")
+
+    print("Waiting for t4 (perf_buffer_poll_thread)...")
+    logging.info("Waiting for t4 (perf_buffer_poll_thread)...")
     t4.join()
+    print("t4 finished")
+    logging.info("t4 finished")
+
+    print("Waiting for t5 (sending_signal)...")
+    logging.info("Waiting for t5 (sending_signal)...")
     t5.join()
+    print("t5 finished")
+    logging.info("t5 finished")
+    
+    logging.info("All threads finished.")
 
     # 启动模型训练
     if final_features:

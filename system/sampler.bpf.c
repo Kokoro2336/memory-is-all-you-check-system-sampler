@@ -68,7 +68,12 @@ int malloc_entry(struct pt_regs *ctx, size_t size) {
 
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -96,7 +101,12 @@ int malloc_ret(struct pt_regs *ctx) {
     
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -145,7 +155,12 @@ int calloc_entry(struct pt_regs *ctx, size_t n, size_t size) {
 
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -173,7 +188,12 @@ int calloc_ret(struct pt_regs *ctx) {
     
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -222,7 +242,12 @@ int realloc_entry(struct pt_regs *ctx, void *ptr, size_t new_size) {
 
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -257,7 +282,12 @@ int realloc_ret(struct pt_regs *ctx) {
     
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -308,7 +338,12 @@ int free_enter(struct pt_regs *ctx) {
 
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -357,7 +392,12 @@ int munmap_exit(struct pt_regs *ctx) {
     
     // 检查LSAN运行状态，使用pid_tgid作为key
     u32 *lsan_state = lsan_running_state.lookup(&pid_tgid);
-    u32 current_lsan_state = lsan_state ? *lsan_state : LSAN_IDLE;
+    u32 current_lsan_state;
+    if (!lsan_state) {
+        current_lsan_state = LSAN_IDLE;
+        lsan_running_state.update(&pid_tgid, &current_lsan_state);
+    }
+
     if (current_lsan_state == LSAN_RUNNING) {
         return 0; // 如果LSAN正在运行，则不处理
     }
@@ -399,15 +439,10 @@ int exit_exit(struct pt_regs *ctx) {
         target_processes.update(&pid_key, proc_info); // 使用valid pointer更新
     }
     
-    // 清理LSAN运行状态
-    lsan_running_state.delete(&pid_tgid);
-    // 清理最新分配的上下文
-    latest_alloc.delete(&pid_tgid);
-    
     // 可选：清理LSAN输出（如果需要保留历史数据，可以注释掉这行）
     // lsan_output.delete(&pid_key);
     
-    bpf_trace_printk("Process exiting: PID=%d, cleaned up maps\n", pid);
+    bpf_trace_printk("Process exiting: PID=%d\n", pid);
     
     return 0;
 }

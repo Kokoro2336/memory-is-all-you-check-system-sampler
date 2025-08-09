@@ -28,7 +28,9 @@
 extern "C" {
 #endif
 
-#define CHECK_CIRCLE 10000000
+#define CHECK_CIRCLE 30000000
+# define LSAN_RUNNING 1
+# define LSAN_IDLE 0
 /* 
  * Declaration of the initialization function. The implementation will be in a 
  * separate .c/.cpp file and linked with the final executable.
@@ -119,7 +121,7 @@ struct alloc_ctx {
 
 /* LSAN detection signal (SIGRTMIN+1 = 35) */
 #define LSAN_DETECTION_SIGNAL (SIGRTMIN+1)
-#define CHECK_CIRCLE 10000000
+#define CHECK_CIRCLE 30000000
 
 typedef unsigned long int u64;
 typedef unsigned int u32;
@@ -159,7 +161,6 @@ int set_process_lsan_running(int state);
 int set_process_terminated(void);
 int acquire_process_lock(void);
 void release_process_lock(int lock_fd);
-void clear_signal_sent_flag(void);
 
 /* LSAN信号处理函数声明 */
 void lsan_signal_handler(int sig, siginfo_t *info, void *context);
