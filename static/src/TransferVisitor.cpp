@@ -20,6 +20,7 @@
 #include "Solver.h"
 #include "SymExpr.h"
 #include "SymExprManager.h"
+#include "WorkItem.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
@@ -257,7 +258,7 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
             LOG_INFO("[handleLoad] Bind uninitialized pointer to {}",
                      getInstructionWithDebugInfo(load_inst));
             auto region = createSymbolicRegion(nullptr, createConst(8));
-            loc_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
+            loc_expr = createLoc(region, LocSymExpr::State::UNBIND);
             ps_->storeBind(loc, loc_expr);
         } else {
             // 给value绑定一个不确定的值
@@ -340,8 +341,6 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
             break;
     }
 
-    // process_confirmed_pointer:
-    // Get the base location
     auto base_loc = getLocFromPtr(ptr_expr);
     auto base_size = base_loc->size;
     auto* base_type = gep_inst->getSourceElementType();
@@ -350,6 +349,12 @@ void TransferVisitor::visitGetElementPtrInst(llvm::GetElementPtrInst& i) {
         exprEngine_.DL.getTypeStoreSize(base_type);  // 获取GEP基类型的大小
     uint64_t element_size = exprEngine_.DL.getTypeStoreSize(
         gep_inst->getResultElementType());  // 获取GEP返回类型的大小
+
+    // 如果指针的类型是unbind，我们考虑把他的内存大小设置为GEP基类型大小(因为编译器会为这个指针解引用生成对应类型的索引代码)
+    if (ptr_exp->getState() == LocSymExpr::State::UNBIND) {
+        base_loc->size = createConst(gep_base_size);
+        base_size = base_loc->size;
+    }
 
     ElementRegion::ElementKind element_kind =
         ElementRegion::ElementKind::ArrayElement;
@@ -447,13 +452,25 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
     // 处理用户函数调用
     // 1) 克隆当前状态
     auto cs = currentItem_->callStack;
-    if (std::ranges::find_if(cs, [&callee](const CallFrame& frame) {
-            return frame.callInst->getCalledFunction() == callee;
-        }) != cs.end()) {
+    // 避免多次递归调用，查找调用栈，如果同名函数数目>2，则终止分析
+
+    auto count = std::ranges::count_if(cs, [&callee](const CallFrame& frame) {
+        return frame.callInst->getCalledFunction() == callee;
+    });
+
+    if (count > 2) {
         LOG_WARN("Recursive call detected, skipping inline analysis for {}",
                  callee->getName().str());
         return;  // 避免递归调用
     }
+
+    // if (std::ranges::find_if(cs, [&callee](const CallFrame& frame) {
+    //         return frame.callInst->getCalledFunction() == callee;
+    //     }) != cs.end()) {
+    //     LOG_WARN("Recursive call detected, skipping inline analysis for {}",
+    //              callee->getName().str());
+    //     return;  // 避免递归调用
+    // }
     // 创建一个全新的空状态
     auto callee_state = std::make_shared<ProgramState>(ps_);
     // 2) 绑定参数
@@ -490,9 +507,7 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     auto* ret = &i;
     ProgramState::ProgramStatePtr ps = currentItem_->state;
     if (currentItem_->callStack.empty()) {
-        // 分析结束，检测内存泄漏
-        PtrChecker::checkMemoryLeak(*ps);
-        return;
+        return;  // 没有调用栈帧，无法处理返回
     }
     // 1) 弹出调用帧
     auto frame = currentItem_->callStack.back();
@@ -502,6 +517,7 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     // 2) 获取返回值
     auto* ret_value = ret->getReturnValue();
     ps->cleanDeadSymbols(ret_value);
+    PtrChecker::checkMemoryLeak(*ps);
     auto new_state = ps->mergeToParent();
     if (ret_value) {
         new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));

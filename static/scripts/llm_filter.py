@@ -120,7 +120,6 @@ def main():
 
         # 为整个函数构建一个Prompt
         prompt = build_prompt_for_function(function_data)
-        print(prompt)
         
         print(f"\n--- Analyzing function: {func_name} ---")
         

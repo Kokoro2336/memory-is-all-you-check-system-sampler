@@ -274,6 +274,7 @@ using UnarySymExprPtr = std::shared_ptr<UnarySymExpr>;
 class LocSymExpr : public SymExprBase<LocSymExpr, SymExpr::Kind::Loc> {
    public:
     enum class State {
+        UNBIND,  // 绑了了一个最小区域的指针，需要根据后续调用动态确定绑定大小，一般出现在load没记录的指针时，需要添加一个这个标志
         UNKNOWN,    // 未知指针,可能为空可能为其他,需要动态分析
         ISNULL,     // 确认空指针
         CONFIRMED,  // 确认非空的指针

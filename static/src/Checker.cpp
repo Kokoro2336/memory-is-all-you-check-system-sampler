@@ -110,6 +110,7 @@ CheckerResult PtrChecker::checkNullPtr(const LocSymExprPtr& locExpr) {
     switch (locExpr->getState()) {
         [[likely]] case LocSymExpr::State::CONFIRMED:
             return CheckerResult::GenSuccess();
+        case LocSymExpr::State::UNBIND:
         case LocSymExpr::State::UNKNOWN:
             return CheckerResult::GenWarning(Error::NullPtrDereference);
         case LocSymExpr::State::ISNULL:
@@ -260,8 +261,9 @@ bool PtrChecker::checkMemoryLeak(ProgramState& state) {
                 "Memory leak check failed: region is not a SymbolicRegion");
             continue;  // 如果不是SymbolicRegion，跳过检查
         }
-        // 检查被分配的内存区域是否被释放
-        if (!state.checkFreed(symbolic_region)) {
+        // 如果分配的内存没有标记为释放或者逃逸
+        if (!state.checkFreed(symbolic_region) &&
+            !state.checkEscaped(symbolic_region)) {
             // 如果没有被释放，记录内存泄漏
             auto result = CheckerResult::GenWarning(Error::MemoryLeak);
             RecordResult(symbolic_region->allocInst,

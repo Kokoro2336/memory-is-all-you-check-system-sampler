@@ -56,7 +56,7 @@ class AnalysisManager {
         }
         int visit_count = item.getLoopHeaderVisitCount();
         // 如果是不明次数的循环，只遍历一次
-        return unknown ? (CONFIG.program_config.max_loop_times + 1)
+        return unknown ? (CONFIG.program_config.max_loop_times / 2 + 1)
                        : visit_count;
     }
     static llvm::BasicBlock* getNaturalLoopExit(llvm::Loop* loop) {
