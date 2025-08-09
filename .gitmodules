@@ -10,3 +10,6 @@
 [submodule "system/test/juliet-test-suite-c"]
 	path = system/test/juliet-test-suite-c
 	url = https://github.com/arichardson/juliet-test-suite-c.git
+[submodule "external/json"]
+	path = external/json
+	url = https://github.com/nlohmann/json.git

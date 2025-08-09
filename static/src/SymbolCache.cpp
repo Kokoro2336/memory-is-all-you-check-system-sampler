@@ -76,9 +76,9 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
     if (left_expr.is_bool()) {
         left_expr = ctx_.int_val(left_expr.is_true() ? 1 : 0);
     }
-    // if (right_expr.is_bool()) {
-    //     right_expr = ctx_.int_val(right_expr.is_true() ? 1 : 0);
-    // }
+    if (right_expr.is_bool()) {
+        right_expr = ctx_.int_val(right_expr.is_true() ? 1 : 0);
+    }
 
     switch (expr->getOp()) {
         case BinarySymExpr::Op::Add:

@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <unordered_set>
+#include "AnalysisManger.h"
 #include "CheckResult.h"
 #include "InstructionStateManager.h"
 #include "config.h"
@@ -229,4 +230,80 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
             ctx, llvm::ConstantAsMetadata::get(check_times_const));
         i->setMetadata("miao.memAccess.checkTimes", check_times_node);
     }
+}
+
+json Analyzer::generateInstructionJson(const llvm::Instruction* I) {
+    auto state_opt = StateManager.getInstructionState(I);
+    if (!state_opt.has_value()) {
+        return json{};
+    }
+
+    auto* state = state_opt.value();
+    decltype(state->errorCounts) cared_errors;
+    decltype(state->warningCounts) cared_warnings;
+    // 取出在意的错误和警告
+    for (const auto& [error, count] : state->errorCounts) {
+        if (cares_errors.contains(error)) {
+            cared_errors[error] = count;
+        }
+    }
+    for (const auto& [warning, count] : state->warningCounts) {
+        if (cares_errors.contains(warning)) {
+            cared_warnings[warning] = count;
+        }
+    }
+
+    if (cared_errors.empty() && cared_warnings.empty()) {
+        return json{};  // 如果没有错误和警告，返回空json
+    }
+    // 生成json报告
+    json j;
+    j["instruction"] = getInstructionWithDebugInfo(I);
+    j["source_code"] = AnalysisManager::getSourceCode(I);
+    j["execution_count"] = state->executionCount;
+
+    // 添加错误和警告信息
+    if (!cared_errors.empty()) {
+        json errors_json;
+        for (const auto& [error, count] : cared_errors) {
+            errors_json[Error2String(error)] = count;
+        }
+        j["errors"] = errors_json;
+    }
+
+    if (!cared_warnings.empty()) {
+        json warnings_json;
+        for (const auto& [warning, count] : cared_warnings) {
+            warnings_json[Error2String(warning)] = count;
+        }
+        j["warnings"] = warnings_json;
+    }
+
+    return j;
+}
+
+json Analyzer::generateJsonReportForFunction(const llvm::Function* F) {
+    json function_json;
+    json instructions_json = json::array();
+    bool has_issues = false;
+    for (const auto& bb : *F) {
+        for (const auto& i : bb) {
+            // 生成指令的json报告
+            auto instruction_json = generateInstructionJson(&i);
+            if (!instruction_json.empty()) {
+                instructions_json.push_back(instruction_json);
+                has_issues = true;  // 有问题的指令
+            }
+        }
+    }
+
+    if (has_issues) {
+        // 获取函数信息，包括源码
+        function_json["function_name"] = F->getName().str();
+        // 尝试获取函数的源码作为上下文
+        function_json["source_code"] = AnalysisManager::getSourceCode(F);
+        function_json["issues"] = instructions_json;
+    }
+
+    return function_json;
 }

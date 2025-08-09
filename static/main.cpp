@@ -20,7 +20,8 @@ int run_analysis(
     const std::string&
         metadata_output_file,  // filename or empty if not requested
     bool generate_metadata, const std::string& start_function,
-    const std::vector<std::string>& specified_errors, int loop_analysis_level) {
+    const std::vector<std::string>& specified_errors, int loop_analysis_level,
+    const std::string& json_output_filepath) {
     std::cout << "\n--- Running Analysis ---" << std::endl;
     std::cout << "IR File: " << ir_file << std::endl;
 
@@ -66,8 +67,9 @@ int run_analysis(
     if (report_output_target != "NO_REPORT") {
         auto report_file =
             report_output_target == "CONSOLE" ? "" : report_output_target;
-        Analyzer analyzer(report_file);
+        Analyzer analyzer(report_file, json_output_filepath);
         analyzer.generateMemoryInstructionsReport(*module);
+        analyzer.generateJsonReport(*module);
     }
 
     if (generate_metadata) {
@@ -119,7 +121,9 @@ int main(int argc, char* argv[]) {
         "l,loop",
         "Loop analysis level. from 1 to 3, default is 1. "
         "1: Basic, 2: Intermediate, 3: Advanced.",
-        cxxopts::value<int>()->default_value("1"));
+        cxxopts::value<int>()->default_value("1"))(
+        "j,json", "Path to the JSON output file (optional).",
+        cxxopts::value<std::string>());
 
     options.parse_positional({"ir-file"});
     options.positional_help("<input_ir_file>");
@@ -205,7 +209,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // 8. json文件目录(-j.--json，可选)
+    std::string json_output_filepath;
+    if (static_cast<bool>(result.count("json"))) {
+        json_output_filepath = result["json"].as<std::string>();
+    }
+
     return run_analysis(ir_file, toml_config_file, report_output_target,
                         metadata_output_file, generate_metadata, start_function,
-                        specified_errors, loop_analysis_level);
+                        specified_errors, loop_analysis_level,
+                        json_output_filepath);
 }

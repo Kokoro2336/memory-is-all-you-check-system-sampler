@@ -256,7 +256,7 @@ void TransferVisitor::visitLoadInst(llvm::LoadInst& i) {
             // 如果value是指针，绑定一个不确定的指针类型，并给这个指针绑定一个最小区域
             LOG_INFO("[handleLoad] Bind uninitialized pointer to {}",
                      getInstructionWithDebugInfo(load_inst));
-            auto region = createSymbolicRegion(nullptr, createConst(1));
+            auto region = createSymbolicRegion(nullptr, createConst(8));
             loc_expr = createLoc(region, LocSymExpr::State::UNKNOWN);
             ps_->storeBind(loc, loc_expr);
         } else {
