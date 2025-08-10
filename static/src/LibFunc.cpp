@@ -242,6 +242,34 @@ void handleUnknownFunc(llvm::CallInst* callInst,
     }
 }
 
+void handleRecv(llvm::CallInst* call_inst, ProgramState::ProgramStatePtr& ps_,
+                ExprEngine&) {
+    // 处理recv函数调用
+    auto* len = call_inst->getArgOperand(2);
+    // 保守认为recv的返回值为len
+    ps_->envBind(call_inst, ps_->value2SymExpr(len));
+}
+
+void handleStrdup(llvm::CallInst* callInst, ProgramState::ProgramStatePtr& ps_,
+                  ExprEngine&) {
+    // 处理strdup函数调用
+    auto* str = callInst->getArgOperand(0);
+    auto str_expr = ps_->envLookup(str);
+    // 检测是不是指针
+    if (!str_expr || !str_expr->is<LocSymExpr>()) {
+        return;
+    }
+    // 创建一个新的内存区域(参考malloc)
+    auto str_loc_expr = std::static_pointer_cast<LocSymExpr>(str_expr);
+    auto size_expr = str_loc_expr->getRegion()->size;
+    if (!size_expr)
+        return;
+    auto region = createSymbolicRegion(callInst, size_expr);
+    auto ptr_expr = createLoc(region);  // create a new LocSymExpr
+    ps_->setMalloced(region);
+    ps_->envBind(callInst, ptr_expr);
+}
+
 }  // namespace
 
 FunctionModelManager::FunctionModelManager() {
@@ -267,7 +295,8 @@ void FunctionModelManager::initializeStandardModels() {
         {"wcscpy", handleStrcpy},     {"wcsncat", handleMemcpy},
         {"wmemcpy", handleMemcpy},    {"wmemmove", handleMemcpy},
         {"wcscat", handleStrcpy},     {"wcslen", handleStrlen},
-        {"printf", handlePrintf}
+        {"printf", handlePrintf},     {"recv", handleRecv},
+        {"strdup", handleStrdup}
         // 根据需要添加更多函数
     };
 

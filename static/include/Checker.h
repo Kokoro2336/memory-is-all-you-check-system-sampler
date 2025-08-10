@@ -49,6 +49,8 @@ class PtrChecker {
 
     // 内存泄漏检测接口
     static bool checkMemoryLeak(ProgramState& state, const CallStack_t& stack);
+    static bool checkMemoryLeakForMain(ProgramState& state,
+                                       const CallStack_t& stack);
 
     // 针对具体指令类型的便捷检查方法
     static bool checkLoadPtr(ProgramState& state, Solver& solver,

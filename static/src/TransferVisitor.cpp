@@ -515,11 +515,12 @@ void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
     // 2) 获取返回值
     auto* ret_value = ret->getReturnValue();
     ps->cleanDeadSymbols(ret_value);
-    PtrChecker::checkMemoryLeak(*ps, currentItem_->getCallStack());
     if (!frame.callInst) {
         // 从初始函数中返回
+        PtrChecker::checkMemoryLeakForMain(*ps, currentItem_->getCallStack());
         return;
     }
+    PtrChecker::checkMemoryLeak(*ps, currentItem_->getCallStack());
     currentItem_->callStack.pop_back();
     auto new_state = ps->mergeToParent();
     if (ret_value) {

@@ -288,3 +288,31 @@ bool PtrChecker::checkMemoryLeak(ProgramState& state,
     }
     return has_leak;  // 返回true表示没有内存泄漏
 }
+
+bool PtrChecker::checkMemoryLeakForMain(ProgramState& state,
+                                        const CallStack_t& stack) {
+    // 从main函数中退出，不在乎是不是逸出的内存，只要没有free就报错
+    // 检查内存泄漏
+    bool has_leak = false;
+    size_t id = getCallStackId(stack);
+    for (const auto& region : state.getMallocedRegions()) {
+        auto symbolic_region =
+            std::dynamic_pointer_cast<SymbolicRegion>(region);
+        if (!symbolic_region) {
+            LOG_ERROR(
+                "Memory leak check failed: region is not a SymbolicRegion");
+            continue;  // 如果不是SymbolicRegion，跳过检查
+        }
+        // 如果分配的内存没有标记为释放
+        if (!state.checkFreed(symbolic_region)) {
+            // 如果没有被释放，记录内存泄漏
+            auto result = CheckerResult::GenWarning(Error::MemoryLeak);
+            result.callStackID = id;
+            RecordResult(symbolic_region->allocInst,
+                         result);  // 传入nullptr表示没有特定指令
+            LOG_WARN("Memory leak detected: {}", symbolic_region->toString());
+            has_leak = true;  // 标记有内存泄漏
+        }
+    }
+    return has_leak;  // 返回true表示没有内存泄漏
+}
