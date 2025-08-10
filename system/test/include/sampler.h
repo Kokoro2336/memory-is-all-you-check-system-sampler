@@ -28,7 +28,7 @@
 extern "C" {
 #endif
 
-#define CHECK_CIRCLE 30000000
+#define CHECK_CIRCLE 10000000
 # define LSAN_RUNNING 1
 # define LSAN_IDLE 0
 /* 
@@ -41,6 +41,7 @@ int set_target_process(void);
  * Declaration of the signal handling setup function
  */
 void setup_lsan_signal_handler(void);
+void auto_lsan_check(void);
 
 typedef unsigned long int u64;
 typedef unsigned int u32;
@@ -70,7 +71,9 @@ struct alloc_ctx {
                         setup_lsan_signal_handler(); \
                         printf("MIAYC Sampler: Initializing monitoring for PID %d\n", getpid()); \
                         /* srand for randomly triggering free() */ \
-                        srand((unsigned int)time(NULL) ^ getpid());
+                        srand((unsigned int)time(NULL) ^ getpid()); \
+                        /* create lsan check thread*/   \
+                        auto_lsan_check();
 
 #endif /* _BPF_SAMPLER_INTERNAL_ */
 
@@ -121,7 +124,7 @@ struct alloc_ctx {
 
 /* LSAN detection signal (SIGRTMIN+1 = 35) */
 #define LSAN_DETECTION_SIGNAL (SIGRTMIN+1)
-#define CHECK_CIRCLE 30000000
+#define CHECK_CIRCLE 10000000
 
 typedef unsigned long int u64;
 typedef unsigned int u32;
@@ -170,6 +173,7 @@ void perform_lsan_detection(void);
 int call_lsan_leak_check(void);
 double calculate_leak_rate_from_lsan_output(void);
 void write_leak_rate_to_log(double leak_rate);
+void auto_lsan_check(void);
 
 #endif /* _BPF_SAMPLER_INTERNAL_ */
 

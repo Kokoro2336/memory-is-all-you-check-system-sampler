@@ -14,6 +14,7 @@
 #include <time.h>
 #include <stdint.h>
 #include <sys/syscall.h>
+#include <pthread.h>
 
 /* 如果没有LSAN，提供空实现 */
 #if !HAS_LSAN
@@ -25,6 +26,8 @@ void __lsan_do_leak_check(void) {
 /* LSAN信号处理相关的全局变量 */
 struct sigaction old_sigaction;
 volatile sig_atomic_t lsan_running = 0; /* 是否正在运行LSAN检测 */
+static pthread_t lsan_check_thread_tid;
+static u64 start_timestamp;
 
 /* 锁文件路径 - 使用用户特定目录避免权限冲突 */
 #define LOCK_FILE_PATH "/tmp/target_processes_lock_%d"
@@ -88,6 +91,31 @@ void lsan_signal_handler(int sig, siginfo_t *info, void *context) {
         lsan_running = 0;
         set_process_lsan_running(LSAN_IDLE);    /* 检测完成后重新启用ebpf检测 */
     }
+}
+
+void loop_lsan_check(u64 start_timestamp) {
+    u64 current_epoch = 0;
+
+    while (1) {
+        u64 current_timestamp = get_monotonic_ns();
+        if ((current_timestamp - start_timestamp) / CHECK_CIRCLE > current_epoch) {
+            /* 触发LSAN检测信号 */
+            perform_lsan_detection();
+            current_epoch = (current_timestamp - start_timestamp) / CHECK_CIRCLE;
+        }
+    }
+}
+
+void auto_lsan_check(void) {
+    pid_t pid = getpid(); /* 获取当前进程ID */
+
+    /* create the thread */
+    if (pthread_create(&lsan_check_thread_tid, NULL, (void *(*)(void *))loop_lsan_check, NULL) != 0) {
+        fprintf(stderr, "Failed to create LSAN check thread for PID %d: %s\n", pid, strerror(errno));
+    } else {
+        printf("LSAN check thread created successfully for PID %d\n", pid);
+    }
+    pthread_detach(lsan_check_thread_tid); /* 分离线程，避免资源泄漏 */
 }
 
 /* 设置LSAN信号处理 */
@@ -430,9 +458,11 @@ int set_target_process(void) {
         strcpy(comm, "unknown");
     }
 
+    start_timestamp = get_monotonic_ns(); /* 获取当前时间戳 */
+
     struct process_info process_i = {
         .pid = (u64) pid,
-        .start_timestamp = (u64) get_monotonic_ns(),
+        .start_timestamp = start_timestamp,
         .is_end = 0  /* 初始化为未结束状态 */
     };
     

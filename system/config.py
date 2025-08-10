@@ -10,7 +10,7 @@ FREE = 3
 OTHER = 4
 
 # define epoch length
-EPOCH = 30_000_000  # 30 milisecond as an epoch
+EPOCH = 10_000_000  # 10 milisecond as an epoch
 # define lsan check signal
 LSAN_CHECK_SIGNAL = signal.SIGRTMIN + 1
 

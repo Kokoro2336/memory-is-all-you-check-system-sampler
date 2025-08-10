@@ -848,7 +848,7 @@ if __name__ == "__main__":
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
-    t5 = threading.Thread(target=sending_signal, args=())
+    # t5 = threading.Thread(target=sending_signal, args=())
 
     try:
         # start the threads
@@ -856,7 +856,7 @@ if __name__ == "__main__":
         t2.start()
         t3.start()
         t4.start()
-        t5.start()
+        # t5.start()
         bpf.trace_print(fmt="[{0}] {1}: {5}")
 
         # while not stop_signal.is_set():
@@ -892,11 +892,11 @@ if __name__ == "__main__":
     print("t4 finished")
     logging.info("t4 finished")
 
-    print("Waiting for t5 (sending_signal)...")
-    logging.info("Waiting for t5 (sending_signal)...")
-    t5.join()
-    print("t5 finished")
-    logging.info("t5 finished")
+    # print("Waiting for t5 (sending_signal)...")
+    # logging.info("Waiting for t5 (sending_signal)...")
+    # t5.join()
+    # print("t5 finished")
+    # logging.info("t5 finished")
     
     logging.info("All threads finished.")
 
@@ -917,7 +917,8 @@ if __name__ == "__main__":
             random_forest_model = train_model(
                 final_features,
                 test_size=0.2, 
-                model_type='RandomForest',
+                model_type='LightGBM',
+                training_type='Classification'
             )
             
             ## 训练prophet模型

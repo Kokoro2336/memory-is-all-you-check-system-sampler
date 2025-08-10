@@ -67,7 +67,7 @@ def setup_logging(log_dir):
     
     return log_filename
 
-def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir='model'):
+def train_model(all_features, test_size=0.2, model_type='RandomForest', training_type='Classification'):
     """训练基于LSAN检测结果的监督学习模型
     
     Args:
@@ -100,13 +100,21 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     # 获取特征向量，和leak bytes标签
     for pid, epochs in all_features.items():
         for epoch_data in epochs.values():
-            # --- CRITICAL FIX: Build feature vector using the authoritative list ---
-            # This guarantees the order is always correct and handles missing features gracefully.
-            current_feature_vector = [epoch_data.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
-            feature_vectors.append(current_feature_vector)
+            leak_bytes = epoch_data.get('leak_bytes', 0)
 
-            # The label extraction can remain the same
-            labels.append(epoch_data.get('leak_bytes', 0))
+            # filter out sample with negative value
+            if leak_bytes >= 0:
+                # --- CRITICAL FIX: Build feature vector using the authoritative list ---
+                # This guarantees the order is always correct and handles missing features gracefully.
+                current_feature_vector = [epoch_data.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
+                feature_vectors.append(current_feature_vector)
+
+                if training_type == 'Regression':
+                    # The label extraction can remain the same
+                    labels.append(leak_bytes)
+                elif training_type == 'Classification':
+                    # transform the leak bytes into boolean
+                    labels.append(leak_bytes > 0)
     
     if not feature_vectors:
         logging.info("No valid feature vectors extracted")
@@ -120,8 +128,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 分割训练和测试集
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=42 
-        # stratify=y    # stratify attr is not fit for regression tasks
+        X, y, test_size=test_size, random_state=42,
+        stratify=y if training_type == 'Classification' else None  # stratify attr is not fit for regression tasks
     )
     
     # 特征标准化
@@ -131,25 +139,86 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 选择和训练模型
     if model_type == 'RandomForest':
-        model = RandomForestRegressor(n_estimators=100, random_state=42)
-        model.fit(X_train_scaled, y_train)
+        if training_type == 'Regression':
+            model = RandomForestRegressor(n_estimators=100, random_state=42)
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            mse = mean_squared_error(y_test, y_pred)
+            r2 = r2_score(y_test, y_pred)
+            mae = mean_absolute_error(y_test, y_pred)
+            
+            logging.info(f"Regression Results:")
+            logging.info(f"  MSE: {mse:.4f}")
+            logging.info(f"  R²: {r2:.4f}")
+            logging.info(f"  MAE: {mae:.4f}")
         
-        # 评估
-        y_pred = model.predict(X_test_scaled)
-        mse = mean_squared_error(y_test, y_pred)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
+            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
         
-        logging.info(f"Regression Results:")
-        logging.info(f"  MSE: {mse:.4f}")
-        logging.info(f"  R²: {r2:.4f}")
-        logging.info(f"  MAE: {mae:.4f}")
+        elif training_type == 'Classification':
+            from sklearn.ensemble import RandomForestClassifier
+            from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+            
+            model = RandomForestClassifier(n_estimators=100, random_state=42)
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            accuracy = accuracy_score(y_test, y_pred)
+            
+            logging.info(f"RandomForest Classification Results:")
+            logging.info(f"  Accuracy: {accuracy:.4f}")
+            logging.info(f"  Classification Report:")
+            logging.info(f"{classification_report(y_test, y_pred)}")
+            
+            evaluation_metrics = {'accuracy': accuracy}
         
-        evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
-        
-    elif model_type == 'Prophet':  # classification
-        # TODO: Prophet, Maybe?
-        pass
+    elif model_type == 'LightGBM':  
+        if training_type == 'Regression':
+            from lightgbm import LGBMRegressor
+            
+            model = LGBMRegressor(
+                n_estimators=100,
+                random_state=42,
+                verbosity=-1  # suppress warnings
+            )
+            model.fit(X_train_scaled, y_train)
+
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            mse = mean_squared_error(y_test, y_pred)
+            r2 = r2_score(y_test, y_pred)
+            mae = mean_absolute_error(y_test, y_pred)
+            
+            logging.info(f"LightGBM Regression Results:")
+            logging.info(f"  MSE: {mse:.4f}")
+            logging.info(f"  R²: {r2:.4f}")
+            logging.info(f"  MAE: {mae:.4f}")
+            
+            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
+
+        elif training_type == 'Classification':
+            from lightgbm import LGBMClassifier
+            from sklearn.metrics import accuracy_score, classification_report
+            
+            model = LGBMClassifier(
+                n_estimators=100,
+                random_state=42,
+                verbosity=-1  # suppress warnings
+            )
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            accuracy = accuracy_score(y_test, y_pred)
+
+            logging.info(f"LightGBM Classification Results:")
+            logging.info(f"  Accuracy: {accuracy:.4f}")
+            logging.info(f"  Classification Report:")
+            logging.info(f"{classification_report(y_test, y_pred)}")
+            
+            evaluation_metrics = {'accuracy': accuracy}
     
     # 特征重要性分析
     feature_importance = None

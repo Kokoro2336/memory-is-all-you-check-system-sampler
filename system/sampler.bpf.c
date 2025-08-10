@@ -51,7 +51,7 @@ BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 
 BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);                            // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_PERF_OUTPUT(alloc_events);                                                  // 存储分配事件，以时间戳和 pid 组合为 key
 BPF_HASH(target_processes, u64, struct process_info, 512);                     // pid of the target process, pid as key
-BPF_HASH(lsan_output, u64, struct lsan_result, 4096);                           // LSAN检测结果，以 pid 为 key
+BPF_HASH(lsan_output, u64, struct lsan_result, 8192);                           // LSAN检测结果，以 pid 为 key
 BPF_HASH(lsan_running_state, u64, u32, 1024);                                   // LSAN运行状态，以 pid_tgid 为 key，value为LSAN_RUNNING/LSAN_IDLE
 
 // malloc 入口探针
