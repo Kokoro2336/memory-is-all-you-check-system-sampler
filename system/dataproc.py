@@ -50,26 +50,12 @@ class AllocEvent:
         self.timestamp = kwargs.get('timestamp', 0)
         self.alloc_type = kwargs.get('alloc_type', MALLOC)
         self.prev_ptr = kwargs.get('prev_ptr', 0)
+        self.prev_timestamp = kwargs.get('prev_timestamp', 0)  # paired alloc's timestamp
             
         with alloc_events_list_lock:
             if self.pid not in alloc_events.keys():
                 alloc_events[self.pid] = []
             alloc_events[self.pid].append(self)
-
-    # def find_paired_alloc(self):
-    #     # if the alloc type == free or realloc, then get the previous alloc event.
-    #     self.paired_alloc = None
-
-    #     with alloc_events_list_lock:
-    #         # 对于 FREE，寻找相同地址的分配事件
-    #         for state in reversed(alloc_events[self.pid]):
-    #             if self.alloc_type == FREE and (state.alloc_type != FREE and self.addr == state.addr):
-    #                 self.paired_alloc = state
-    #                 break
-                    
-    #             elif self.alloc_type == REALLOC and self.prev_ptr != 0 and (state.alloc_type != FREE and self.prev_ptr == state.addr):
-    #                 self.paired_alloc = state
-    #                 break
 
     def __repr__(self):
         return f"AllocEvent(pid={self.pid}, size={self.size}, addr={self.addr}, timestamp={self.timestamp}, alloc_type={self.alloc_type}, prev_ptr={self.prev_ptr}, is_alloc={self.is_alloc}, call_stack={self.call_stack})"
@@ -105,21 +91,9 @@ def extract_instantaneous_features(pid, current_epoch):
         current_data = junior_features[pid][current_epoch]
         
         features = {
-            # 基础即时指标
-            'current_num_allocs': current_data.get('num_allocs', 0),
-            'current_num_frees': current_data.get('num_frees', 0),
-            'current_size_alloc': current_data.get('size_alloc', 0),
-            'current_size_free': current_data.get('size_free', 0),
-            'current_lifetime_free': current_data.get('lifetime_free', 0),
-            
             # 衍生即时特征
             'current_alloc_free_ratio': current_data.get('num_allocs', 0) / max(current_data.get('num_frees', 1), 1),
             'current_size_ratio': current_data.get('size_alloc', 0) / max(current_data.get('size_free', 1), 1),
-            'current_avg_alloc_size': current_data.get('size_alloc', 0) / max(current_data.get('num_allocs', 1), 1),
-            'current_net_memory': current_data.get('size_alloc', 0) - current_data.get('size_free', 0),
-            'current_net_objects': current_data.get('num_allocs', 0) - current_data.get('num_frees', 0),
-            # 值得商榷的特征
-            'current_avg_lifetime': current_data.get('lifetime_free', 0) / max(current_data.get('num_frees', 1), 1),
         }
 
     except Exception:
@@ -142,6 +116,7 @@ def extract_window_features(pid, current_epoch, window_size=7):
         window_size_free = []
         window_net_memory = []
         window_net_objects = []
+        window_lifetime_free = []
         positive_net_mem_epochs = 0
         zero_alloc_epochs = 0
         
@@ -155,6 +130,7 @@ def extract_window_features(pid, current_epoch, window_size=7):
             window_size_free.append(epoch_data.get('size_free', 0))
             window_net_memory.append(net_memory)
             window_net_objects.append(epoch_data.get('num_allocs', 0) - epoch_data.get('num_frees', 0))
+            window_lifetime_free.append(epoch_data.get('lifetime_free', 0))
 
             if net_memory > 0:
                 positive_net_mem_epochs += 1
@@ -172,26 +148,21 @@ def extract_window_features(pid, current_epoch, window_size=7):
             'alloc_volatility_in_window': np.std(window_allocs) if len(window_allocs) > 1 else 0,
             'memory_volatility_in_window': np.std(window_net_memory) if len(window_net_memory) > 1 else 0,
             
-            # 统计特征
-            'avg_allocs_in_window': np.mean(window_allocs),
-            'max_allocs_in_window': max(window_allocs),
-            'avg_net_memory_in_window': np.mean(window_net_memory),
-            'max_net_memory_in_window': max(window_net_memory),
-            'total_allocs_in_window': sum(window_allocs),
-            'total_frees_in_window': sum(window_frees),
-            
             # 窗口内平衡特征
             'window_alloc_free_ratio': sum(window_allocs) / max(sum(window_frees), 1),
             'window_size_ratio': sum(window_size_alloc) / max(sum(window_size_free), 1),
             
             # net memory相关特征
-            'positive_net_mem_epochs_ratio': positive_net_mem_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
-            'zero_alloc_epochs_ratio': zero_alloc_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
+            'positive_net_mem_epochs_ratio_in_window': positive_net_mem_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
+            'zero_alloc_epochs_ratio_in_window': zero_alloc_epochs / max(len(window_epochs), 1) if len(window_epochs) > 0 else 0,
+
+            # lifetime_free ratio
+            'lifetime_free_ratio_in_window': sum(window_lifetime_free) / max(len(window_epochs), 1),
 
             # Peak and Extremity Features
-            'max_positive_net_memory_in_window': max([m for m in window_net_memory if m > 0], default=0),
-            'peak_to_avg_net_memory_ratio': (max(window_net_memory) / max(np.mean(window_net_memory), 1)) if np.mean(window_net_memory) > 0 else 0,
-            'peak_to_ave_allocs_ratio': (max(window_allocs) / max(np.mean(window_allocs), 1)) if np.mean(window_allocs) > 0 else 0,
+            'peak_to_avg_net_memory_ratio_in_window': (max(window_net_memory) / max(np.mean(window_net_memory), 1)) if np.mean(window_net_memory) > 0 else 0,
+            'peak_to_ave_allocs_ratio_in_window': (max(window_allocs) / max(np.mean(window_allocs), 1)) if np.mean(window_allocs) > 0 else 0,
+            'peak_to_ave_lifetime_free_ratio_in_window': (max(window_lifetime_free) / max(np.mean(window_lifetime_free), 1)) if np.mean(window_lifetime_free) > 0 else 0,
         }
 
         # 提取leak bytes
@@ -331,7 +302,6 @@ def extract_junior_features(alloc_event: AllocEvent):
                     "num_frees": 0,
                     "size_alloc": 0,
                     "size_free": 0,
-                    # ?
                     "lifetime_free": 0,
                 }
         
@@ -339,9 +309,15 @@ def extract_junior_features(alloc_event: AllocEvent):
             if alloc_type != FREE:
                 current_process[current_epoch]["num_allocs"] += 1
                 current_process[current_epoch]["size_alloc"] += alloc_event.size
+
             else:
                 current_process[current_epoch]["num_frees"] += 1
                 current_process[current_epoch]["size_free"] += alloc_event.size
+
+            # 计算lifetime_free
+            if (alloc_type == REALLOC or alloc_type == FREE) and alloc_event.prev_timestamp > 0:
+                epoch_duration = calculate_epoch(alloc_event.prev_timestamp, alloc_event.timestamp)
+                current_process[current_epoch]["lifetime_free"] += epoch_duration
         
     except Exception as e:
         logging.exception("Error in extract_junior_features")

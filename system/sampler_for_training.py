@@ -554,6 +554,7 @@ def processing_raw_data(thread, bpf):
                     alloc_type=alloc_data.alloc_type,
                     # alloc_site=alloc_data.alloc_site,
                     prev_ptr=alloc_data.prev_ptr,
+                    prev_timestamp=alloc_data.prev_timestamp  # paired alloc's timestamp
                 )
 
             except Exception as e:
@@ -743,9 +744,9 @@ def trace_alloc_events(bpf):
             for thread in thread_list:
                 thread.join()
 
-            logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
-            print(f"时序特征提取完成，开始单线程计算全局特征...")
-            calculate_global_features()
+            # logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
+            # print(f"时序特征提取完成，开始单线程计算全局特征...")
+            # calculate_global_features()
 
             logging.info(f"时序特征提取完成，开始保存特征数据...")
             print(f"时序特征提取完成，开始保存特征数据...")
@@ -914,6 +915,7 @@ if __name__ == "__main__":
         try:
             # 训练回归模型（预测泄漏字节数）
             ## 训练随机森林模型
+            logging.info("开始训练分类模型，Model Type: LightGBM，Training Type: Classification")
             random_forest_model = train_model(
                 final_features,
                 test_size=0.2, 
@@ -921,17 +923,10 @@ if __name__ == "__main__":
                 training_type='Classification'
             )
             
-            ## 训练prophet模型
-            # random_forest_model = train_model(
-            #     final_features,
-            #     test_size=0.2, 
-            #     model_type='Prophet',
-            # )
-
             if random_forest_model:
-                logging.info("✓ 回归模型训练成功")
+                logging.info("✓ 分类模型训练成功")
                 logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
-                logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+                logging.info(f"  准确率: {random_forest_model['training_info']['accuracy']:.2f}")
             
             logging.info("监督学习模型训练完成")
             print("监督学习模型训练完成")

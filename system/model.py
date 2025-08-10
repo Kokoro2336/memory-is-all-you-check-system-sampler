@@ -166,13 +166,14 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
             # 评估
             y_pred = model.predict(X_test_scaled)
             accuracy = accuracy_score(y_test, y_pred)
+            class_report = classification_report(y_test, y_pred)
             
             logging.info(f"RandomForest Classification Results:")
             logging.info(f"  Accuracy: {accuracy:.4f}")
             logging.info(f"  Classification Report:")
-            logging.info(f"{classification_report(y_test, y_pred)}")
+            logging.info(f"{class_report}")
             
-            evaluation_metrics = {'accuracy': accuracy}
+            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
         
     elif model_type == 'LightGBM':  
         if training_type == 'Regression':
@@ -212,13 +213,14 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
             # 评估
             y_pred = model.predict(X_test_scaled)
             accuracy = accuracy_score(y_test, y_pred)
+            class_report = classification_report(y_test, y_pred)
 
             logging.info(f"LightGBM Classification Results:")
             logging.info(f"  Accuracy: {accuracy:.4f}")
             logging.info(f"  Classification Report:")
-            logging.info(f"{classification_report(y_test, y_pred)}")
+            logging.info(f"{class_report}")
             
-            evaluation_metrics = {'accuracy': accuracy}
+            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
     
     # 特征重要性分析
     feature_importance = None
@@ -360,7 +362,10 @@ def save_model_artifacts(model_artifacts, model_type):
             f.write(f"窗口大小: {BEST_PARAMETERS.get('window_size', 'unknown')}\n")
             f.write("\n评估指标:\n")
             for metric, value in model_artifacts['evaluation_metrics'].items():
-                f.write(f"  {metric}: {value:.4f}\n")
+                if metric == 'classification_report':
+                    f.write(f"\n{metric}:\n{value}\n")
+                else:
+                    f.write(f"  {metric}: {value:.4f}\n")
             
             if model_artifacts.get('feature_importance'):
                 f.write("\nTop 10 重要特征:\n")
