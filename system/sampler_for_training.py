@@ -546,7 +546,7 @@ def processing_raw_data(thread, bpf):
 
             # 创建 AllocEvent 对象
             try:
-                AllocEvent(
+                alloc_event = AllocEvent(
                     pid=alloc_data.pid,
                     timestamp=alloc_data.timestamp,
                     addr=alloc_data.addr,
@@ -556,6 +556,12 @@ def processing_raw_data(thread, bpf):
                     prev_ptr=alloc_data.prev_ptr,
                     prev_timestamp=alloc_data.prev_timestamp  # paired alloc's timestamp
                 )
+            
+                # insert into global alloc_events dict
+                with alloc_events_list_lock:
+                    if alloc_event.pid not in alloc_events.keys():
+                        alloc_events[alloc_event.pid] = []
+                    alloc_events[alloc_event.pid].append(alloc_event)
 
             except Exception as e:
                 logging.warning(f"Failed to create AllocEvent: {e}")
@@ -849,7 +855,6 @@ if __name__ == "__main__":
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
-    # t5 = threading.Thread(target=sending_signal, args=())
 
     try:
         # start the threads
@@ -893,12 +898,6 @@ if __name__ == "__main__":
     print("t4 finished")
     logging.info("t4 finished")
 
-    # print("Waiting for t5 (sending_signal)...")
-    # logging.info("Waiting for t5 (sending_signal)...")
-    # t5.join()
-    # print("t5 finished")
-    # logging.info("t5 finished")
-    
     logging.info("All threads finished.")
 
     # 启动模型训练

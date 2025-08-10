@@ -73,7 +73,9 @@ struct alloc_ctx {
                         /* srand for randomly triggering free() */ \
                         srand((unsigned int)time(NULL) ^ getpid()); \
                         /* create lsan check thread*/   \
-                        auto_lsan_check();
+                        if (getenv("AUTO_CHECK" == 1)) {   \
+                            auto_lsan_check();  \
+                        }
 
 #endif /* _BPF_SAMPLER_INTERNAL_ */
 

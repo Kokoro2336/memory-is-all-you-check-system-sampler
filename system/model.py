@@ -15,32 +15,49 @@ import os
 import logging
 from datetime import datetime
 
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model.pkl')
-ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model_artifacts.pkl')
 # 生成文件夹名（包含时间戳）
 TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
+# selected文件夹路径
+SELECTED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'selected')
 
-# 加载和预测函数
-def load_model(model_path=ARTIFACTS_PATH):
-    """加载训练好的时序模型"""
+def load_model(directory=SELECTED_DIR):
+    t0_dir = os.path.join(directory, 'T0')
+    t1_dir = os.path.join(directory, 'T1')
+    t2_dir = os.path.join(directory, 'T2')
+
+    if not os.path.exists(t0_dir):
+        os.makedirs(t0_dir)
+    if not os.path.exists(t1_dir):
+        os.makedirs(t1_dir)
+    if not os.path.exists(t2_dir):
+        os.makedirs(t2_dir)
+
     try:
-        if not os.path.exists(model_path):
-            print(f"模型文件不存在: {model_path}")
-            return None
-            
-        with open(model_path, 'rb') as f:
-            model_artifacts = pickle.load(f)
-        
-        print(f"成功加载模型: {model_path}")
-        print(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
-        print(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
-        print(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
-        
-        return model_artifacts
-        
+        for tier in os.listdir(directory):
+            tier_path = os.path.join(directory, tier)
+
+            for model_dir in os.listdir(tier_path):
+                model_artifacts_path = os.path.join(tier_path, model_dir, 'model_artifacts.pkl')
+
+                if os.path.exists(model_artifacts_path):
+                    with open(model_artifacts_path, 'rb') as f:
+                        model_artifacts = pickle.load(f)
+
+                    logging.info(f"Selected model from {model_artifacts_path} with accuracy: {model_artifacts.get('training_info', {}).get('result', {}).get('accuracy', 'unknown')}")
+                    print(f"成功加载模型: {model_artifacts_path}")
+                    logging.info(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
+                    logging.info(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
+                    logging.info(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
+                    return model_artifacts
+
     except Exception as e:
+        logging.error(f"加载模型失败: {str(e)}")
         print(f"加载模型失败: {str(e)}")
         return None
+
+    logging.info("No suitable model found in selected directory.")
+    print("No suitable model found in selected directory.")
+    return None
 
 def setup_logging(log_dir):
     """
@@ -254,6 +271,9 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
                 'std': float(np.std(y)),
                 'min': float(np.min(y)),
                 'max': float(np.max(y))
+            },
+            'result': {
+                'accuracy': float(accuracy) if training_type == 'Classification' else None,
             }
         },
         'training_timestamp': time.time(),
@@ -309,6 +329,31 @@ def plot_feature_importance(feature_importance, model_type):
     except Exception as e:
         logging.info(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
 
+def evaluate_model_tier(model_artifacts, model_dir):
+    """评估模型的Tier，并将其移动到对应的Tier目录"""
+    accuracy = model_artifacts['training_info']['result']['accuracy']
+
+    t0_dir = os.path.join(SELECTED_DIR, 'T0')
+    t1_dir = os.path.join(SELECTED_DIR, 'T1')
+    t2_dir = os.path.join(SELECTED_DIR, 'T2')
+
+    if not os.path.exists(t0_dir):
+        os.makedirs(t0_dir)
+    if not os.path.exists(t1_dir):
+        os.makedirs(t1_dir)
+    if not os.path.exists(t2_dir):
+        os.makedirs(t2_dir)
+
+    if accuracy >= 0.95:
+        tier_dir = t0_dir
+    elif accuracy >= 0.9:
+        tier_dir = t1_dir
+    elif accuracy >= 0.85:
+        tier_dir = t2_dir
+
+    # move the whole model_dir to tier_dir
+    import shutil
+    shutil.move(model_dir, tier_dir)
 
 def save_model_artifacts(model_artifacts, model_type):
     """保存模型artifacts到文件"""
@@ -376,7 +421,8 @@ def save_model_artifacts(model_artifacts, model_type):
         
         logging.info(f"   训练日志: {log_filename}")
 
-        # TODO: 根据R^2 score，对模型优劣进行评估，放入到model/selected不同的Tiers文件夹中
+        # 根据accuracy筛选出模型的Tier
+        evaluate_model_tier(model_artifacts, model_dir)
         
     except Exception as e:
         logging.info(f"⚠️ 保存模型失败: {str(e)}")
