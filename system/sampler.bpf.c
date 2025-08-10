@@ -21,6 +21,7 @@ struct data_t {
     u32 pid;                    // Process ID
     u64 size;                   // Size of the allocation
     u64 timestamp;              // Timestamp of the event
+    u64 prev_timestamp;         // paired alloc's timestamp (for free)
     void* addr;                 // Address of the allocated memory
     void* alloc_site;           // address of the allocation site
     void* prev_ptr;             // Pointer to the previous memory block's addr (for realloc)
@@ -51,7 +52,7 @@ BPF_HASH(mem_in_use, u64, struct data_t, 1024);                                 
 BPF_HASH(latest_alloc, u64, struct alloc_ctx, 4096);                            // 存储每个线程最近一次 malloc 的上下文，以pid_tgid 为 key
 BPF_PERF_OUTPUT(alloc_events);                                                  // 存储分配事件，以时间戳和 pid 组合为 key
 BPF_HASH(target_processes, u64, struct process_info, 512);                     // pid of the target process, pid as key
-BPF_HASH(lsan_output, u64, struct lsan_result, 4096);                           // LSAN检测结果，以 pid 为 key
+BPF_HASH(lsan_output, u64, struct lsan_result, 8192);                           // LSAN检测结果，以 pid 为 key
 BPF_HASH(lsan_running_state, u64, u32, 1024);                                   // LSAN运行状态，以 pid_tgid 为 key，value为LSAN_RUNNING/LSAN_IDLE
 
 // malloc 入口探针
@@ -127,6 +128,7 @@ int malloc_ret(struct pt_regs *ctx) {
     data.alloc_type = MALLOC;
     data.size = ctx_data->size;
     data.timestamp = timestamp;
+    data.prev_timestamp = 0; // malloc没有prev_ptr
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
     data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
@@ -214,6 +216,7 @@ int calloc_ret(struct pt_regs *ctx) {
     data.alloc_type = CALLOC;
     data.size = ctx_data->size;
     data.timestamp = timestamp;
+    data.prev_timestamp = 0; // malloc没有prev_ptr
     data.addr = (void*)addr;
     data.prev_ptr = (void*)addr;    // 更新prev_ptr与addr相同，防止realloc误删mem_in_use中的数据
     data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
@@ -308,6 +311,7 @@ int realloc_ret(struct pt_regs *ctx) {
     data.alloc_type = REALLOC;
     data.size = ctx_data->size;
     data.timestamp = timestamp;
+    data.prev_timestamp = 0; // realloc首先初始化为0
     data.addr = (void*)addr;
     data.prev_ptr = ctx_data->prev_ptr; // 保存上一个分配的指针
     data.alloc_site = (void*) PT_REGS_IP(ctx); // 保存分配点的地址
@@ -318,6 +322,11 @@ int realloc_ret(struct pt_regs *ctx) {
 
     // 如果整个内存块被重新分配地址，需要删除mem_in_use中的旧管理结构，因为free_enter不会捕获realloc内部的free
     if (data.prev_ptr != data.addr) {
+        struct data_t *prev_mem = mem_in_use.lookup((u64*) &data.prev_ptr);
+        if (!prev_mem) {
+            return 0; // 如果没有找到之前的内存块，则不处理
+        }
+        data.prev_timestamp = prev_mem->timestamp; // 保存之前的时间戳
         mem_in_use.delete((u64*) &data.prev_ptr);
     }
 
@@ -357,12 +366,14 @@ int free_enter(struct pt_regs *ctx) {
     // Look up the paired allocation to get the size
     struct data_t *paired_alloc = mem_in_use.lookup((u64*) &addr);
     u64 free_size = paired_alloc ? paired_alloc->size : 0;
+    u64 prev_timestamp = paired_alloc ? paired_alloc->timestamp : 0;
 
     // catch the current process ID and name
     data.pid = pid;
     data.alloc_type = FREE;
     data.addr = (void*) addr;
     data.timestamp = timestamp;
+    data.prev_timestamp = prev_timestamp; // paired alloc's timestamp
     data.size = free_size;  // Use the size from the paired allocation
 
     alloc_events.perf_submit(ctx, &data, sizeof(data));

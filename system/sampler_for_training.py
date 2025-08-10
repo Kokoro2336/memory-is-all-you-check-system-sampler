@@ -546,7 +546,7 @@ def processing_raw_data(thread, bpf):
 
             # 创建 AllocEvent 对象
             try:
-                AllocEvent(
+                alloc_event = AllocEvent(
                     pid=alloc_data.pid,
                     timestamp=alloc_data.timestamp,
                     addr=alloc_data.addr,
@@ -554,7 +554,14 @@ def processing_raw_data(thread, bpf):
                     alloc_type=alloc_data.alloc_type,
                     # alloc_site=alloc_data.alloc_site,
                     prev_ptr=alloc_data.prev_ptr,
+                    prev_timestamp=alloc_data.prev_timestamp  # paired alloc's timestamp
                 )
+            
+                # insert into global alloc_events dict
+                with alloc_events_list_lock:
+                    if alloc_event.pid not in alloc_events.keys():
+                        alloc_events[alloc_event.pid] = []
+                    alloc_events[alloc_event.pid].append(alloc_event)
 
             except Exception as e:
                 logging.warning(f"Failed to create AllocEvent: {e}")
@@ -743,9 +750,9 @@ def trace_alloc_events(bpf):
             for thread in thread_list:
                 thread.join()
 
-            logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
-            print(f"时序特征提取完成，开始单线程计算全局特征...")
-            calculate_global_features()
+            # logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
+            # print(f"时序特征提取完成，开始单线程计算全局特征...")
+            # calculate_global_features()
 
             logging.info(f"时序特征提取完成，开始保存特征数据...")
             print(f"时序特征提取完成，开始保存特征数据...")
@@ -848,7 +855,6 @@ if __name__ == "__main__":
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
-    t5 = threading.Thread(target=sending_signal, args=())
 
     try:
         # start the threads
@@ -856,7 +862,7 @@ if __name__ == "__main__":
         t2.start()
         t3.start()
         t4.start()
-        t5.start()
+        # t5.start()
         bpf.trace_print(fmt="[{0}] {1}: {5}")
 
         # while not stop_signal.is_set():
@@ -892,12 +898,6 @@ if __name__ == "__main__":
     print("t4 finished")
     logging.info("t4 finished")
 
-    print("Waiting for t5 (sending_signal)...")
-    logging.info("Waiting for t5 (sending_signal)...")
-    t5.join()
-    print("t5 finished")
-    logging.info("t5 finished")
-    
     logging.info("All threads finished.")
 
     # 启动模型训练
@@ -914,23 +914,18 @@ if __name__ == "__main__":
         try:
             # 训练回归模型（预测泄漏字节数）
             ## 训练随机森林模型
+            logging.info("开始训练分类模型，Model Type: LightGBM，Training Type: Classification")
             random_forest_model = train_model(
                 final_features,
                 test_size=0.2, 
-                model_type='RandomForest',
+                model_type='LightGBM',
+                training_type='Classification'
             )
             
-            ## 训练prophet模型
-            # random_forest_model = train_model(
-            #     final_features,
-            #     test_size=0.2, 
-            #     model_type='Prophet',
-            # )
-
             if random_forest_model:
-                logging.info("✓ 回归模型训练成功")
+                logging.info("✓ 分类模型训练成功")
                 logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
-                logging.info(f"  R²得分: {random_forest_model['evaluation_metrics'].get('r2', 'N/A'):.4f}")
+                logging.info(f"  准确率: {random_forest_model['training_info']['accuracy']:.2f}")
             
             logging.info("监督学习模型训练完成")
             print("监督学习模型训练完成")

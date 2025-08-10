@@ -745,7 +745,7 @@ def inject_random_free(content):
             else:
                 break
         
-        n = 128
+        n = 64
         replacement = f'''/* RANDOM FREE INJECTION START */ if (!(rand() % {n} == 0)) free({freed_var}); /* RANDOM FREE INJECTION END */'''
         
         return replacement

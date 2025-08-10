@@ -15,32 +15,49 @@ import os
 import logging
 from datetime import datetime
 
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model.pkl')
-ARTIFACTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'temporal_model_artifacts.pkl')
 # 生成文件夹名（包含时间戳）
 TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
+# selected文件夹路径
+SELECTED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'selected')
 
-# 加载和预测函数
-def load_model(model_path=ARTIFACTS_PATH):
-    """加载训练好的时序模型"""
+def load_model(directory=SELECTED_DIR):
+    t0_dir = os.path.join(directory, 'T0')
+    t1_dir = os.path.join(directory, 'T1')
+    t2_dir = os.path.join(directory, 'T2')
+
+    if not os.path.exists(t0_dir):
+        os.makedirs(t0_dir)
+    if not os.path.exists(t1_dir):
+        os.makedirs(t1_dir)
+    if not os.path.exists(t2_dir):
+        os.makedirs(t2_dir)
+
     try:
-        if not os.path.exists(model_path):
-            print(f"模型文件不存在: {model_path}")
-            return None
-            
-        with open(model_path, 'rb') as f:
-            model_artifacts = pickle.load(f)
-        
-        print(f"成功加载模型: {model_path}")
-        print(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
-        print(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
-        print(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
-        
-        return model_artifacts
-        
+        for tier in os.listdir(directory):
+            tier_path = os.path.join(directory, tier)
+
+            for model_dir in os.listdir(tier_path):
+                model_artifacts_path = os.path.join(tier_path, model_dir, 'model_artifacts.pkl')
+
+                if os.path.exists(model_artifacts_path):
+                    with open(model_artifacts_path, 'rb') as f:
+                        model_artifacts = pickle.load(f)
+
+                    logging.info(f"Selected model from {model_artifacts_path} with accuracy: {model_artifacts.get('training_info', {}).get('result', {}).get('accuracy', 'unknown')}")
+                    print(f"成功加载模型: {model_artifacts_path}")
+                    logging.info(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
+                    logging.info(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
+                    logging.info(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
+                    return model_artifacts
+
     except Exception as e:
+        logging.error(f"加载模型失败: {str(e)}")
         print(f"加载模型失败: {str(e)}")
         return None
+
+    logging.info("No suitable model found in selected directory.")
+    print("No suitable model found in selected directory.")
+    return None
 
 def setup_logging(log_dir):
     """
@@ -67,7 +84,7 @@ def setup_logging(log_dir):
     
     return log_filename
 
-def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir='model'):
+def train_model(all_features, test_size=0.2, model_type='RandomForest', training_type='Classification'):
     """训练基于LSAN检测结果的监督学习模型
     
     Args:
@@ -100,13 +117,21 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     # 获取特征向量，和leak bytes标签
     for pid, epochs in all_features.items():
         for epoch_data in epochs.values():
-            # --- CRITICAL FIX: Build feature vector using the authoritative list ---
-            # This guarantees the order is always correct and handles missing features gracefully.
-            current_feature_vector = [epoch_data.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
-            feature_vectors.append(current_feature_vector)
+            leak_bytes = epoch_data.get('leak_bytes', 0)
 
-            # The label extraction can remain the same
-            labels.append(epoch_data.get('leak_bytes', 0))
+            # filter out sample with negative value
+            if leak_bytes >= 0:
+                # --- CRITICAL FIX: Build feature vector using the authoritative list ---
+                # This guarantees the order is always correct and handles missing features gracefully.
+                current_feature_vector = [epoch_data.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
+                feature_vectors.append(current_feature_vector)
+
+                if training_type == 'Regression':
+                    # The label extraction can remain the same
+                    labels.append(leak_bytes)
+                elif training_type == 'Classification':
+                    # transform the leak bytes into boolean
+                    labels.append(leak_bytes > 0)
     
     if not feature_vectors:
         logging.info("No valid feature vectors extracted")
@@ -120,8 +145,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 分割训练和测试集
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=42 
-        # stratify=y    # stratify attr is not fit for regression tasks
+        X, y, test_size=test_size, random_state=42,
+        stratify=y if training_type == 'Classification' else None  # stratify attr is not fit for regression tasks
     )
     
     # 特征标准化
@@ -131,25 +156,88 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
     
     # 选择和训练模型
     if model_type == 'RandomForest':
-        model = RandomForestRegressor(n_estimators=100, random_state=42)
-        model.fit(X_train_scaled, y_train)
+        if training_type == 'Regression':
+            model = RandomForestRegressor(n_estimators=100, random_state=42)
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            mse = mean_squared_error(y_test, y_pred)
+            r2 = r2_score(y_test, y_pred)
+            mae = mean_absolute_error(y_test, y_pred)
+            
+            logging.info(f"Regression Results:")
+            logging.info(f"  MSE: {mse:.4f}")
+            logging.info(f"  R²: {r2:.4f}")
+            logging.info(f"  MAE: {mae:.4f}")
         
-        # 评估
-        y_pred = model.predict(X_test_scaled)
-        mse = mean_squared_error(y_test, y_pred)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
+            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
         
-        logging.info(f"Regression Results:")
-        logging.info(f"  MSE: {mse:.4f}")
-        logging.info(f"  R²: {r2:.4f}")
-        logging.info(f"  MAE: {mae:.4f}")
+        elif training_type == 'Classification':
+            from sklearn.ensemble import RandomForestClassifier
+            from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+            
+            model = RandomForestClassifier(n_estimators=100, random_state=42)
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            accuracy = accuracy_score(y_test, y_pred)
+            class_report = classification_report(y_test, y_pred)
+            
+            logging.info(f"RandomForest Classification Results:")
+            logging.info(f"  Accuracy: {accuracy:.4f}")
+            logging.info(f"  Classification Report:")
+            logging.info(f"{class_report}")
+            
+            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
         
-        evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
-        
-    elif model_type == 'Prophet':  # classification
-        # TODO: Prophet, Maybe?
-        pass
+    elif model_type == 'LightGBM':  
+        if training_type == 'Regression':
+            from lightgbm import LGBMRegressor
+            
+            model = LGBMRegressor(
+                n_estimators=100,
+                random_state=42,
+                verbosity=-1  # suppress warnings
+            )
+            model.fit(X_train_scaled, y_train)
+
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            mse = mean_squared_error(y_test, y_pred)
+            r2 = r2_score(y_test, y_pred)
+            mae = mean_absolute_error(y_test, y_pred)
+            
+            logging.info(f"LightGBM Regression Results:")
+            logging.info(f"  MSE: {mse:.4f}")
+            logging.info(f"  R²: {r2:.4f}")
+            logging.info(f"  MAE: {mae:.4f}")
+            
+            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
+
+        elif training_type == 'Classification':
+            from lightgbm import LGBMClassifier
+            from sklearn.metrics import accuracy_score, classification_report
+            
+            model = LGBMClassifier(
+                n_estimators=100,
+                random_state=42,
+                verbosity=-1  # suppress warnings
+            )
+            model.fit(X_train_scaled, y_train)
+            
+            # 评估
+            y_pred = model.predict(X_test_scaled)
+            accuracy = accuracy_score(y_test, y_pred)
+            class_report = classification_report(y_test, y_pred)
+
+            logging.info(f"LightGBM Classification Results:")
+            logging.info(f"  Accuracy: {accuracy:.4f}")
+            logging.info(f"  Classification Report:")
+            logging.info(f"{class_report}")
+            
+            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
     
     # 特征重要性分析
     feature_importance = None
@@ -183,6 +271,9 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', log_dir=
                 'std': float(np.std(y)),
                 'min': float(np.min(y)),
                 'max': float(np.max(y))
+            },
+            'result': {
+                'accuracy': float(accuracy) if training_type == 'Classification' else None,
             }
         },
         'training_timestamp': time.time(),
@@ -238,6 +329,31 @@ def plot_feature_importance(feature_importance, model_type):
     except Exception as e:
         logging.info(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
 
+def evaluate_model_tier(model_artifacts, model_dir):
+    """评估模型的Tier，并将其移动到对应的Tier目录"""
+    accuracy = model_artifacts['training_info']['result']['accuracy']
+
+    t0_dir = os.path.join(SELECTED_DIR, 'T0')
+    t1_dir = os.path.join(SELECTED_DIR, 'T1')
+    t2_dir = os.path.join(SELECTED_DIR, 'T2')
+
+    if not os.path.exists(t0_dir):
+        os.makedirs(t0_dir)
+    if not os.path.exists(t1_dir):
+        os.makedirs(t1_dir)
+    if not os.path.exists(t2_dir):
+        os.makedirs(t2_dir)
+
+    if accuracy >= 0.95:
+        tier_dir = t0_dir
+    elif accuracy >= 0.9:
+        tier_dir = t1_dir
+    elif accuracy >= 0.85:
+        tier_dir = t2_dir
+
+    # move the whole model_dir to tier_dir
+    import shutil
+    shutil.move(model_dir, tier_dir)
 
 def save_model_artifacts(model_artifacts, model_type):
     """保存模型artifacts到文件"""
@@ -291,7 +407,10 @@ def save_model_artifacts(model_artifacts, model_type):
             f.write(f"窗口大小: {BEST_PARAMETERS.get('window_size', 'unknown')}\n")
             f.write("\n评估指标:\n")
             for metric, value in model_artifacts['evaluation_metrics'].items():
-                f.write(f"  {metric}: {value:.4f}\n")
+                if metric == 'classification_report':
+                    f.write(f"\n{metric}:\n{value}\n")
+                else:
+                    f.write(f"  {metric}: {value:.4f}\n")
             
             if model_artifacts.get('feature_importance'):
                 f.write("\nTop 10 重要特征:\n")
@@ -302,7 +421,8 @@ def save_model_artifacts(model_artifacts, model_type):
         
         logging.info(f"   训练日志: {log_filename}")
 
-        # TODO: 根据R^2 score，对模型优劣进行评估，放入到model/selected不同的Tiers文件夹中
+        # 根据accuracy筛选出模型的Tier
+        evaluate_model_tier(model_artifacts, model_dir)
         
     except Exception as e:
         logging.info(f"⚠️ 保存模型失败: {str(e)}")
