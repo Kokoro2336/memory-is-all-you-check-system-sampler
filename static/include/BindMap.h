@@ -30,7 +30,10 @@ class BindMap {
     auto& getMap() { return map_; }
 
     void merge(const BindMap& other) {
-        map_.insert(other.map_.begin(), other.map_.end());
+        for (const auto& [key, value] : other.map_) {
+            // 使用 operator[] 会覆盖已存在的键
+            map_[key] = value;
+        }
     }
 
     std::size_t size() const { return map_.size(); }

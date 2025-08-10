@@ -30,7 +30,15 @@ class ExprEngine {
 
    private:
     std::unique_ptr<llvm::Module> M_;
-    TieredDFSWorkList workList_;
+#if defined(BFS)
+    BFSWorkList workList_;
+#elif defined(DFS)
+    DFSWorkList workList_;
+#elif defined(MPC)
+    MPCWorkList workList_;
+#else
+    TieredWorkList workList_;
+#endif
     ProgramState::ProgramStatePtr globalInitState_;
     WorkItem currentItem_;
     Solver solver_;

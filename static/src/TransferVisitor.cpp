@@ -476,12 +476,17 @@ void TransferVisitor::visitCallInst(llvm::CallInst& i) {
         // 把父状态的实际参数绑定为子状态的实际参数
         auto actual_expr = ps_->value2SymExprOrNew(actual);
         callee_state->envBind(&formal, actual_expr);
-        // 检测是否为指针
-        if (actual_expr->is<LocSymExpr>()) {
+        // 递归检测是否为指针
+        while (actual_expr->is<LocSymExpr>()) {
             auto loc_expr = std::static_pointer_cast<LocSymExpr>(actual_expr);
             auto region = loc_expr->getRegion();
-            if (region)
+            if (region) {
                 callee_state->markEscaping(region);
+                actual_expr = ps_->storeLookup(region);
+                if (!actual_expr)
+                    break;
+            } else
+                break;
         }
     }
 

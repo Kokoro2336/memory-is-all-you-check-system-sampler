@@ -131,25 +131,25 @@ void ProgramState ::markReachableRegions(
     // 如果已经标记过，直接返回
     if (!region || live_regions.contains(region))
         return;
-    auto sym = storeLookup(region);
-    if (!sym)
-        return;
     // 标记当前区域为活跃
     live_regions.insert(region);
     LOG_INFO("Marking region {} as reachable", region->toString());
+    // 递归标记所有子区域
+    auto it = subregion_map.find(region);
+    if (it != subregion_map.end()) {
+        for (const auto& sub_region : it->second) {
+            markReachableRegions(sub_region, subregion_map, live_regions);
+        }
+    }
+    auto sym = storeLookup(region);
+    if (!sym)
+        return;
     // 如果是LocSymExpr，标记其区域为逃逸
     if (sym->is<LocSymExpr>()) {
         auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);
         if (loc_sym->getRegion()) {
             markReachableRegions(loc_sym->getRegion(), subregion_map,
                                  live_regions);
-        }
-    }
-    // 递归标记所有子区域
-    auto it = subregion_map.find(region);
-    if (it != subregion_map.end()) {
-        for (const auto& sub_region : it->second) {
-            markReachableRegions(sub_region, subregion_map, live_regions);
         }
     }
 }
