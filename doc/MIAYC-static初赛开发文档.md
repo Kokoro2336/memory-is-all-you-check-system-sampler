@@ -1,4 +1,4 @@
-# MIAYC Static Analyzer开发文档
+# MIAYC Static Analyzer初赛开发文档
 
 ## 1. 总体介绍
 
