@@ -159,100 +159,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
     X_test_scaled = scaler.transform(X_test)
     
     # 选择和训练模型
-    if model_type == 'RandomForest':
-        if training_type == 'Regression':
-            model = RandomForestRegressor(n_estimators=100, random_state=42)
-            model.fit(X_train_scaled, y_train)
-            
-            # 评估
-            y_pred = model.predict(X_test_scaled)
-            mse = mean_squared_error(y_test, y_pred)
-            r2 = r2_score(y_test, y_pred)
-            mae = mean_absolute_error(y_test, y_pred)
-            
-            logging.info(f"Regression Results:")
-            logging.info(f"  MSE: {mse:.4f}")
-            logging.info(f"  R²: {r2:.4f}")
-            logging.info(f"  MAE: {mae:.4f}")
-        
-            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
-        
-        elif training_type == 'Classification':
-            from sklearn.ensemble import RandomForestClassifier
-            from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-
-            model = RandomForestClassifier(n_estimators=100, random_state=42)
-            model.fit(X_train_scaled, y_train)
-
-            # 评估
-            y_pred = model.predict(X_test_scaled)
-            accuracy = accuracy_score(y_test, y_pred)
-            class_report = classification_report(y_test, y_pred, output_dict=True)
-
-            logging.info(f"RandomForest Classification Results:")
-            logging.info(f"  Accuracy: {accuracy:.4f}")
-            logging.info(f"  Classification Report:")
-
-            # Format the classification_report dict as a table
-            headers = ["precision", "recall", "f1-score", "support"]
-            # Get all class labels (excluding 'accuracy', 'macro avg', 'weighted avg')
-            class_labels = [k for k in class_report.keys() if k not in ("accuracy", "macro avg", "weighted avg")]
-            # Add macro avg and weighted avg at the end
-            class_labels += [k for k in ("macro avg", "weighted avg") if k in class_report]
-
-            # Header row
-            header_row = f"{'':<12}" + ''.join([f"{h:<12}" for h in headers])
-            logging.info(header_row)
-            # Data rows
-            for label in class_labels:
-                row = class_report[label]
-                row_str = f"{label:<12}"
-                for h in headers:
-                    val = row.get(h, "")
-                    if isinstance(val, float):
-                        row_str += f"{val:<12.4f}"
-                    else:
-                        row_str += f"{val:<12}"
-                logging.info(row_str)
-            # Accuracy row
-            if "accuracy" in class_report:
-                logging.info(f"{'accuracy':<12}{'':<36}{class_report['accuracy']:<12.4f}")
-
-            # Add f1-score for true/false classes if available
-            f1_true = class_report.get('True', {}).get('f1-score', None)
-            f1_false = class_report.get('False', {}).get('f1-score', None)
-            evaluation_metrics = {
-                'accuracy': accuracy,
-                'classification_report': class_report,
-                'f1-score_true': f1_true,
-                'f1-score_false': f1_false
-            }
-        
-    elif model_type == 'LightGBM':  
-        if training_type == 'Regression':
-            from lightgbm import LGBMRegressor
-            
-            model = LGBMRegressor(
-                n_estimators=100,
-                random_state=42,
-                verbosity=-1  # suppress warnings
-            )
-            model.fit(X_train_scaled, y_train)
-
-            # 评估
-            y_pred = model.predict(X_test_scaled)
-            mse = mean_squared_error(y_test, y_pred)
-            r2 = r2_score(y_test, y_pred)
-            mae = mean_absolute_error(y_test, y_pred)
-            
-            logging.info(f"LightGBM Regression Results:")
-            logging.info(f"  MSE: {mse:.4f}")
-            logging.info(f"  R²: {r2:.4f}")
-            logging.info(f"  MAE: {mae:.4f}")
-            
-            evaluation_metrics = {'mse': mse, 'r2': r2, 'mae': mae}
-
-        elif training_type == 'Classification':
+    if model_type == 'LightGBM':  
+        if training_type == 'Classification':
             from lightgbm import LGBMClassifier
             from sklearn.metrics import accuracy_score, classification_report
 
@@ -336,7 +244,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
             'result': {
                 'accuracy': float(accuracy) if training_type == 'Classification' else None,
                 'f1-score_true': f1_true if training_type == 'Classification' else None,
-                'f1-score_false': f1_false if training_type == 'Classification' else None
+                'f1-score_false': f1_false if training_type == 'Classification' else None,
+                'classification_report': class_report if training_type == 'Classification' else None
             }
         },
         'training_timestamp': time.time(),
@@ -348,7 +257,6 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
     
     return model_artifacts
 
-
 def plot_feature_importance(feature_importance, model_type):
     """绘制并保存特征重要性图表"""
     import matplotlib.pyplot as plt
@@ -356,39 +264,38 @@ def plot_feature_importance(feature_importance, model_type):
     matplotlib.use('Agg')  # 使用非交互式后端
     
     try:
-        # 获取Top 15重要特征
-        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:15]
+        # 获取Top 10重要特征
+        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:10]
         features, importances = zip(*top_features)
-        
+
         # 创建图表
-        plt.figure(figsize=(12, 8))
+        plt.figure(figsize=(10, 6))
         bars = plt.barh(range(len(features)), importances, color='skyblue', alpha=0.8)
-        
+
         # 设置标签和标题
         plt.yticks(range(len(features)), features)
         plt.xlabel('Feature Importance', fontsize=12)
-        plt.title(f'Top 15 Feature Importance - {model_type} Model', fontsize=14, fontweight='bold')
+        plt.title(f'Top 10 Feature Importance - {model_type} Model', fontsize=14, fontweight='bold')
         plt.gca().invert_yaxis()  # 重要性高的在上方
-        
+
         # 在每个柱子上添加数值标签
         for i, (bar, importance) in enumerate(zip(bars, importances)):
             plt.text(bar.get_width() + 0.001, bar.get_y() + bar.get_height()/2, 
-                    f'{importance:.4f}', ha='left', va='center', fontsize=9)
-        
+                f'{importance:.4f}', ha='left', va='center', fontsize=9)
+
         # 调整布局
         plt.tight_layout()
-        
+
         # 保存图表
         output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model', 'origin', TIMESTAMP)
         os.makedirs(output_dir, exist_ok=True)
-        
+
         plot_filename = os.path.join(output_dir, f'feature_importance_{model_type}_{TIMESTAMP}.png')
-        
+
         plt.savefig(plot_filename, dpi=300, bbox_inches='tight')
         plt.close()  # 关闭图表释放内存
-        
+
         logging.info(f"✅ 特征重要性图表已保存: {plot_filename}")
-        
     except Exception as e:
         logging.info(f"⚠️ 绘制特征重要性图表失败: {str(e)}")
 
@@ -470,6 +377,7 @@ def save_model_artifacts(model_artifacts, model_type):
             f.write(f"标签统计: {model_artifacts['training_info']['label_stats']}\n")
             f.write(f"Testbench: {BEST_PARAMETERS.get('test_benches', [])}\n")
             f.write(f"窗口大小: {BEST_PARAMETERS.get('window_size', 'unknown')}\n")
+            f.write(f"随机释放N因子: {RANDOM_FREE_N_FACTOR}\n")
             f.write("\n评估指标 (表格):\n")
             # Print metrics as a table
             metrics = model_artifacts['evaluation_metrics']

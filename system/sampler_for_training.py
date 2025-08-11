@@ -18,8 +18,6 @@ stop_signal = threading.Event()
 bpf_general_lock = threading.Lock()
 # lock for lsan_running_state specially
 bpf_lsan_running_state_lock = threading.Lock()
-# simulate mem_states after every alloc events
-mem_state = []
 # raw binary alloc event data's list
 raw_alloc_events = []
 ## lock for lsan_results
@@ -471,27 +469,6 @@ class MemBlock:
     def __repr__(self):
         return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
 
-# update mem state after every alloc event.
-def update_mem_state(alloc_event):
-
-    if int(alloc_event.alloc_type) == FREE:
-        for mem_block in mem_state:
-            if mem_block.addr == alloc_event.addr:
-                mem_state.remove(mem_block)
-                break
-    
-    elif int(alloc_event.alloc_type) == REALLOC:
-        for mem_block in mem_state:
-            if mem_block.addr == alloc_event.prev_ptr:
-                mem_state.remove(mem_block)
-                mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
-                mem_state.append(mem_block)
-                break
-
-    else:
-        mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
-        mem_state.append(mem_block)
-
 RAW_DATA_THREAD_NUM = 16  # 16线程处理（默认）
 
 # 专门用于处理样本的线程，通过多线程来分散脚本压力
@@ -675,19 +652,6 @@ def processing_alloc_events(thread, bpf, f):
 
     return
 
-# 当多线程processing_alloc_events处理完instantaneous和window特征后，调用该函数单线程进行global特征的提取
-def calculate_global_features():
-    try:
-        for pid in final_features.keys():
-            extract_global_features(pid)
-
-    except Exception as e:
-        logging.exception(f"Error calculating global features: {e}")
-        stop_signal.set()
-        return
-
-    return
-
 # trace the allocation events
 def trace_alloc_events(bpf):
     try:
@@ -749,10 +713,6 @@ def trace_alloc_events(bpf):
                 thread_list.append(processing_thread)
             for thread in thread_list:
                 thread.join()
-
-            # logging.info(f"时序特征提取完成，开始单线程计算全局特征...")
-            # print(f"时序特征提取完成，开始单线程计算全局特征...")
-            # calculate_global_features()
 
             logging.info(f"时序特征提取完成，开始保存特征数据...")
             print(f"时序特征提取完成，开始保存特征数据...")

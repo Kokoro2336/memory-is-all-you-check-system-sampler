@@ -535,34 +535,38 @@ def run_cpu2006_tests(args):
     if args.inject_code or args.random_free:
         print("\n" + "=" * 20 + " Step 0: Injecting Monitoring Code " + "=" * 20)
         injection_script_path = args.injection_script
-        
-        # Check if injection script exists
         if not os.path.exists(injection_script_path):
             print_error(f"Injection script not found: {injection_script_path}")
             print_info("Skipping code injection...")
         else:
-            inject_cmd = [
-                "python3", 
-                injection_script_path, 
-                args.cpu2006_dir,  # CPU2006 base directory
-                injection_target   # benchmark target(s)
-            ]
-            
-            # Add --random-free flag if specified
-            if args.random_free:
-                inject_cmd.append("--random-free")
-            
-            success = run_command(
-                inject_cmd,
-                log_file=os.path.join(report_dir, "code_injection.log"),
-                cwd=".",
-                time_verbose=False,
-            )
-            
-            if success:
-                print_info("Code injection completed successfully.")
+            # Deduplicate benchmarks for injection
+            unique_benchmarks = set(target_benchmarks)
+            all_success = True
+            for bench in unique_benchmarks:
+                inject_cmd = [
+                    "python3",
+                    injection_script_path,
+                    args.cpu2006_dir,
+                    bench
+                ]
+                if args.random_free:
+                    inject_cmd.append("--random-free")
+                log_file = os.path.join(report_dir, f"code_injection_{bench}.log")
+                success = run_command(
+                    inject_cmd,
+                    log_file=log_file,
+                    cwd=".",
+                    time_verbose=False,
+                )
+                if success:
+                    print_info(f"Code injection for {bench} completed successfully.")
+                else:
+                    print_error(f"Code injection for {bench} failed. Check the log for details.")
+                    all_success = False
+            if all_success:
+                print_info("All code injections completed successfully.")
             else:
-                print_error("Code injection failed. Check the log for details.")
+                print_error("Some code injections failed. Check logs for details.")
                 print_info("Continuing with compilation anyway...")
     
     # Step 1: Generate Makefiles

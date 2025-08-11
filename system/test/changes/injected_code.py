@@ -5,6 +5,14 @@ import re
 import sys
 import argparse
 
+# Add the parent directory of this script's parent (i.e., .../system) to sys.path
+script_dir = os.path.dirname(os.path.abspath(__file__))
+system_dir = os.path.abspath(os.path.join(script_dir, '..', '..'))
+if system_dir not in sys.path:
+    sys.path.insert(0, system_dir)
+
+from config import RANDOM_FREE_N_FACTOR
+
 def inject_code_to_c_files(base_dir, target, random_free=False):
     """在指定的测试集中的C文件中插入代码"""
     
@@ -745,8 +753,7 @@ def inject_random_free(content):
             else:
                 break
         
-        n = 64
-        replacement = f'''/* RANDOM FREE INJECTION START */ if (!(rand() % {n} == 0)) free({freed_var}); /* RANDOM FREE INJECTION END */'''
+        replacement = f'''/* RANDOM FREE INJECTION START */ if (!(rand() % {RANDOM_FREE_N_FACTOR} == 0)) free({freed_var}); /* RANDOM FREE INJECTION END */'''
         
         return replacement
     
