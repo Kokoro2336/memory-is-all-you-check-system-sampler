@@ -53,8 +53,6 @@ SymExprPtr ProgramState::value2SymExprOrNew(llvm::Value* V) {
 */
 
 void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
-    std::set<const llvm::Value*> live_symbols;
-
     // 1. 全局变量 对全局变量的store都是应该保留的，并且，如果把指针存到全局变量里了，指针指向的内存也逃逸
     for (const auto& [dest_region, src_sym] : store_.getMap()) {
         if (dest_region && dest_region->is<MemoryRegion::Kind::Global>()) {
@@ -72,7 +70,6 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
 
     // 2. 函数返回值
     if (ret) {
-        live_symbols.insert(ret);
         auto ret_sym = envLookup(ret);
         if (ret_sym && ret_sym->is<LocSymExpr>()) {
             auto loc_sym = std::static_pointer_cast<LocSymExpr>(ret_sym);
@@ -98,16 +95,6 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
     for (const auto& m : escapedMemRegions_) {
         // 递归标记所有区域
         markReachableRegions(m, subregion_map, live_regions);
-    }
-
-    // 4. 清除所有不活跃的符号
-    auto& env_map = env_.getMap();
-    for (auto it = env_map.begin(); it != env_map.end();) {
-        if (live_symbols.contains(it->first)) {
-            ++it;  // 保留活跃符号
-        } else {
-            it = env_map.erase(it);  // 删除死符号
-        }
     }
 
     auto& store_map = store_.getMap();

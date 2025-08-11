@@ -57,9 +57,8 @@ class ProgramState {
     }
     [[nodiscard]] ProgramStatePtr mergeToParent() const {
         auto new_state = std::make_shared<ProgramState>(*parent_);
-        // 合并env和store
+        // 合并store
         new_state->store_.merge(store_);
-        new_state->env_.merge(env_);
         // 更新约束
         new_state->constraintHead_ = constraintHead_;
         // 合并 malloced 和 freed 区域

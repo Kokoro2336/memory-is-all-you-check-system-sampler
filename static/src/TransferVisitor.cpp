@@ -542,7 +542,7 @@ void TransferVisitor::visitBranchInst(llvm::BranchInst& i) {
             auto compare_expr = std::dynamic_pointer_cast<CompareSymExpr>(cond);
             auto true_sym = createCompare(compare_expr, true);
             auto false_sym = createCompare(compare_expr, false);
-            bool unknown = true_sym->isUnknown() || false_sym->isUnknown();
+            bool unknown = true_sym->isUnknown();
             // 检查条件是否可行
             if (solver.checkFeasible(true_sym)) {
                 LOG_INFO(

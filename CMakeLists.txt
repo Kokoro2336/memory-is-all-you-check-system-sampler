@@ -20,7 +20,7 @@ message(STATUS "Using spdlogConfig.cmake in: ${spdlog_DIR}")
 add_subdirectory(external/json)
 
 # 编译选项
-add_compile_options(-Wall -Wextra -O3 -g)
+add_compile_options(-Wall -Wextra -O3 -flto -march=native -DNO_LOG -DDFS)
 
 # 添加全局头文件路径
 include_directories(${LLVM_INCLUDE_DIRS})

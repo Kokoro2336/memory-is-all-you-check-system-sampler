@@ -79,10 +79,17 @@ inline std::shared_ptr<spdlog::logger> get_console_logger() {
 }
 
 // 普通日志宏 - 输出到文件
+#ifndef NO_LOG
 #define LOG_DEBUG(...) SPDLOG_INFO(__VA_ARGS__)
 #define LOG_INFO(...) SPDLOG_INFO(__VA_ARGS__)
 #define LOG_WARN(...) SPDLOG_WARN(__VA_ARGS__)
 #define LOG_ERROR(...) SPDLOG_ERROR(__VA_ARGS__)
+#else
+#define LOG_DEBUG(...)
+#define LOG_INFO(...)
+#define LOG_WARN(...)
+#define LOG_ERROR(...)
+#endif
 
 // 控制台日志宏 - 带颜色输出到终端，用于程序结果展示(同时也输出到日志 )
 // 青色(调试)
