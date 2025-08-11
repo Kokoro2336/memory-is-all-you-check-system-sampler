@@ -13,6 +13,8 @@ OTHER = 4
 EPOCH = 10_000_000  # 10 milisecond as an epoch
 # define lsan check signal
 LSAN_CHECK_SIGNAL = signal.SIGRTMIN + 1
+# define window size
+WINDOW_SIZE = 6
 
 alloc_types = [
     "MALLOC",

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <sys/file.h>
 #include <signal.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,7 +74,8 @@ struct alloc_ctx {
                         /* srand for randomly triggering free() */ \
                         srand((unsigned int)time(NULL) ^ getpid()); \
                         /* create lsan check thread*/   \
-                        if (getenv("AUTO_CHECK" == 1)) {   \
+                        printf("AUTO_CHECK=%s\n", getenv("AUTO_CHECK")); \
+                        if (getenv("AUTO_CHECK") && strcmp(getenv("AUTO_CHECK"), "1") == 0) {   \
                             auto_lsan_check();  \
                         }
 

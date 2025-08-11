@@ -925,7 +925,7 @@ if __name__ == "__main__":
             if random_forest_model:
                 logging.info("✓ 分类模型训练成功")
                 logging.info(f"  特征数量: {random_forest_model['training_info']['n_features']}")
-                logging.info(f"  准确率: {random_forest_model['training_info']['accuracy']:.2f}")
+                logging.info(f"  准确率: {random_forest_model['training_info']['result']['accuracy']:.2f}")
             
             logging.info("监督学习模型训练完成")
             print("监督学习模型训练完成")

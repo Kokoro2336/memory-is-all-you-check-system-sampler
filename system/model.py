@@ -35,26 +35,30 @@ def load_model(directory=SELECTED_DIR):
     try:
         for tier in os.listdir(directory):
             tier_path = os.path.join(directory, tier)
-
-            for model_dir in os.listdir(tier_path):
-                model_artifacts_path = os.path.join(tier_path, model_dir, 'model_artifacts.pkl')
-
+            if not os.path.isdir(tier_path):
+                continue
+            try:
+                model_dirs = os.listdir(tier_path)
+            except Exception:
+                continue
+            for model_dir in model_dirs:
+                model_dir_path = os.path.join(tier_path, model_dir)
+                if not os.path.isdir(model_dir_path):
+                    continue
+                model_artifacts_path = os.path.join(model_dir_path, 'model_artifacts.pkl')
                 if os.path.exists(model_artifacts_path):
                     with open(model_artifacts_path, 'rb') as f:
                         model_artifacts = pickle.load(f)
-
                     logging.info(f"Selected model from {model_artifacts_path} with accuracy: {model_artifacts.get('training_info', {}).get('result', {}).get('accuracy', 'unknown')}")
                     print(f"成功加载模型: {model_artifacts_path}")
                     logging.info(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
                     logging.info(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
                     logging.info(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
                     return model_artifacts
-
     except Exception as e:
         logging.error(f"加载模型失败: {str(e)}")
         print(f"加载模型失败: {str(e)}")
         return None
-
     logging.info("No suitable model found in selected directory.")
     print("No suitable model found in selected directory.")
     return None
@@ -176,21 +180,53 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
         elif training_type == 'Classification':
             from sklearn.ensemble import RandomForestClassifier
             from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-            
+
             model = RandomForestClassifier(n_estimators=100, random_state=42)
             model.fit(X_train_scaled, y_train)
-            
+
             # 评估
             y_pred = model.predict(X_test_scaled)
             accuracy = accuracy_score(y_test, y_pred)
-            class_report = classification_report(y_test, y_pred)
-            
+            class_report = classification_report(y_test, y_pred, output_dict=True)
+
             logging.info(f"RandomForest Classification Results:")
             logging.info(f"  Accuracy: {accuracy:.4f}")
             logging.info(f"  Classification Report:")
-            logging.info(f"{class_report}")
-            
-            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
+
+            # Format the classification_report dict as a table
+            headers = ["precision", "recall", "f1-score", "support"]
+            # Get all class labels (excluding 'accuracy', 'macro avg', 'weighted avg')
+            class_labels = [k for k in class_report.keys() if k not in ("accuracy", "macro avg", "weighted avg")]
+            # Add macro avg and weighted avg at the end
+            class_labels += [k for k in ("macro avg", "weighted avg") if k in class_report]
+
+            # Header row
+            header_row = f"{'':<12}" + ''.join([f"{h:<12}" for h in headers])
+            logging.info(header_row)
+            # Data rows
+            for label in class_labels:
+                row = class_report[label]
+                row_str = f"{label:<12}"
+                for h in headers:
+                    val = row.get(h, "")
+                    if isinstance(val, float):
+                        row_str += f"{val:<12.4f}"
+                    else:
+                        row_str += f"{val:<12}"
+                logging.info(row_str)
+            # Accuracy row
+            if "accuracy" in class_report:
+                logging.info(f"{'accuracy':<12}{'':<36}{class_report['accuracy']:<12.4f}")
+
+            # Add f1-score for true/false classes if available
+            f1_true = class_report.get('True', {}).get('f1-score', None)
+            f1_false = class_report.get('False', {}).get('f1-score', None)
+            evaluation_metrics = {
+                'accuracy': accuracy,
+                'classification_report': class_report,
+                'f1-score_true': f1_true,
+                'f1-score_false': f1_false
+            }
         
     elif model_type == 'LightGBM':  
         if training_type == 'Regression':
@@ -219,25 +255,50 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
         elif training_type == 'Classification':
             from lightgbm import LGBMClassifier
             from sklearn.metrics import accuracy_score, classification_report
-            
+
             model = LGBMClassifier(
                 n_estimators=100,
                 random_state=42,
                 verbosity=-1  # suppress warnings
             )
             model.fit(X_train_scaled, y_train)
-            
+
             # 评估
             y_pred = model.predict(X_test_scaled)
             accuracy = accuracy_score(y_test, y_pred)
-            class_report = classification_report(y_test, y_pred)
+            class_report = classification_report(y_test, y_pred, output_dict=True)
 
             logging.info(f"LightGBM Classification Results:")
             logging.info(f"  Accuracy: {accuracy:.4f}")
             logging.info(f"  Classification Report:")
-            logging.info(f"{class_report}")
-            
-            evaluation_metrics = {'accuracy': accuracy, 'classification_report': class_report}
+
+            # Format the classification_report dict as a table
+            headers = ["precision", "recall", "f1-score", "support"]
+            class_labels = [k for k in class_report.keys() if k not in ("accuracy", "macro avg", "weighted avg")]
+            class_labels += [k for k in ("macro avg", "weighted avg") if k in class_report]
+            header_row = f"{'':<12}" + ''.join([f"{h:<12}" for h in headers])
+            logging.info(header_row)
+            for label in class_labels:
+                row = class_report[label]
+                row_str = f"{label:<12}"
+                for h in headers:
+                    val = row.get(h, "")
+                    if isinstance(val, float):
+                        row_str += f"{val:<12.4f}"
+                    else:
+                        row_str += f"{val:<12}"
+                logging.info(row_str)
+            if "accuracy" in class_report:
+                logging.info(f"{'accuracy':<12}{'':<36}{class_report['accuracy']:<12.4f}")
+
+            f1_true = class_report.get('True', {}).get('f1-score', None)
+            f1_false = class_report.get('False', {}).get('f1-score', None)
+            evaluation_metrics = {
+                'accuracy': accuracy,
+                'classification_report': class_report,
+                'f1-score_true': f1_true,
+                'f1-score_false': f1_false
+            }
     
     # 特征重要性分析
     feature_importance = None
@@ -274,6 +335,8 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
             },
             'result': {
                 'accuracy': float(accuracy) if training_type == 'Classification' else None,
+                'f1-score_true': f1_true if training_type == 'Classification' else None,
+                'f1-score_false': f1_false if training_type == 'Classification' else None
             }
         },
         'training_timestamp': time.time(),
@@ -331,29 +394,31 @@ def plot_feature_importance(feature_importance, model_type):
 
 def evaluate_model_tier(model_artifacts, model_dir):
     """评估模型的Tier，并将其移动到对应的Tier目录"""
-    accuracy = model_artifacts['training_info']['result']['accuracy']
+    f1_true = model_artifacts['training_info']['result'].get('f1-score_true', None)
+    f1_false = model_artifacts['training_info']['result'].get('f1-score_false', None)
 
     t0_dir = os.path.join(SELECTED_DIR, 'T0')
     t1_dir = os.path.join(SELECTED_DIR, 'T1')
     t2_dir = os.path.join(SELECTED_DIR, 'T2')
 
-    if not os.path.exists(t0_dir):
-        os.makedirs(t0_dir)
-    if not os.path.exists(t1_dir):
-        os.makedirs(t1_dir)
-    if not os.path.exists(t2_dir):
-        os.makedirs(t2_dir)
+    for d in [t0_dir, t1_dir, t2_dir]:
+        if not os.path.exists(d):
+            os.makedirs(d)
 
-    if accuracy >= 0.95:
-        tier_dir = t0_dir
-    elif accuracy >= 0.9:
-        tier_dir = t1_dir
-    elif accuracy >= 0.85:
-        tier_dir = t2_dir
-
-    # move the whole model_dir to tier_dir
-    import shutil
-    shutil.move(model_dir, tier_dir)
+    # Only move if both f1_true and f1_false are not None and are numbers
+    if isinstance(f1_true, (int, float)) and isinstance(f1_false, (int, float)):
+        if f1_true >= 0.9 and f1_false >= 0.9:
+            tier_dir = t0_dir
+        elif (f1_true >= 0.9 and f1_false >= 0.85) or (f1_false >= 0.9 and f1_true >= 0.85):
+            tier_dir = t1_dir
+        elif f1_true >= 0.85 and f1_false >= 0.85:
+            tier_dir = t2_dir
+        else:
+            tier_dir = None
+        if tier_dir and os.path.exists(model_dir):
+            import shutil
+            shutil.move(model_dir, tier_dir)
+            os.system(f"sudo chown -R $USER:$USER {os.path.join(tier_dir, os.path.basename(model_dir))}")
 
 def save_model_artifacts(model_artifacts, model_type):
     """保存模型artifacts到文件"""
@@ -405,13 +470,47 @@ def save_model_artifacts(model_artifacts, model_type):
             f.write(f"标签统计: {model_artifacts['training_info']['label_stats']}\n")
             f.write(f"Testbench: {BEST_PARAMETERS.get('test_benches', [])}\n")
             f.write(f"窗口大小: {BEST_PARAMETERS.get('window_size', 'unknown')}\n")
-            f.write("\n评估指标:\n")
-            for metric, value in model_artifacts['evaluation_metrics'].items():
-                if metric == 'classification_report':
-                    f.write(f"\n{metric}:\n{value}\n")
+            f.write("\n评估指标 (表格):\n")
+            # Print metrics as a table
+            metrics = model_artifacts['evaluation_metrics']
+            # Find max metric name length for alignment
+            max_metric_len = max(len(str(m)) for m in metrics.keys()) if metrics else 10
+            # Print all non-dict metrics as table rows
+            for metric, value in metrics.items():
+                if isinstance(value, dict):
+                    continue
+                if isinstance(value, float):
+                    f.write(f"  {metric:<{max_metric_len}} : {value:.4f}\n")
                 else:
-                    f.write(f"  {metric}: {value:.4f}\n")
-            
+                    f.write(f"  {metric:<{max_metric_len}} : {value}\n")
+            # Print classification_report as a table if present
+            if 'classification_report' in metrics and isinstance(metrics['classification_report'], dict):
+                f.write(f"\nclassification_report (表格):\n")
+                headers = ["precision", "recall", "f1-score", "support"]
+                class_report = metrics['classification_report']
+                class_labels = [k for k in class_report.keys() if k not in ("accuracy", "macro avg", "weighted avg")]
+                class_labels += [k for k in ("macro avg", "weighted avg") if k in class_report]
+                header_row = f"{'':<12}" + ''.join([f"{h:<12}" for h in headers])
+                f.write(header_row + "\n")
+                for label in class_labels:
+                    row = class_report[label]
+                    row_str = f"{label:<12}"
+                    for h in headers:
+                        val = row.get(h, "")
+                        if isinstance(val, float):
+                            row_str += f"{val:<12.4f}"
+                        else:
+                            row_str += f"{val:<12}"
+                    f.write(row_str + "\n")
+                if "accuracy" in class_report:
+                    f.write(f"{'accuracy':<12}{'':<36}{class_report['accuracy']:<12.4f}\n")
+            # Print f1-score_true and f1-score_false if present
+            if 'f1-score_true' in metrics or 'f1-score_false' in metrics:
+                f.write("\n")
+                if 'f1-score_true' in metrics:
+                    f.write(f"  {'f1-score_true':<{max_metric_len}} : {metrics['f1-score_true']:.4f}\n")
+                if 'f1-score_false' in metrics:
+                    f.write(f"  {'f1-score_false':<{max_metric_len}} : {metrics['f1-score_false']:.4f}\n")
             if model_artifacts.get('feature_importance'):
                 f.write("\nTop 10 重要特征:\n")
                 top_features = sorted(model_artifacts['feature_importance'].items(), 

@@ -97,7 +97,7 @@ def extract_instantaneous_features(pid, current_epoch):
     
     return features
 
-def extract_window_features(pid, current_epoch, window_size=7):
+def extract_window_features(pid, current_epoch, window_size=WINDOW_SIZE):
     try:
         # record the current window size
         BEST_PARAMETERS['window_size'] = window_size
@@ -345,7 +345,7 @@ def extract_junior_features(alloc_event: AllocEvent):
         logging.exception("Error in extract_junior_features")
         return None
 
-def extract_junior_features_run_time(process_alloc_events: list, window_size=7):
+def extract_junior_features_run_time(process_alloc_events: list, window_size=WINDOW_SIZE):
     try:
         # caution: don't slice the list, use the whole list, cause num of alloc_event != num of epochs
         for alloc_event in process_alloc_events:

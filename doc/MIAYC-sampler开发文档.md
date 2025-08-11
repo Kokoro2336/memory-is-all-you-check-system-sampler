@@ -6,6 +6,9 @@ MIAYC System Sampler是MIAYC项目的内存采样部分，，为整个项目提�
 1. **系统内存分配实时采样**。
 2. **机器学习数据分析**。
 
+### 整体框架
+![MIAYC System Sampler整体框架](../img/system/SamplerFramework.png)
+
 ## 2. 工作流程
 Sampler采用了**eBPF**技术对系统内存进行采样和分析。
 
