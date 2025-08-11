@@ -13,6 +13,10 @@ OTHER = 4
 EPOCH = 10_000_000  # 10 milisecond as an epoch
 # define lsan check signal
 LSAN_CHECK_SIGNAL = signal.SIGRTMIN + 1
+# define window size
+WINDOW_SIZE = 7
+# define n factor for random free
+RANDOM_FREE_N_FACTOR = 32
 
 alloc_types = [
     "MALLOC",
@@ -45,8 +49,12 @@ ALL_FEATURE_NAMES = [
     'peak_to_ave_lifetime_free_ratio_in_window',
 ]
 
-# dynamic list of some key parameters in data processing and model training, might change during different experiments
+# dynamic variables
+## dynamic list of some key parameters in data processing and model training, might change during different experiments
 BEST_PARAMETERS = {
     'test_benches': [],
     'window_size': 0,
 }
+
+# dynamic list of model artifacts trained in one experiment
+MODEL_ARTIFACTS = []

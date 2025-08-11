@@ -276,6 +276,11 @@ def main():
         action="store_true",
         help="Keep going and try to build as much as possible even if some targets fail.",
     )
+    parser.add_argument(
+        "--auto-check",
+        action="store_true",
+        help="[CPU2006] Automatically execute LSAN check.",
+    )
 
     args = parser.parse_args()
     
@@ -292,10 +297,27 @@ def main():
             parser.error(f"--juliet requires a valid CWE number, got: {args.targets[0]}")
     
     elif args.cpu2006:
-        # 对于CPU2006，targets是benchmark名称列表
-        args.benchmarks = args.targets
+        # 支持 -n benchmark 格式，例如: -4 456.hmmer -2 433.milc 456.hmmer
+        expanded_benchmarks = []
+        i = 0
+        targets = args.targets
+        while i < len(targets):
+            if re.match(r"^-\d+$", targets[i]):
+                count = int(targets[i][1:])
+                i += 1
+                if i < len(targets):
+                    bench = targets[i]
+                    expanded_benchmarks.extend([bench] * count)
+                    i += 1
+                else:
+                    parser.error(f"Repeat count {targets[i-1]} specified without a benchmark name.")
+            else:
+                # No repeat count, run once
+                expanded_benchmarks.append(targets[i])
+                i += 1
+        args.benchmarks = expanded_benchmarks
         if not args.benchmarks and not args.all_cpu2006 and not args.list_cpu2006:
-            parser.error("--cpu2006 requires benchmark names, --all-cpu2006, or --list-cpu2006")
+            parser.error("--cpu2006 requires benchmark names, --all-cpu2006, or --list_cpu2006")
     
     # CPU2006 列表模式
     if args.list_cpu2006:
@@ -513,34 +535,38 @@ def run_cpu2006_tests(args):
     if args.inject_code or args.random_free:
         print("\n" + "=" * 20 + " Step 0: Injecting Monitoring Code " + "=" * 20)
         injection_script_path = args.injection_script
-        
-        # Check if injection script exists
         if not os.path.exists(injection_script_path):
             print_error(f"Injection script not found: {injection_script_path}")
             print_info("Skipping code injection...")
         else:
-            inject_cmd = [
-                "python3", 
-                injection_script_path, 
-                args.cpu2006_dir,  # CPU2006 base directory
-                injection_target   # benchmark target(s)
-            ]
-            
-            # Add --random-free flag if specified
-            if args.random_free:
-                inject_cmd.append("--random-free")
-            
-            success = run_command(
-                inject_cmd,
-                log_file=os.path.join(report_dir, "code_injection.log"),
-                cwd=".",
-                time_verbose=False,
-            )
-            
-            if success:
-                print_info("Code injection completed successfully.")
+            # Deduplicate benchmarks for injection
+            unique_benchmarks = set(target_benchmarks)
+            all_success = True
+            for bench in unique_benchmarks:
+                inject_cmd = [
+                    "python3",
+                    injection_script_path,
+                    args.cpu2006_dir,
+                    bench
+                ]
+                if args.random_free:
+                    inject_cmd.append("--random-free")
+                log_file = os.path.join(report_dir, f"code_injection_{bench}.log")
+                success = run_command(
+                    inject_cmd,
+                    log_file=log_file,
+                    cwd=".",
+                    time_verbose=False,
+                )
+                if success:
+                    print_info(f"Code injection for {bench} completed successfully.")
+                else:
+                    print_error(f"Code injection for {bench} failed. Check the log for details.")
+                    all_success = False
+            if all_success:
+                print_info("All code injections completed successfully.")
             else:
-                print_error("Code injection failed. Check the log for details.")
+                print_error("Some code injections failed. Check logs for details.")
                 print_info("Continuing with compilation anyway...")
     
     # Step 1: Generate Makefiles
@@ -718,17 +744,21 @@ def run_juliet_executables(args, cwe_report_dir):
         
         run_cmd = ["sudo", executable]
         log_file = os.path.join(cwe_report_dir, f"run_{exe_type}_{exe_name}.log")
-        
-        # Run without timeout limitation
+        # Set AUTO_CHECK env for all test cases
+        env = os.environ.copy()
+        if args.auto_check:
+            env["AUTO_CHECK"] = "1"
+        else:
+            env["AUTO_CHECK"] = "0"
         try:
             with open(log_file, "w") as f:
                 result = subprocess.run(
                     run_cmd,
                     stdout=f,
                     stderr=f,
-                    cwd=os.path.dirname(executable)
+                    cwd=os.path.dirname(executable),
+                    env=env
                 )
-            
             if result.returncode == 0:
                 print_info(f"✓ {exe_name} ({exe_type}) completed successfully")
             else:
@@ -870,6 +900,13 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_compile.log")
 
+                # set auto check env
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         result = subprocess.run(
@@ -878,7 +915,8 @@ def run_cpu2006_executables(args, report_dir):
                             stderr=f,
                             cwd=exe_dir,  # Run in executable's directory
                             timeout=30,
-                            text=True
+                            text=True,
+                            env=env
                         )
 
                     if result.returncode == 0:
@@ -925,6 +963,12 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_optimization.log")
 
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         with open(output_file_path, "w") as output_f:
@@ -934,7 +978,8 @@ def run_cpu2006_executables(args, report_dir):
                                 stderr=f,        # Redirect stderr to log file
                                 cwd=exe_dir,     # Run in executable's directory
                                 timeout=60,      # MCF might need more time than GCC
-                                text=True
+                                text=True,
+                                env=env
                             )
 
                     if result.returncode == 0:
@@ -981,6 +1026,12 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_chess.log")
 
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         result = subprocess.run(
@@ -989,7 +1040,8 @@ def run_cpu2006_executables(args, report_dir):
                             stderr=f,
                             cwd=exe_dir,  # Run in executable's directory
                             timeout=45,   # Chess analysis might take some time
-                            text=True
+                            text=True,
+                            env=env
                         )
 
                     if result.returncode == 0:
@@ -1037,6 +1089,12 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_lattice.log")
 
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         with open(input_file_path, "r") as input_f:
@@ -1047,7 +1105,8 @@ def run_cpu2006_executables(args, report_dir):
                                 stderr=f,        # Capture stderr to log file
                                 cwd=exe_dir,     # Run in executable's directory
                                 timeout=90,      # MILC simulation might take some time
-                                text=True
+                                text=True,
+                                env=env
                             )
 
                     if result.returncode == 0:
@@ -1129,6 +1188,12 @@ def run_cpu2006_executables(args, report_dir):
                             print_info(f"    BZIP2 command: {' '.join(run_cmd)}")
                             
                             log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_{filename}_{size_mb}MB.log")
+
+                            env = os.environ.copy()
+                            if args.auto_check:
+                                env["AUTO_CHECK"] = "1"
+                            else:
+                                env["AUTO_CHECK"] = "0"
                             
                             try:
                                 with open(log_file, "w") as f:
@@ -1138,7 +1203,8 @@ def run_cpu2006_executables(args, report_dir):
                                         stderr=f,
                                         cwd=exe_dir,  # Run in executable's directory
                                         timeout=120,  # Give more time for larger files
-                                        text=True
+                                        text=True,
+                                        env=env
                                     )
                                 
                                 if result.returncode == 0:
@@ -1220,6 +1286,12 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_calibration.log")
 
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         result = subprocess.run(
@@ -1228,7 +1300,8 @@ def run_cpu2006_executables(args, report_dir):
                             stderr=f,
                             cwd=exe_dir,  # Run in executable's directory
                             timeout=180,  # HMMER calibration can take significant time
-                            text=True
+                            text=True,
+                            env=env
                         )
 
                     if result.returncode == 0:
@@ -1307,6 +1380,12 @@ def run_cpu2006_executables(args, report_dir):
 
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}_encoding.log")
 
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+
                 try:
                     with open(log_file, "w") as f:
                         result = subprocess.run(
@@ -1315,7 +1394,8 @@ def run_cpu2006_executables(args, report_dir):
                             stderr=f,
                             cwd=exe_dir,  # Run in executable's directory
                             timeout=300,  # H.264 encoding can take significant time
-                            text=True
+                            text=True,
+                            env=env
                         )
 
                     if result.returncode == 0:
@@ -1352,6 +1432,13 @@ def run_cpu2006_executables(args, report_dir):
                 run_cmd = ["sudo", executable]
                 log_file = os.path.join(report_dir, f"run_{benchmark_name}_{exe_name}.log")
                 
+                # set auto check env
+                env = os.environ.copy()
+                if args.auto_check:
+                    env["AUTO_CHECK"] = "1"
+                else:
+                    env["AUTO_CHECK"] = "0"
+                
                 try:
                     with open(log_file, "w") as f:
                         # For CPU2006 benchmarks, especially compilers like GCC,
@@ -1364,7 +1451,8 @@ def run_cpu2006_executables(args, report_dir):
                             cwd=benchmark_bin_dir,
                             timeout=10,  # Short 10 second timeout for quick initialization test
                             input="",    # Provide empty input to avoid hanging on stdin
-                            text=True
+                            text=True,
+                            env=env
                         )
                     
                     if result.returncode == 0:
