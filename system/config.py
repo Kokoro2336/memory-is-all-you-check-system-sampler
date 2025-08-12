@@ -17,6 +17,8 @@ LSAN_CHECK_SIGNAL = signal.SIGRTMIN + 1
 WINDOW_SIZE = 7
 # define n factor for random free
 RANDOM_FREE_N_FACTOR = 32
+# define trainntest dump
+TRAINNTEST_DUMP = False
 
 alloc_types = [
     "MALLOC",

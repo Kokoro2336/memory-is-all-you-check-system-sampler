@@ -5,6 +5,7 @@ model.py
 基于dataproc.py的时序特征提取架构
 """
 import os
+import json
 import pickle
 import logging
 from config import *
@@ -207,6 +208,22 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
                 'f1-score_true': f1_true,
                 'f1-score_false': f1_false
             }
+
+    # 将模型评估结果存储到log/trainntest.log
+    if TRAINNTEST_DUMP:
+        trainntest_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'log', 'trainntest.log')
+        if not os.path.exists(trainntest_path):
+            os.makedirs(os.path.dirname(trainntest_path), exist_ok=True)
+                
+        with open(trainntest_path, 'a', encoding='utf-8') as f:
+            dump_message = {
+                'model_type': model_type,
+                'training_type': training_type,
+                **BEST_PARAMETERS,
+                'random_free_n_factor': RANDOM_FREE_N_FACTOR,
+                'classification_report': class_report if training_type == 'Classification' else None,
+            }
+            f.write(json.dumps(dump_message) + '\n')
     
     # 特征重要性分析
     feature_importance = None
