@@ -753,6 +753,10 @@ def inject_random_free(content):
             else:
                 break
         
+        # customize the random free factor
+        if args.n_factor:
+            RANDOM_FREE_N_FACTOR = args.n_factor
+            print(f"Using n factor: {RANDOM_FREE_N_FACTOR}")
         replacement = f'''/* RANDOM FREE INJECTION START */ if (!(rand() % {RANDOM_FREE_N_FACTOR} == 0)) free({freed_var}); /* RANDOM FREE INJECTION END */'''
         
         return replacement
@@ -777,6 +781,7 @@ if __name__ == "__main__":
     parser.add_argument("target", help="Target identifier (CWE number for Juliet, benchmark names for CPU2006)")
     parser.add_argument("--random-free", action="store_true", 
                        help="Replace free() calls with probabilistic versions (50%% chance)")
+    parser.add_argument("--n-factor", type=int, default=RANDOM_FREE_N_FACTOR, help="N factor for random free injection (default: RANDOM_FREE_N_FACTOR)")
     
     args = parser.parse_args()
     

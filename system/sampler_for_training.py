@@ -2,10 +2,12 @@ from bcc import BPF
 from dataproc import *
 from model import *
 import ctypes
+import argparse
 import bcc
 import os
 import sys
 import time
+import config
 import logging
 from datetime import datetime
 from config import *
@@ -653,10 +655,15 @@ def processing_alloc_events(thread, bpf, f):
     return
 
 # trace the allocation events
-def trace_alloc_events(bpf):
+def trace_alloc_events(bpf, args):
     try:
         print("Start tracing and analyzing allocation events...\n")
         logging.info("Start tracing and analyzing allocation events...\n")
+        if args.window_size == -1:
+            logging.info(f"Using default window size: {config.WINDOW_SIZE}")
+        else:
+            config.WINDOW_SIZE = args.window_size
+            logging.info(f"Using customized window size: {config.WINDOW_SIZE}")
 
         while not stop_signal.is_set():
             time.sleep(0)
@@ -810,9 +817,19 @@ if __name__ == "__main__":
         traceback.print_exc()
         sys.exit(1)
 
+    # parse arg
+    parser = argparse.ArgumentParser(description="Trace memory allocation and leaks using BPF.")
+    parser.add_argument("--window-size", type=int, default=-1, help="Window size for temporal features (default: 10 seconds)")
+    parser.add_argument("--trainntest-dump", action="store_true", help="Dump training and testing data to files")
+    args = parser.parse_args()
+
+    if args.trainntest_dump:
+        logging.info("Model training results will synchronously dumped to trainntest.log.")
+        config.TRAINNTEST_DUMP = True
+
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
-    t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+    t2 = threading.Thread(target=trace_alloc_events, args=(bpf, args,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
 

@@ -5,7 +5,6 @@ import ctypes
 import bcc
 import os
 import queue
-import bisect
 import sys
 import time
 import logging
@@ -658,7 +657,6 @@ def trace_alloc_events(bpf):
                             prev_ptr=raw_alloc_event.prev_ptr,
                             prev_timestamp=raw_alloc_event.prev_timestamp  # paired alloc's timestamp
                         )
-                        bisect.insort(alloc_events[pid], alloc_event, key=lambda x: x.timestamp)
 
                     # extract junior features
                     extract_junior_features_run_time(alloc_events[pid])

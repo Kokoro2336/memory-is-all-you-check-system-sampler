@@ -231,6 +231,12 @@ def main():
         help="Replace free() calls with probabilistic free() to introduce controlled memory leaks (50%% probability).",
     )
     parser.add_argument(
+        "--n-factor",
+        type=int,
+        metavar="N",
+        help="set the n factor for random free() calls (default: RANDOM_FREE_N_FACTOR). This is only used when --random-free is enabled.",
+    )
+    parser.add_argument(
         "--ahead",
         type=int,
         metavar="N",
@@ -542,6 +548,7 @@ def run_cpu2006_tests(args):
             # Deduplicate benchmarks for injection
             unique_benchmarks = set(target_benchmarks)
             all_success = True
+
             for bench in unique_benchmarks:
                 inject_cmd = [
                     "python3",
@@ -551,6 +558,8 @@ def run_cpu2006_tests(args):
                 ]
                 if args.random_free:
                     inject_cmd.append("--random-free")
+                    if args.n_factor:
+                        inject_cmd.append(f"--n-factor={args.n_factor}")
                 log_file = os.path.join(report_dir, f"code_injection_{bench}.log")
                 success = run_command(
                     inject_cmd,
