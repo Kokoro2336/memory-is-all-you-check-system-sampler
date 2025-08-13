@@ -55,11 +55,13 @@ def load_model(directory=SELECTED_DIR):
                     logging.info(f"模型版本: {model_artifacts.get('model_version', 'unknown')}")
                     logging.info(f"训练样本数: {model_artifacts.get('training_samples_count', 'unknown')}")
                     logging.info(f"窗口大小: {model_artifacts.get('window_size', 'unknown')}")
-                    return model_artifacts
+                    return model_artifacts['model']
+
     except Exception as e:
         logging.error(f"加载模型失败: {str(e)}")
         print(f"加载模型失败: {str(e)}")
         return None
+
     logging.info("No suitable model found in selected directory.")
     print("No suitable model found in selected directory.")
     return None
@@ -230,12 +232,10 @@ def train_model(all_features, test_size=0.2, model_type='RandomForest', training
     
     if hasattr(model, 'feature_importances_'):
         feature_importance = dict(zip(ALL_FEATURE_NAMES, model.feature_importances_))
-        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:15]
-        
-        logging.info(f"\nTop 15 Important Features:")
-        for name, importance in top_features:
+        all_features_sorted = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)
+        logging.info(f"\nAll Feature Importances:")
+        for name, importance in all_features_sorted:
             logging.info(f"  {name}: {importance:.4f}")
-        
         # 绘制特征重要性图表
         plot_feature_importance(feature_importance, model_type)
     
@@ -281,18 +281,18 @@ def plot_feature_importance(feature_importance, model_type):
     matplotlib.use('Agg')  # 使用非交互式后端
     
     try:
-        # 获取Top 10重要特征
-        top_features = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:10]
-        features, importances = zip(*top_features)
+        # 获取全部16个特征
+        all_features_sorted = sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)
+        features, importances = zip(*all_features_sorted)
 
         # 创建图表
-        plt.figure(figsize=(10, 6))
+        plt.figure(figsize=(10, 8))
         bars = plt.barh(range(len(features)), importances, color='skyblue', alpha=0.8)
 
         # 设置标签和标题
         plt.yticks(range(len(features)), features)
         plt.xlabel('Feature Importance', fontsize=12)
-        plt.title(f'Top 10 Feature Importance - {model_type} Model', fontsize=14, fontweight='bold')
+        plt.title(f'All Feature Importance - {model_type} Model', fontsize=14, fontweight='bold')
         plt.gca().invert_yaxis()  # 重要性高的在上方
 
         # 在每个柱子上添加数值标签
@@ -342,7 +342,7 @@ def evaluate_model_tier(model_artifacts, model_dir):
         if tier_dir and os.path.exists(model_dir):
             import shutil
             shutil.move(model_dir, tier_dir)
-            os.system(f"sudo chown -R $USER:$USER {os.path.join(tier_dir, os.path.basename(model_dir))}")
+            os.system(f"sudo chown -R Kokoro2336:Kokoro2336 {os.path.join(tier_dir, os.path.basename(model_dir))}")
 
 def save_model_artifacts(model_artifacts, model_type):
     """保存模型artifacts到文件"""
@@ -353,12 +353,12 @@ def save_model_artifacts(model_artifacts, model_type):
         os.makedirs(model_dir, exist_ok=True)
         
         # 保存完整的model artifacts（包含所有信息）
-        artifacts_filename = os.path.join(model_dir, f'model_artifacts_{model_type}_{TIMESTAMP}.pkl')
+        artifacts_filename = os.path.join(model_dir, f'model_artifacts.pkl')
         with open(artifacts_filename, 'wb') as f:
             pickle.dump(model_artifacts, f)
         
         # 单独保存模型文件（便于快速加载）
-        model_filename = os.path.join(model_dir, f'trained_model_{model_type}_{TIMESTAMP}.pkl')
+        model_filename = os.path.join(model_dir, f'trained_model.pkl')
         with open(model_filename, 'wb') as f:
             pickle.dump({
                 'model': model_artifacts['model'],
@@ -367,19 +367,9 @@ def save_model_artifacts(model_artifacts, model_type):
                 'model_type': model_artifacts['model_type']
             }, f)
         
-        # 保存最新模型的符号链接（覆盖式）
-        latest_artifacts = os.path.join(model_dir, f'latest_model_artifacts_{model_type}.pkl')
-        latest_model = os.path.join(model_dir, f'latest_trained_model_{model_type}.pkl')
-        
-        # 在Windows上直接复制，在Unix系统上创建符号链接
-        import shutil
-        shutil.copy2(artifacts_filename, latest_artifacts)
-        shutil.copy2(model_filename, latest_model)
-        
         logging.info(f"✅ 模型已保存:")
         logging.info(f"   完整artifacts: {artifacts_filename}")
         logging.info(f"   模型文件: {model_filename}")
-        logging.info(f"   最新版本: {latest_model}")
         
         # 保存训练日志
         log_filename = os.path.join(model_dir, f'training_log_{model_type}_{TIMESTAMP}.txt')
@@ -437,10 +427,10 @@ def save_model_artifacts(model_artifacts, model_type):
                 if 'f1-score_false' in metrics:
                     f.write(f"  {'f1-score_false':<{max_metric_len}} : {metrics['f1-score_false']:.4f}\n")
             if model_artifacts.get('feature_importance'):
-                f.write("\nTop 10 重要特征:\n")
-                top_features = sorted(model_artifacts['feature_importance'].items(), 
-                                    key=lambda x: x[1], reverse=True)[:10]
-                for name, importance in top_features:
+                f.write("\nAll Feature Importances:\n")
+                all_features_sorted = sorted(model_artifacts['feature_importance'].items(), 
+                                    key=lambda x: x[1], reverse=True)
+                for name, importance in all_features_sorted:
                     f.write(f"  {name}: {importance:.4f}\n")
         
         logging.info(f"   训练日志: {log_filename}")
