@@ -11,7 +11,7 @@ class CCodeGenerator:
         self.func_names = []
         self.var_counter = 0
         self.global_sink_var = "g_sink"
-        # 新增：用于跟踪需要全局存储和最终释放的指针
+        # 用于跟踪需要全局存储和最终释放的指针
         self.global_pointers_to_free = []
 
     def _get_unique_var(self, prefix="var"):
@@ -22,9 +22,89 @@ class CCodeGenerator:
     def _add_line(self, line, indent=0):
         self.code_lines.append("    " * indent + line)
 
-    def _generate_workload_unit(self, indent):
+    def _generate_memory_workload(self, indent, chance=0.3):
+        """
+        生成与内存相关的负载（malloc/strcpy/访问），并返回是否包含潜在错误。
+        返回: 1 如果生成了潜在的堆溢出错误, 否则返回 0.
+        """
+        ptr_name = self._get_unique_var("ptr")
+        malloc_size = 16
+        self._add_line(f"char* {ptr_name} = (char*)malloc({malloc_size});", indent)
+
+        # 让指针“逃逸”到全局作用域，防止优化
+        self.global_pointers_to_free.append(ptr_name)
+        self._add_line(f"g_pointers_to_free[g_pointer_count++] = {ptr_name};", indent)
+
+        self._add_line(f"if ({ptr_name} != NULL) {{", indent)
+
+        # 生成一个编译器无法预测的运行时值
+        rand_val_var = self._get_unique_var("rand_val")
+        self._add_line(f"char {rand_val_var} = rand() % 128;", indent + 1)
+
+        index = 0
+        bug_generated = 0
+        # 有 30% 的概率通过直接索引访问导致堆溢出
+        if random.random() < chance:
+            index = malloc_size + random.randint(1, 4)
+            self._add_line(
+                f"// BUG: Potential heap buffer overflow by direct access", indent + 1
+            )
+            bug_generated = 1
+        else:
+            index = random.randint(0, malloc_size - 1)
+
+        # 将运行时值写入堆内存
+        self._add_line(f"{ptr_name}[{index}] = {rand_val_var};", indent + 1)
+        self._add_line(f'strcpy({ptr_name}, "hello");', indent + 1)
+
+        # 读取写入的值并加到全局变量中，以防止编译器优化掉整个块
+        self._add_line(f"{self.global_sink_var} += {ptr_name}[{index}];", indent + 1)
+
+        self._add_line("}", indent)
+        return bug_generated
+
+    def _generate_array_workload(self, indent):
+        """
+        生成与栈数组相关的负载，并返回是否包含潜在错误。
+        返回: 1 如果生成了潜在的栈溢出错误, 否则返回 0.
+        """
+        arr_name = self._get_unique_var("arr")
+        array_size = 10
+        self._add_line(f"int {arr_name}[{array_size}];", indent)
+
+        # 生成一个编译器无法预测的运行时值
+        rand_val_var = self._get_unique_var("rand_val")
+        self._add_line(f"int {rand_val_var} = rand() % 256;", indent)
+
+        index = 0
+        bug_generated = 0
+        # 有 30% 的概率通过直接索引访问导致栈溢出
+        if random.random() < 0.3:
+            index = array_size + random.randint(1, 4)
+            self._add_line(
+                f"// BUG: Potential stack buffer overflow by direct access", indent
+            )
+            bug_generated = 1
+        else:
+            index = random.randint(0, array_size - 1)
+
+        # 将运行时值写入栈内存
+        self._add_line(f"{arr_name}[{index}] = {rand_val_var};", indent)
+
+        # 读取写入的值并加到全局变量中，以防止编译器优化掉整个块
+        self._add_line(f"{self.global_sink_var} += {arr_name}[{index}];", indent)
+
+        return bug_generated
+
+    def _generate_workload_unit(self, indent, no_bug=False):
+        """
+        生成一个工作负载单元，并返回其中包含的bug数量。
+        """
         # 增加指针别名在工作负载中的出现概率
         choices = ["arithmetic", "array", "memory", "alias"]
+        if no_bug:
+            choices.remove("memory")
+            choices.remove("array")
         workload_type = random.choice(choices)
 
         if workload_type == "arithmetic":
@@ -34,57 +114,21 @@ class CCodeGenerator:
             val2 = random.randint(1, 10) if op == "/" else random.randint(1, 100)
             self._add_line(f"int {var} = {val1} {op} {val2};", indent)
             self._add_line(f"{self.global_sink_var} += {var};", indent)
+            return 0
 
         elif workload_type == "array":
-            arr_name = self._get_unique_var("arr")
-            index = random.randint(0, 9)
-            self._add_line(f"int {arr_name}[10];", indent)
-            self._add_line(f"{arr_name}[{index}] = rand();", indent)
-            self._add_line(f"{self.global_sink_var} += {arr_name}[{index}];", indent)
+            return self._generate_array_workload(indent)
 
         elif workload_type == "memory":
-            ptr_name = self._get_unique_var("ptr")
-            malloc_size = 16
-            self._add_line(f"char* {ptr_name} = (char*)malloc({malloc_size});", indent)
-
-            # 让指针“逃逸”到全局作用域，防止优化
-            self.global_pointers_to_free.append(ptr_name)
-            self._add_line(
-                f"g_pointers_to_free[g_pointer_count++] = {ptr_name};", indent
-            )
-
-            self._add_line(f"if ({ptr_name} != NULL) {{", indent)
-
-            # 生成一个编译器无法预测的运行时值
-            rand_val_var = self._get_unique_var("rand_val")
-            self._add_line(f"char {rand_val_var} = rand() % 128;", indent + 1)
-
-            index = 0  # Default index
-            # 有 30% 的概率通过直接索引访问导致堆溢出
-            if random.random() < 0.3:
-                index = malloc_size + random.randint(1, 4)
-                self._add_line(
-                    f"// Potential heap buffer overflow by direct access", indent + 1
-                )
-            else:
-                index = random.randint(0, malloc_size - 1)
-
-            # 将运行时值写入堆内存
-            self._add_line(f"{ptr_name}[{index}] = {rand_val_var};", indent + 1)
-            self._add_line(f'strcpy({ptr_name}, "hello");', indent + 1)
-
-            # 读取写入的值并加到全局变量中，以防止编译器优化掉整个块
-            self._add_line(
-                f"{self.global_sink_var} += {ptr_name}[{index}];", indent + 1
-            )
-
-            # 注意：这里的 free 被移除了，将在 main 的末尾统一释放
-            self._add_line("}", indent)
+            return self._generate_memory_workload(indent)
 
         elif workload_type == "alias":
             num_aliases = self.config.get("num_aliases", 3)
             if num_aliases > 0:
                 self.generate_pointer_aliases(indent, num_aliases)
+            return 0
+
+        return 0
 
     def generate_headers(self):
         self._add_line("#include <stdio.h>")
@@ -107,7 +151,7 @@ class CCodeGenerator:
 
     def generate_nested_branches(self, indent, depth):
         if depth <= 0:
-            self._generate_workload_unit(indent)
+            self._generate_workload_unit(indent, no_bug=True)
             return
 
         var = self._get_unique_var()
@@ -133,23 +177,38 @@ class CCodeGenerator:
 
         self._add_line(f"{self.global_sink_var} += *{random.choice(pointers)};", indent)
 
-    def generate_function_with_workload(self, func_name, workload_per_func):
-        self._add_line(f"void {func_name}() {{")
-        for _ in range(workload_per_func):
-            self._generate_workload_unit(1)
-        self._add_line("}")
-        self._add_line("")
-
     def generate(self):
         """生成完整的C代码"""
         self.generate_headers()
 
         num_functions = self.config.get("num_functions", 5)
         workload_per_func = self.config.get("workload_per_func", 5)
+
         for i in range(num_functions):
-            func_name = self._get_unique_var(f"func{i}")
+            # --- 1. 生成函数体并统计错误 ---
+            # 临时重定向 self.code_lines 以捕获函数体的代码
+            function_body_lines = []
+            original_code_lines = self.code_lines
+            self.code_lines = function_body_lines
+
+            bug_count = 0
+            # 强制生成至少一个内存操作负载
+            bug_count += self._generate_memory_workload(1, 1)
+            # 生成其余的随机负载
+            for _ in range(workload_per_func - 1):
+                bug_count += self._generate_workload_unit(1)
+
+            # 恢复 self.code_lines
+            self.code_lines = original_code_lines
+
+            # --- 2. 构建函数名并写入完整函数 ---
+            func_name = self._get_unique_var(f"func{i}_bugs{bug_count}")
             self.func_names.append(func_name)
-            self.generate_function_with_workload(func_name, workload_per_func)
+
+            self._add_line(f"void {func_name}() {{")
+            self.code_lines.extend(function_body_lines)  # 将函数体代码添加进来
+            self._add_line("}")
+            self._add_line("")
 
         self._add_line("int main(int argc, char* argv[]) {")
         self._add_line(
@@ -237,13 +296,14 @@ def main():
     # 处理随机种子
     if args.seed is None:
         import time
+
         seed = int(time.time())
     else:
         seed = args.seed
-    
+
     # 设置Python的随机种子
     random.seed(seed)
-    
+
     if args.print_seed:
         print(f"Using random seed: {seed}")
 
