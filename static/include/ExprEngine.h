@@ -15,7 +15,8 @@
 
 class ExprEngine {
    public:
-    explicit ExprEngine(std::unique_ptr<llvm::Module>& M) : M_(std::move(M)) {
+    explicit ExprEngine(std::unique_ptr<llvm::Module>& M, int step = 6000)
+        : M_(std::move(M)), step_(step) {
         DL = M_->getDataLayout();
         initializeGlobals();
     };
@@ -28,8 +29,11 @@ class ExprEngine {
 
     friend class TransferVisitor;
 
+    std::unordered_set<const llvm::BasicBlock*> covered_blocks_;
+
    private:
     std::unique_ptr<llvm::Module> M_;
+    int step_;
 #if defined(BFS)
     BFSWorkList workList_;
 #elif defined(DFS)
