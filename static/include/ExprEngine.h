@@ -16,13 +16,17 @@
 class ExprEngine {
    public:
     explicit ExprEngine(std::unique_ptr<llvm::Module>& M, int step = 6000)
-        : M_(std::move(M)), step_(step) {
+        : M_(M.get()), step_(step) {
+        DL = M_->getDataLayout();
+        initializeGlobals();
+    }
+    explicit ExprEngine(llvm::Module* M, int step = 6000) : M_(M), step_(step) {
         DL = M_->getDataLayout();
         initializeGlobals();
     };
     llvm::DataLayout DL;
 
-    std::unique_ptr<llvm::Module> run(const std::string& start_name = "main");
+    llvm::Module* run(const std::string& start_name = "main");
 
     auto& getSolver() { return solver_; }
     auto& getCurrentItem() const { return currentItem_; }
@@ -32,7 +36,7 @@ class ExprEngine {
     std::unordered_set<const llvm::BasicBlock*> covered_blocks_;
 
    private:
-    std::unique_ptr<llvm::Module> M_;
+    llvm::Module* M_;
     int step_;
 #if defined(BFS)
     BFSWorkList workList_;

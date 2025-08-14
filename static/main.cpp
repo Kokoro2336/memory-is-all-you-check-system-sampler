@@ -57,7 +57,7 @@ int run_analysis(const AnalysisOptions& opts) {
             break;
     }
     ExprEngine work_list(module, opts.step);
-    module = work_list.run(opts.start_function);
+    work_list.run(opts.start_function);
 
     if (!opts.specified_errors.empty()) {
         Analyzer::setCaredErrors(opts.specified_errors);

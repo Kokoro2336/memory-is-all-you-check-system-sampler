@@ -3,6 +3,7 @@
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
 #include <cstdint>
@@ -28,7 +29,7 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
 }
 }  // namespace
 
-std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
+llvm::Module* ExprEngine::run(const std::string& start_name) {
     // 初始化全局变量
     initializeGlobals();
 
@@ -43,7 +44,7 @@ std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
         analyzeFromEntryFunction(start_name);
     }
 
-    return std::move(M_);
+    return M_;
 }
 
 void ExprEngine::analyzeEntryPointFunctions() {
