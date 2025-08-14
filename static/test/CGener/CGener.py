@@ -43,7 +43,7 @@ class CCodeGenerator:
 
         index = 0
         bug_generated = 0
-        # 有 30% 的概率通过直接索引访问导致堆溢出
+        # 有 chance 的概率通过直接索引访问导致堆溢出
         if random.random() < chance:
             index = malloc_size + random.randint(1, 4)
             self._add_line(
@@ -63,7 +63,7 @@ class CCodeGenerator:
         self._add_line("}", indent)
         return bug_generated
 
-    def _generate_array_workload(self, indent):
+    def _generate_array_workload(self, indent, chance=0.3):
         """
         生成与栈数组相关的负载，并返回是否包含潜在错误。
         返回: 1 如果生成了潜在的栈溢出错误, 否则返回 0.
@@ -78,8 +78,8 @@ class CCodeGenerator:
 
         index = 0
         bug_generated = 0
-        # 有 30% 的概率通过直接索引访问导致栈溢出
-        if random.random() < 0.3:
+        # 有 chance 的概率通过直接索引访问导致栈溢出
+        if random.random() < chance:
             index = array_size + random.randint(1, 4)
             self._add_line(
                 f"// BUG: Potential stack buffer overflow by direct access", indent
@@ -100,11 +100,11 @@ class CCodeGenerator:
         """
         生成一个工作负载单元，并返回其中包含的bug数量。
         """
-        # 增加指针别名在工作负载中的出现概率
         choices = ["arithmetic", "array", "memory", "alias"]
+        bug_chance = 0.3
         if no_bug:
-            choices.remove("memory")
-            choices.remove("array")
+            bug_chance = 0.0
+
         workload_type = random.choice(choices)
 
         if workload_type == "arithmetic":
@@ -117,10 +117,10 @@ class CCodeGenerator:
             return 0
 
         elif workload_type == "array":
-            return self._generate_array_workload(indent)
+            return self._generate_array_workload(indent, chance=bug_chance)
 
         elif workload_type == "memory":
-            return self._generate_memory_workload(indent)
+            return self._generate_memory_workload(indent, chance=bug_chance)
 
         elif workload_type == "alias":
             num_aliases = self.config.get("num_aliases", 3)
@@ -139,27 +139,44 @@ class CCodeGenerator:
             f"int {self.global_sink_var} = 0; // 全局变量，用于消耗局部变量避免警告"
         )
 
-        # 定义全局指针数组和计数器，防止 malloc 被优化
         max_allocs = self.config.get("num_functions", 5) * self.config.get(
             "workload_per_func", 10
         )
-        # 确保数组大小至少为1
         max_allocs = max(1, max_allocs)
         self._add_line(f"void* g_pointers_to_free[{max_allocs}];")
         self._add_line("int g_pointer_count = 0;")
         self._add_line("")
 
-    def generate_nested_branches(self, indent, depth):
+    def generate_nested_branches(self, indent, depth, functions_to_call=None):
+        if functions_to_call is None:
+            functions_to_call = []
+
+        # 当到达叶子节点时
         if depth <= 0:
-            self._generate_workload_unit(indent, no_bug=True)
+            # 如果有分配给这个叶子的函数，则全部调用它们
+            if functions_to_call:
+                for func_to_call in functions_to_call:
+                    self._add_line(f"{func_to_call}();", indent)
+            # 如果没有分配函数，则生成一个简单的工作负载
+            else:
+                self._generate_workload_unit(indent, no_bug=True)
             return
 
+        # 递归地将函数列表分配到左右分支
         var = self._get_unique_var()
         self._add_line(f"int {var} = rand();", indent)
         self._add_line(f"if ({var} % 2 == 0) {{", indent)
-        self.generate_nested_branches(indent + 1, depth - 1)
+
+        # 将函数列表大致平分
+        num_to_distribute = len(functions_to_call)
+        mid_point = num_to_distribute // 2
+
+        left_funcs = functions_to_call[:mid_point]
+        right_funcs = functions_to_call[mid_point:]
+
+        self.generate_nested_branches(indent + 1, depth - 1, left_funcs)
         self._add_line("} else {", indent)
-        self.generate_nested_branches(indent + 1, depth - 1)
+        self.generate_nested_branches(indent + 1, depth - 1, right_funcs)
         self._add_line("}", indent)
 
     def generate_pointer_aliases(self, indent, num_aliases):
@@ -185,51 +202,49 @@ class CCodeGenerator:
         workload_per_func = self.config.get("workload_per_func", 5)
 
         for i in range(num_functions):
-            # --- 1. 生成函数体并统计错误 ---
-            # 临时重定向 self.code_lines 以捕获函数体的代码
             function_body_lines = []
             original_code_lines = self.code_lines
             self.code_lines = function_body_lines
 
             bug_count = 0
-            # 强制生成至少一个内存操作负载
-            bug_count += self._generate_memory_workload(1, 1)
-            # 生成其余的随机负载
+            bug_count += self._generate_memory_workload(1, chance=1.0)
             for _ in range(workload_per_func - 1):
                 bug_count += self._generate_workload_unit(1)
 
-            # 恢复 self.code_lines
             self.code_lines = original_code_lines
-
-            # --- 2. 构建函数名并写入完整函数 ---
             func_name = self._get_unique_var(f"func{i}_bugs{bug_count}")
             self.func_names.append(func_name)
 
             self._add_line(f"void {func_name}() {{")
-            self.code_lines.extend(function_body_lines)  # 将函数体代码添加进来
+            self.code_lines.extend(function_body_lines)
             self._add_line("}")
             self._add_line("")
 
         self._add_line("int main(int argc, char* argv[]) {")
-        self._add_line(
-            "srand(argc > 1 ? atoi(argv[1]) : 1); // 使用运行时值初始化随机种子", 1
-        )
+        self._add_line("srand(argc > 1 ? atoi(argv[1]) : 1);", 1)
 
         branch_depth = self.config.get("branch_depth", 0)
-        if branch_depth > 0:
-            self._add_line("// --- 顶层控制流复杂度测试 ---", 1)
-            self.generate_nested_branches(1, branch_depth)
-            self._add_line("// --- 结束控制流复杂度测试 ---\n", 1)
+        disperse_functions = self.config.get("disperse_functions", False)
 
-        if self.func_names:
-            self._add_line("// --- 调用包含数据流复杂度的函数 ---", 1)
-            for func_name in self.func_names:
-                self._add_line(f"{func_name}();", 1)
-            self._add_line("// --- 结束函数调用 ---\n", 1)
+        if branch_depth > 0 and disperse_functions:
+            self._add_line("// --- 调用分散在分支中的函数 ---", 1)
+            functions_to_disperse = self.func_names.copy()
+            self.generate_nested_branches(1, branch_depth, functions_to_disperse)
+            self._add_line("// --- 结束分散调用 ---\n", 1)
+        else:
+            if branch_depth > 0:
+                self._add_line("// --- 顶层控制流复杂度测试 ---", 1)
+                self.generate_nested_branches(1, branch_depth)
+                self._add_line("// --- 结束控制流复杂度测试 ---\n", 1)
+
+            if self.func_names:
+                self._add_line("// --- 调用包含数据流复杂度的函数 ---", 1)
+                for func_name in self.func_names:
+                    self._add_line(f"{func_name}();", 1)
+                self._add_line("// --- 结束函数调用 ---\n", 1)
 
         self._add_line('printf("Benchmark finished. Sink value: %d\\n", g_sink);', 1)
 
-        # 在 main 函数末尾释放所有存储的指针
         self._add_line("\n// --- 释放所有全局存储的指针 ---", 1)
         self._add_line("for (int i = 0; i < g_pointer_count; i++) {", 1)
         self._add_line("    if (g_pointers_to_free[i] != NULL) {", 2)
@@ -249,51 +264,35 @@ def main():
         formatter_class=argparse.RawTextHelpFormatter,
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        default="benchmark.c",
-        help="Output C file name (default: benchmark.c)",
+        "-o", "--output", default="benchmark.c", help="Output C file name"
     )
     parser.add_argument(
-        "--num-functions",
-        type=int,
-        default=5,
-        help="Number of separate functions to generate.",
+        "--num-functions", type=int, default=5, help="Number of functions to generate."
     )
     parser.add_argument(
-        "--workload-per-func",
-        type=int,
-        default=10,
-        help="Approximate number of simple statements inside each function.",
+        "--workload-per-func", type=int, default=10, help="Statements per function."
     )
     parser.add_argument(
-        "--branch-depth",
-        type=int,
-        default=3,
-        help="The nesting depth of if-else statements.",
+        "--branch-depth", type=int, default=3, help="Nesting depth of if-else."
     )
     parser.add_argument(
-        "--num-aliases",
-        type=int,
-        default=5,
-        help="Number of pointer aliases pointing to the same variable.",
-    )
-    # 新增：随机种子参数
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=None,
-        help="Random seed for reproducible code generation. If not specified, uses current time.",
+        "--num-aliases", type=int, default=5, help="Number of pointer aliases."
     )
     parser.add_argument(
-        "--print-seed",
+        "--seed", type=int, default=None, help="Random seed for reproducibility."
+    )
+    parser.add_argument(
+        "--print-seed", action="store_true", help="Print the seed being used."
+    )
+    # 新增选项
+    parser.add_argument(
+        "--disperse-functions",
         action="store_true",
-        help="Print the seed being used for this generation.",
+        help="Disperse function calls into the main branch structure instead of calling them sequentially.",
     )
 
     args = parser.parse_args()
 
-    # 处理随机种子
     if args.seed is None:
         import time
 
@@ -301,19 +300,12 @@ def main():
     else:
         seed = args.seed
 
-    # 设置Python的随机种子
     random.seed(seed)
 
     if args.print_seed:
         print(f"Using random seed: {seed}")
 
-    generator = CCodeGenerator(
-        num_functions=args.num_functions,
-        workload_per_func=args.workload_per_func,
-        branch_depth=args.branch_depth,
-        num_aliases=args.num_aliases,
-        seed=seed,  # 传递种子给生成器
-    )
+    generator = CCodeGenerator(**vars(args))
 
     c_code = generator.generate()
 

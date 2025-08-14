@@ -148,9 +148,11 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
     workList_.emplace(entry_state, entry_callstack, entry_block, func);
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
-    int step = 10000;
-    while (!workList_.empty() && --step > 0) {
+
+    while (!workList_.empty() && --step_ > 0) {
         currentItem_ = workList_.pop();
+        covered_blocks_.insert(currentItem_.getBB());
+
         // 统计当前状态的大小
         // logStateSize(item.getState());
         // if constexpr (std::is_same_v<TieredDFSWorkList, decltype(workList_)>) {
@@ -166,9 +168,12 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
         }
     }
 
-    if (step == 0) {
+    if (step_ == 0) {
         LOG_DEBUG("Reached maximum step limit, stopping analysis early");
     };
+
+    std::cout << "Covered Basic block : " << covered_blocks_.size()
+              << std::endl;
 
     LOG_DEBUG("Completed analysis starting from function: {}",
               func->getName().str());
