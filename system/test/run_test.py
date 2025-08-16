@@ -915,6 +915,7 @@ def run_cpu2006_executables(args, report_dir):
                     env["AUTO_CHECK"] = "1"
                 else:
                     env["AUTO_CHECK"] = "0"
+                env["LD_PRELOAD"] = "../../../../include/sampler.so"  # Ensure LeakSanitizer is enabled
 
                 try:
                     with open(log_file, "w") as f:
