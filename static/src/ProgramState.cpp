@@ -58,6 +58,8 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
         if (dest_region && dest_region->is<MemoryRegion::Kind::Global>()) {
             // 如果store的是全局变量
             markEscaping(dest_region);
+            if (!src_sym)
+                continue;
             if (src_sym->is<LocSymExpr>()) {
                 // 如果是指针，标记其区域为逃逸
                 auto loc_sym = std::static_pointer_cast<LocSymExpr>(src_sym);

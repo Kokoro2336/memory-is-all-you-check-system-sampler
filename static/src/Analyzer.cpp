@@ -165,6 +165,11 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
     auto state_opt = StateManager.getInstructionState(i);
 
     if (!state_opt.has_value()) {
+        i->setMetadata(
+            "nosanitize",
+            llvm::MDNode::get(
+                ctx, llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
+                         llvm::Type::getInt32Ty(ctx), 1))));
         return;  // No state, no metadata based on this logic
     }
 
@@ -180,6 +185,11 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
 
     if (type == MetadataType::Safe) {
         // 如果是安全的，就不添加元数据
+        i->setMetadata(
+            "nosanitize",
+            llvm::MDNode::get(
+                ctx, llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
+                         llvm::Type::getInt32Ty(ctx), 1))));
         return;
     }
 

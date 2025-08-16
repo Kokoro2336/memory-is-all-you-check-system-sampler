@@ -104,12 +104,12 @@ class TieredWorkList {
     }
 
     value_type pop() {
+        size_--;
         for (int i = 0; i < static_cast<int>(Priority::NUMTIERS); ++i) {
             if (!tiers_[i].empty()) {
                 auto item = std::move(tiers_[i].back());
                 tiers_[i].pop_back();
                 visitCount_[item.getBB()]++;
-                size_--;
                 return item;
             }
         }

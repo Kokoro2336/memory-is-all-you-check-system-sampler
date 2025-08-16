@@ -44,7 +44,7 @@ int run_analysis(const AnalysisOptions& opts) {
     }
     switch (opts.loop_analysis_level) {
         case 1:
-            CONFIG.program_config.max_loop_times = 11;
+            CONFIG.program_config.max_loop_times = 3;
             break;
         case 2:
             CONFIG.program_config.max_loop_times = 51;
