@@ -487,3 +487,23 @@ int set_target_process(void) {
     printf("Target process set successfully: PID = %d\n", pid);
     return 0;
 }
+
+/** preload code for sampler.so */
+void init_component() {
+    /* Set the current process as the target process for sampling */ 
+    if (set_target_process() != 0) {    
+        fprintf(stderr, "MIAYC Sampler: Failed to set the target process.\n");  
+    } else { 
+        printf("MIAYC Sampler: Successfully initialized for PID %d\n", getpid()); 
+    } 
+    /* Set up LSAN signal handler and environment */ 
+    setup_lsan_signal_handler(); 
+    printf("MIAYC Sampler: Initializing monitoring for PID %d\n", getpid()); 
+    /* srand for randomly triggering free() */ 
+    srand((unsigned int)time(NULL) ^ getpid()); 
+    /* create lsan check thread*/   
+    printf("AUTO_CHECK=%s\n", getenv("AUTO_CHECK")); 
+    if (getenv("AUTO_CHECK") && strcmp(getenv("AUTO_CHECK"), "1") == 0) {   
+        auto_lsan_check();  
+    }
+}

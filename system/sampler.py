@@ -11,7 +11,9 @@ import logging
 from datetime import datetime
 from config import *
 import threading
+import pandas as pd
 import traceback
+import argparse
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -22,9 +24,9 @@ bpf_lsan_running_state_lock = threading.Lock()
 # simulate mem_states after every alloc events
 mem_state = []
 # raw binary alloc event data's list
-raw_alloc_events = {}           # pid -> list of raw alloc events
+raw_alloc_events = {}           # pid -> queue of raw alloc events
 # model for prediction
-MODEL = load_model()
+MODEL, SCALER = load_model()
 # queue for final_features
 final_features_queue = queue.Queue()
 ## lock for lsan_results
@@ -64,7 +66,7 @@ def setup_logging():
     os.makedirs(log_dir, exist_ok=True)
     
     # 使用固定的日志文件名
-    log_filename = os.path.join(log_dir, 'sampler_for_training.log')
+    log_filename = os.path.join(log_dir, 'sampler.log')
     
     # 配置日志记录器
     logging.basicConfig(
@@ -89,9 +91,9 @@ def perf_buffer_poll_thread(bpf):
         # 直接将原始事件数据放入队列，不做任何处理
         raw_alloc_event = bpf["alloc_events"].event(data)   # parse immediately
         with raw_alloc_events_lock:
-            if pid not in raw_alloc_events.keys():
-                raw_alloc_events[raw_alloc_event.pid] = []
-            raw_alloc_events[raw_alloc_event.pid].append(raw_alloc_event)
+            if raw_alloc_event.pid not in raw_alloc_events.keys():
+                raw_alloc_events[raw_alloc_event.pid] = queue.Queue()  # 初始化一个新的队列
+            raw_alloc_events[raw_alloc_event.pid].put(raw_alloc_event)  # 将原始事件数据放入对应的队列中
 
     with bpf_general_lock:
         # 打开 Perf Buffer 并将回调函数关联起来
@@ -115,7 +117,7 @@ def sending_signal(pid):
         os.kill(pid, LSAN_CHECK_SIGNAL)
 
     except Exception as e:
-        logging.exception(f"Error in sending_signal: {e}")
+        logging.warning(f"Warning in sending_signal: {e}")
         return
 
     return
@@ -153,9 +155,6 @@ def polling_lsan_output_map(bpf):
         logging.exception(f"Error in LSAN polling: {e}")
         stop_signal.set()
 
-    results_list = [results for results in lsan_results.values()]
-    sum_results_num = sum(len(results) for results in results_list)
-    logging.info(f"LSAN polling thread terminated, found {sum_results_num} LSAN results")
     return
 
 def setup_lsan_environment():
@@ -421,251 +420,62 @@ class MemBlock:
     def __repr__(self):
         return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
 
-# update mem state after every alloc event.
-def update_mem_state(alloc_event):
-
-    if int(alloc_event.alloc_type) == FREE:
-        for mem_block in mem_state:
-            if mem_block.addr == alloc_event.addr:
-                mem_state.remove(mem_block)
-                break
-    
-    elif int(alloc_event.alloc_type) == REALLOC:
-        for mem_block in mem_state:
-            if mem_block.addr == alloc_event.prev_ptr:
-                mem_state.remove(mem_block)
-                mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
-                mem_state.append(mem_block)
-                break
-
-    else:
-        mem_block = MemBlock(alloc_event.pid, alloc_event.size, alloc_event.timestamp, alloc_event.addr)
-        mem_state.append(mem_block)
-
-RAW_DATA_THREAD_NUM = 16  # 16线程处理（默认）
-
-# 专门用于处理样本的线程，通过多线程来分散脚本压力
-# @param thread: 本次处理的第n号线程
-# @param bpf: BPF对象
-# @param f: 日志文件对象
-def processing_raw_data(thread, bpf):
-    try:
-        # 根据线程号计算该线程处理的事件范围
-        data_num = len(raw_alloc_events) / RAW_DATA_THREAD_NUM
-        if thread == RAW_DATA_THREAD_NUM - 1:
-            raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
-        else:
-            raw_alloc_events_to_process = raw_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
-
-        # 处理分配事件，并将分配事件与泄漏结果关联
-        for alloc_data in raw_alloc_events_to_process:
-            # 检查是否是有效数据
-            try:
-                # 验证必需的属性是否存在
-                required_attrs = ['pid', 'timestamp', 'addr', 'size', 'alloc_type', 'alloc_site', 'prev_ptr']
-                missing_attrs = []
-                
-                for attr in required_attrs:
-                    if not hasattr(alloc_data, attr):
-                        missing_attrs.append(attr)
-                
-                if missing_attrs:
-                    logging.warning(f"Skipping corrupted event - missing attributes: {missing_attrs}")
-                    continue
-                
-                # 验证基本数据类型和范围
-                if not isinstance(alloc_data.pid, (int, type(ctypes.c_uint32().value))):
-                    logging.warning(f"Skipping event - invalid pid type: {type(alloc_data.pid)}")
-                    continue
-                    
-                if alloc_data.pid not in processes.keys():
-                    logging.warning(f"Skipping event - pid is {alloc_data.pid}, likely corrupted")
-                    continue
-                
-                if not isinstance(alloc_data.alloc_type, (int, type(ctypes.c_uint32().value))) or alloc_data.alloc_type > 4:
-                    logging.warning(f"Skipping event - invalid alloc_type: {alloc_data.alloc_type}")
-                    continue
-                
-                if alloc_data.size < 0 or alloc_data.size > (1 << 40):  # 1TB limit as sanity check
-                    logging.warning(f"Skipping event - invalid size: {alloc_data.size}")
-                    continue
-
-            except Exception as e:
-                logging.warning(f"Skipping corrupted event - validation error: {e}")
-                continue
-
-            # 创建 AllocEvent 对象
-            try:
-                AllocEvent(
-                    pid=alloc_data.pid,
-                    timestamp=alloc_data.timestamp,
-                    addr=alloc_data.addr,
-                    size=alloc_data.size,
-                    alloc_type=alloc_data.alloc_type,
-                    # alloc_site=alloc_data.alloc_site,
-                    prev_ptr=alloc_data.prev_ptr,
-                    prev_timestamp=alloc_data.prev_timestamp  # paired alloc's timestamp
-                )
-
-            except Exception as e:
-                logging.warning(f"Failed to create AllocEvent: {e}")
-                continue
-
-    except Exception as e:
-        logging.exception(f"Error in processing_raw_data: {e}")
-        stop_signal.set()
-
-    return
-
-def sort_alloc_events_and_calculate_leak_bytes():
-    try:
-        # sort the alloc_events by timestamp
-        for process_alloc_events in alloc_events.values():
-            process_alloc_events.sort(key=lambda x: x.timestamp)
-
-        # calculate leak bytes for each lsan_result
-        for lsan_check_epochs in lsan_results.values():
-            sorted_epochs = sorted(lsan_check_epochs.keys())
-            if not sorted_epochs:
-                continue
-
-            for epoch in sorted_epochs:
-                lsan_result = lsan_check_epochs[epoch]
-                prev_result = lsan_check_epochs.get(epoch - 1, None)
-                
-                if prev_result:
-                    # 计算泄漏字节数
-                    lsan_result.leak_bytes = lsan_result.raw_leak_bytes - prev_result.raw_leak_bytes
-                else:
-                    lsan_result.leak_bytes = lsan_result.raw_leak_bytes  # 第一个epoch的泄漏字节数就是原始值    
-
-                logging.info(f"lsan result calculated: {lsan_result.pid}, epoch: {epoch}, leak_bytes: {lsan_result.leak_bytes}")
-
-    except Exception as e:
-        logging.exception(f"Error in sort_alloc_events_and_calculate_leak_bytes: {e}")
-        stop_signal.set()
-
-    return
-
-ALLOC_EVENTS_THREAD_NUM = 32  # 32线程处理（默认）
-
-def preprocessing_alloc_events(thread, bpf, f):
-    # 提取特征
-    for pid, process_alloc_events in alloc_events.items():
-        # 根据线程号计算该线程处理的事件范围
-        data_num = len(process_alloc_events) / ALLOC_EVENTS_THREAD_NUM
-        if thread == ALLOC_EVENTS_THREAD_NUM - 1:
-            events_to_process = process_alloc_events[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
-        else:
-            events_to_process = process_alloc_events[int(thread * data_num):int((thread + 1) * data_num)]
-
-        try:
-            for alloc_event in events_to_process:
-                with alloc_events_lock:
-                    f.write("\n=============================alloc events=============================\n")
-                    if alloc_event.alloc_type == 2:  # realloc
-                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}, Previous Pointer: {alloc_event.prev_ptr}\n")
-                    else:
-                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}\n")
-
-                extract_junior_features(alloc_event)
-
-        except Exception as e:
-            logging.exception(f"Error processing alloc events for PID {pid}: {e}")
-            stop_signal.set()
-
-    return
-
-def extract_leak_bytes_for_junior_features():
-    """
-    提取初级特征中的泄漏字节数
-    """
-    try:
-        for pid, process_junior_features in junior_features.items():
-            for epoch, features in process_junior_features.items():
-                # 获取对应的LSAN结果
-                lsan_result = lsan_results.get(pid, {}).get(epoch, None)
-                if lsan_result:
-                    features['leak_bytes'] = lsan_result.leak_bytes
-                else:
-                    features['leak_bytes'] = 0  # 如果没有LSAN结果，设置为0
-
-    except Exception as e:
-        logging.exception(f"Error extracting leak bytes for junior features: {e}")
-        stop_signal.set()
-
-    return
-
-# 专门用于处理样本的线程，通过多线程来分散脚本压力
-# @param thread: 本次处理的第n号线程
-# @param bpf: BPF对象
-# @param f: 日志文件对象
-def processing_alloc_events(thread, bpf, f):
-    try:
-        for pid, process_junior_features in junior_features.items():
-            # 根据线程号计算该线程处理的事件范围
-            data_num = len(process_junior_features) / ALLOC_EVENTS_THREAD_NUM
-            if thread == ALLOC_EVENTS_THREAD_NUM - 1:
-                junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):] # 如果是最后一个线程，处理剩下所有数据
-            else:
-                junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):int((thread + 1) * data_num)]
-
-            for epoch in junior_features_to_process:
-                extract_features(pid, epoch)
-            
-    except Exception as e:
-        logging.exception(f"Error processing alloc events for PID {pid}: {e}")
-        stop_signal.set()
-
-    return
-
-# 当多线程processing_alloc_events处理完instantaneous和window特征后，调用该函数单线程进行global特征的提取
-def calculate_global_features():
-    try:
-        for pid in final_features.keys():
-            extract_global_features(pid)
-
-    except Exception as e:
-        logging.exception(f"Error calculating global features: {e}")
-        stop_signal.set()
-        return
-
-    return
-
 # trace the allocation events
-def trace_alloc_events(bpf):
+def trace_alloc_events(bpf, args):
     try:
         print("Start tracing and analyzing allocation events...\n")
         logging.info("Start tracing and analyzing allocation events...\n")
 
         while not stop_signal.is_set():
             # 处理原始分配事件数据
-            with raw_alloc_events_lock:
-                for pid, process_raw_alloc_events in raw_alloc_events.items():
-                    # reassign the run-time alloc events list to []
-                    alloc_events[pid] = []
+            for pid, process_raw_alloc_events in raw_alloc_events.items():
+                with processes_lock:
+                    if pid not in processes.keys():
+                        continue
 
-                    for i in range(len(process_raw_alloc_events)):
-                        raw_alloc_event = process_raw_alloc_events.pop()
-                        alloc_event = AllocEvent(
-                            pid=raw_alloc_event.pid,
-                            timestamp=raw_alloc_event.timestamp,
-                            addr=raw_alloc_event.addr,
-                            size=raw_alloc_event.size,
-                            alloc_type=raw_alloc_event.alloc_type,
-                            # alloc_site=raw_alloc_event.alloc_site,
-                            prev_ptr=raw_alloc_event.prev_ptr,
-                            prev_timestamp=raw_alloc_event.prev_timestamp  # paired alloc's timestamp
-                        )
+                # clear the alloc_events
+                alloc_events[pid] = []
+                # clear the junior features
+                junior_features[pid] = {}
 
-                    # extract junior features
-                    extract_junior_features_run_time(alloc_events[pid])
-                    # extract instantaneous and window features
-                    final_features = extract_features_run_time(pid)
-                    # put final features into queue
-                    final_features_queue.put((pid, final_features))
+                while not process_raw_alloc_events.empty():
+                    try:
+                        raw_alloc_event = process_raw_alloc_events.get(timeout=0.1)  # 阻塞获取，超时0.1秒
+                    except queue.Empty:
+                        continue
 
-            time.sleep(0)
+                    alloc_event = AllocEvent(
+                        pid=raw_alloc_event.pid,
+                        timestamp=raw_alloc_event.timestamp,
+                        addr=raw_alloc_event.addr,
+                        size=raw_alloc_event.size,
+                        alloc_type=raw_alloc_event.alloc_type,
+                        # alloc_site=raw_alloc_event.alloc_site,
+                        prev_ptr=raw_alloc_event.prev_ptr,
+                        prev_timestamp=raw_alloc_event.prev_timestamp  # paired alloc's timestamp
+                    )
+                    alloc_events[pid].append(alloc_event)
+
+                if len(alloc_events[pid]) == 0:
+                    time.sleep(0.08)  # 取样周期：80ms
+                    continue
+
+                logging.info(f"Found {len(alloc_events[pid])} alloc events for PID: {pid}, start extracting features...")
+                # extract junior features
+                logging.info(f"AllocEvent构造完成，开始提取特征，PID: {pid}, AllocEvent数量: {len(alloc_events[pid])}")
+                extract_junior_features_run_time(alloc_events[pid])
+                # extract instantaneous and window features
+                logging.info(f"提取初级特征完成，PID: {pid}, Epoch数量：{len(junior_features[pid].keys())}，开始提取最终特征...")
+                current_final_features = extract_features_run_time(pid)    # 设置is_runtime=True，表示这是运行时提取，不需要提取leak bytes
+                # logging.info(current_final_features)
+                # put final features into queue
+                logging.info(f"提取最终特征完成，PID: {pid}, Epoch数量：{len(junior_features[pid].keys())}，插入到最终特征Queue中...")
+                final_features_queue.put((pid, current_final_features))
+                if args.sync_send_signal:
+                    # 如果是同步发送信号，则直接发送信号
+                    sending_signal(pid)
+
+            time.sleep(0.08) # 取样周期：约80ms
             
         # store the allocation events and the analysis results in a file
         logging.info(f"Stop Tracing and Data collected and saved to {log_filename}\n")
@@ -677,29 +487,50 @@ def trace_alloc_events(bpf):
 
     return
 
-def model_analyzing():
+check_info = {} # pid -> check_info: {'check_times': int, 'leak_times': int}
+def model_analyzing(args):
     """模型分析入口函数"""
     while not stop_signal.is_set():
         try:
             # 等待直到队列中有数据
-            pid, final_features = final_features_queue.get(timeout=1)
-            if pid not in final_features:
-                logging.warning(f"PID {pid} has no final features, skipping...")
-                continue
-            
-            # 进行模型分析
-            result = MODEL.predict(final_features)
-            if result:
-                sending_signal(pid)
+            pid, current_final_features = final_features_queue.get(timeout=1)
+            logging.info(f"从队列中获取到PID: {pid}的最终特征，开始执行模型分析...")
 
-            logging.info(f"Model prediction for PID {pid}: {result}")
+            with processes_lock:
+                if pid not in processes.keys():
+                    logging.warning(f"PID {pid} has no final features, skipping...")
+                    continue
+
+            current_feature_vector = [current_final_features.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
+            df = pd.DataFrame([current_feature_vector], columns=ALL_FEATURE_NAMES)
+
+            # 标准化处理
+            scaled_features = SCALER.transform(df)
+            # 进行模型分析
+            result = MODEL.predict(scaled_features)
+
+            # update check_info
+            if pid not in check_info.keys():
+                check_info[pid] = {'check_times': 0, 'leak_times': 0}
+            check_info[pid]['check_times'] += 1
+
+            if bool(result[0]):
+                check_info[pid]['leak_times'] += 1
+                logging.info(f"检测到内存泄漏，向进程 {pid} 发送信号...")
+                # if not args.sync_send_signal:
+                #     sending_signal(pid)
+
+            logging.info(f"Model prediction for PID {pid}: {bool(result[0])}")
 
         except queue.Empty:
+            time.sleep(0)
             continue
         except Exception as e:
             logging.exception(f"Error in model_analyzing: {e}")
             stop_signal.set()
             return
+
+        time.sleep(0)
 
     return
 
@@ -776,29 +607,33 @@ if __name__ == "__main__":
         traceback.print_exc()
         sys.exit(1)
 
+    parser = argparse.ArgumentParser(description="Sampler for memory leak detection using BPF and LSAN")
+    parser.add_argument("--sync-send-signal", action="store_true",
+                        help="Synchronously send LSAN check signal to target processes in every loop of trace_alloc_events")
+    args = parser.parse_args()
+
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
-    t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+    t2 = threading.Thread(target=trace_alloc_events, args=(bpf, args))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
-    t5 = threading.Thread(target=model_analyzing, args=())
+    t5 = threading.Thread(target=model_analyzing, args=(args,))
 
-    try:
-        # start the threads
-        t1.start()
-        t2.start()
-        t3.start()
-        t4.start()
-        t5.start()
-        bpf.trace_print(fmt="[{0}] {1}: {5}")
+    # start the threads
+    t1.start()
+    t2.start()
+    t3.start()
+    t4.start()
+    t5.start()
 
-        # while not stop_signal.is_set():
-        #     time.sleep(1)
-
-    except KeyboardInterrupt:
-        # set the stop signal to terminate the threads
+    def handle_sigint(signum, frame):
         stop_signal.set()
-        print("Stopping tracing...")
+        logging.info("Received SIGINT (Ctrl+C), Stop tracing...")
+        print("Received SIGINT (Ctrl+C), Stop tracing...")
+
+    signal.signal(signal.SIGINT, handle_sigint)
+    while not stop_signal.is_set():
+        time.sleep(1)
 
     # wait for the threads to finish
     print("Waiting for t1 (polling_target)...")
@@ -830,6 +665,9 @@ if __name__ == "__main__":
     t5.join()
     print("t5 finished")
     logging.info("t5 finished")
+    logging.info("check_info summary:")
+    for pid, info in check_info.items():
+        logging.info(f"PID {pid} - Check Times: {info['check_times']}, Leak Times: {info['leak_times']}")
     
     logging.info("All threads finished.")
 

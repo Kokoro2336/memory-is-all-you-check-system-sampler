@@ -26,6 +26,8 @@ raw_alloc_events = []
 lsan_results_lock = threading.Lock()
 ## file lock
 alloc_events_lock = threading.Lock()
+# non_new process start time
+non_new_events_time = None
 
 class LSANResult:
     def __init__(self, key, result):
@@ -80,6 +82,8 @@ def perf_buffer_poll_thread(bpf):
     def perf_event_callback(cpu, data, size):
         """这是由 bcc 调用的回调函数，它必须极快地返回。"""
         # 直接将原始事件数据放入队列，不做任何处理
+        global non_new_events_time
+        non_new_events_time = time.time()  # 重置非新进程开始时间
         raw_alloc_event = bpf["alloc_events"].event(data)   # parse immediately
         raw_alloc_events.append(raw_alloc_event)
 
@@ -307,7 +311,7 @@ def find_liblsan_path(pid=None):
     return None
 
 # polling the fifo to manage target processes:
-def polling_target(bpf):
+def polling_target(bpf, args):
     """Poll target_processes BPF map and mirror into userspace 'processes'.
 
     Avoid deadlock by NOT nesting bpf_general_lock and processes_lock in opposite order
@@ -316,6 +320,8 @@ def polling_target(bpf):
     """
     try:
         new_added_list = []
+        global non_new_events_time
+        non_new_events_time = time.time()
         while not stop_signal.is_set():
             # Take snapshot of BPF map
             try:
@@ -333,6 +339,9 @@ def polling_target(bpf):
                 added = False
                 with processes_lock:
                     if pid_val not in processes:
+                        # fresh the non-new process start time
+                        non_new_events_time = time.time()
+
                         processes[pid_val] = {
                             'start_timestamp': process_i.start_timestamp,
                             'comm': process_i.comm.decode('utf-8', errors='ignore'),
@@ -346,6 +355,14 @@ def polling_target(bpf):
                 if added:
                     logging.info(f"New target process added: PID = {pid_val}")
                     print(f"New target process added: PID = {pid_val}")
+
+            # auto stop tracing for training models in batch
+            if args.auto_stop_trace and time.time() - non_new_events_time > 5:
+                # 如果超过6秒没有新进程添加，自动结束tracing
+                logging.info("No new target processes for 5 seconds, trying to stop tracing...")
+                print("No new target processes for 5 seconds, trying to stopping tracing...")
+                stop_signal.set()
+                return
 
             time.sleep(0.01)
     except Exception as e:
@@ -460,16 +477,6 @@ def create_and_pin_lsan_running_state_map(bpf):
         os.system("sudo bpftool map create /sys/fs/bpf/lsan_running_state " +
                   "type hash key 8 value 4 entries 1024 name lsan_running_state")
         os.system("sudo chmod 666 /sys/fs/bpf/lsan_running_state")
-
-class MemBlock:
-    def __init__(self, pid, size, timestamp, addr):
-        self.pid = pid                      # Process ID
-        self.size = size                    # Size of the allocation
-        self.timestamp = timestamp          # Timestamp of the event
-        self.addr = addr                    # Address of the allocated memory
-
-    def __repr__(self):
-        return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
 
 RAW_DATA_THREAD_NUM = 16  # 16线程处理（默认）
 
@@ -599,9 +606,9 @@ def preprocessing_alloc_events(thread, bpf, f):
                 with alloc_events_lock:
                     f.write("\n=============================alloc events=============================\n")
                     if alloc_event.alloc_type == 2:  # realloc
-                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}, Previous Pointer: {alloc_event.prev_ptr}\n")
+                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}, Previous Pointer: {alloc_event.prev_ptr}, Previous timestamp: {alloc_event.prev_timestamp}\n")
                     else:
-                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}\n")
+                        f.write(f"PID: {pid}, Timestamp: {alloc_event.timestamp}, Type: {alloc_types[alloc_event.alloc_type]}, Size: {alloc_event.size}, Address: {alloc_event.addr}, Previous timestamp: {alloc_event.prev_timestamp}\n")
 
                 extract_junior_features(alloc_event)
 
@@ -646,7 +653,7 @@ def processing_alloc_events(thread, bpf, f):
                 junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):int((thread + 1) * data_num)]
 
             for epoch in junior_features_to_process:
-                extract_features(pid, epoch)
+                extract_features(pid, epoch, window_size=config.WINDOW_SIZE)
             
     except Exception as e:
         logging.exception(f"Error processing alloc events for PID {pid}: {e}")
@@ -659,11 +666,6 @@ def trace_alloc_events(bpf, args):
     try:
         print("Start tracing and analyzing allocation events...\n")
         logging.info("Start tracing and analyzing allocation events...\n")
-        if args.window_size == -1:
-            logging.info(f"Using default window size: {config.WINDOW_SIZE}")
-        else:
-            config.WINDOW_SIZE = args.window_size
-            logging.info(f"Using customized window size: {config.WINDOW_SIZE}")
 
         while not stop_signal.is_set():
             time.sleep(0)
@@ -820,35 +822,48 @@ if __name__ == "__main__":
     # parse arg
     parser = argparse.ArgumentParser(description="Trace memory allocation and leaks using BPF.")
     parser.add_argument("--window-size", type=int, default=-1, help="Window size for temporal features (default: 10 seconds)")
+    parser.add_argument("--random-free-n-factor", type=int, default=-1, help="Random free n factor (default: 32)")
+    parser.add_argument("--milc-hmmer-ratio", type=int, default=-1, help="MILC and HMMER ratio (default: 7)")
     parser.add_argument("--trainntest-dump", action="store_true", help="Dump training and testing data to files")
+    parser.add_argument("--auto-stop-trace", action="store_true", help="Automatically stop tracing after 5 seconds of no new target processes")
     args = parser.parse_args()
 
     if args.trainntest_dump:
         logging.info("Model training results will synchronously dumped to trainntest.log.")
         config.TRAINNTEST_DUMP = True
+    # set model training parameters
+    if args.window_size == -1:
+        logging.info(f"Using default window size: {config.WINDOW_SIZE}")
+    else:
+        config.WINDOW_SIZE = args.window_size
+        logging.info(f"Using customized window size: {config.WINDOW_SIZE}")
+    if args.random_free_n_factor == -1:
+        logging.info(f"Using default random free n factor: {config.RANDOM_FREE_N_FACTOR}")
+    else:
+        config.RANDOM_FREE_N_FACTOR = args.random_free_n_factor
+        logging.info(f"Using customized random free n factor: {config.RANDOM_FREE_N_FACTOR}")
 
     # create threads for polling and tracing
-    t1 = threading.Thread(target=polling_target, args=(bpf,))
+    t1 = threading.Thread(target=polling_target, args=(bpf, args,))
     t2 = threading.Thread(target=trace_alloc_events, args=(bpf, args,))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
 
-    try:
-        # start the threads
-        t1.start()
-        t2.start()
-        t3.start()
-        t4.start()
-        # t5.start()
-        bpf.trace_print(fmt="[{0}] {1}: {5}")
+    # start the threads
+    t1.start()
+    t2.start()
+    t3.start()
+    t4.start()
 
-        # while not stop_signal.is_set():
-        #     time.sleep(1)
+    # 注册 SIGINT 信号处理器
+    def handle_sigint(signum, frame):
+        stop_signal.set()    
+        logging.info("Received SIGINT (Ctrl+C), Stop tracing...")
+        print("Received SIGINT (Ctrl+C), Stop tracing...")
 
-    except KeyboardInterrupt:
-        # set the stop signal to terminate the threads
-        stop_signal.set()
-        print("Stopping tracing...")
+    signal.signal(signal.SIGINT, handle_sigint)
+    while not stop_signal.is_set():
+        time.sleep(1)
 
     # wait for the threads to finish
     print("Waiting for t1 (polling_target)...")

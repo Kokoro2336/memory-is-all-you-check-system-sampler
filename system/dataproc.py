@@ -97,12 +97,22 @@ def extract_instantaneous_features(pid, current_epoch):
     
     return features
 
+has_print_window_size = False
 def extract_window_features(pid, current_epoch, window_size=WINDOW_SIZE):
+    global has_print_window_size
+    if not has_print_window_size:
+        logging.info(f"Extracting window features with window size: {window_size}")
+        has_print_window_size = True
+
     try:
         # record the current window size
         BEST_PARAMETERS['window_size'] = window_size
         """滑动窗口特征 - 最近window_size个epoch"""
-        window_epochs = sorted([epoch for epoch in junior_features[pid].keys() if epoch <= current_epoch])[-window_size:]
+        all_epochs = sorted([epoch for epoch in junior_features[pid].keys() if epoch <= current_epoch])
+        if len(all_epochs) < window_size:
+            window_epochs = all_epochs
+        else:
+            window_epochs = all_epochs[-window_size:]
         
         # 收集窗口内的数据
         window_allocs = []
@@ -160,8 +170,9 @@ def extract_window_features(pid, current_epoch, window_size=WINDOW_SIZE):
             'peak_to_ave_lifetime_free_ratio_in_window': (max(window_lifetime_free) / max(np.mean(window_lifetime_free), 1)) if np.mean(window_lifetime_free) > 0 else 0,
         }
 
-        # 提取leak bytes
-        features['leak_bytes'] = junior_features[pid][current_epoch]['leak_bytes']
+        if 'leak_bytes' in junior_features[pid][current_epoch].keys():
+            # 提取leak bytes
+            features['leak_bytes'] = junior_features[pid][current_epoch]['leak_bytes']
 
     except Exception:
         logging.exception("Error in extract_window_features")
@@ -173,6 +184,8 @@ def extract_final_features_run_time(pid):
     try:
         # the final epoch is the current epoch
         current_process = junior_features[pid]
+        if len(current_process.keys()) == 0:
+            return None
         current_epoch = sorted(current_process.keys())[-1]
 
         instantaneous_features = extract_instantaneous_features(pid, current_epoch)
@@ -183,7 +196,7 @@ def extract_final_features_run_time(pid):
         }
 
     except Exception as e:
-        logging.exception("Error in extract_instantaneous_and_window_features_run_time")
+        logging.exception("Error in extract_final_features_run_time")
         return None
 
     return all_features 
@@ -281,12 +294,12 @@ def calculate_outlier_score(value, all_values):
     return min(z_score / 3.0, 1.0)  # 归一化到[0,1]
 
 # extract features of the current state
-def extract_final_features(pid, current_epoch):
+def extract_final_features(pid, current_epoch, window_size=WINDOW_SIZE):
     # 1. 即时特征 - 当前epoch
     instantaneous_features = extract_instantaneous_features(pid, current_epoch)
     
     # 2. 滑动窗口特征 - 最近5个epoch
-    window_features = extract_window_features(pid, current_epoch)
+    window_features = extract_window_features(pid, current_epoch, window_size)
 
     # 合并所有特征
     all_features = {
@@ -301,7 +314,7 @@ def extract_junior_features(alloc_event: AllocEvent):
     try:
         # 处理事件以创建/更新AllocSite
         pid = alloc_event.pid
-        alloc_type = alloc_types[alloc_event.alloc_type]
+        alloc_type = alloc_event.alloc_type
 
         with junior_features_lock:
             # 确保进程存在（简化版本）
@@ -351,49 +364,42 @@ def extract_junior_features_run_time(process_alloc_events: list, window_size=WIN
         for alloc_event in process_alloc_events:
             # 处理事件以创建/更新AllocSite
             pid = alloc_event.pid
-            alloc_type = alloc_types[alloc_event.alloc_type]
+            alloc_type = alloc_event.alloc_type
 
-            # 确保进程存在（简化版本）
-            if pid not in junior_features.keys():
-                junior_features[pid] = {}
-            # 确保进程存在（简化版本）
-            if pid not in final_features.keys():
-                final_features[pid] = {}
-                
             # 计算当前epoch
-            current_epoch = calculate_epoch(processes[pid]['start_timestamp'], alloc_event.timestamp)
+            with processes_lock:
+                current_epoch = calculate_epoch(processes[pid]['start_timestamp'], alloc_event.timestamp)
             current_process = junior_features[pid]
             
             # 确保epoch存在
-            with junior_features_lock:
-                if current_epoch not in current_process.keys():
-                    current_process[current_epoch] = {
-                        "num_allocs": 0,
-                        "num_frees": 0,
-                        "size_alloc": 0,
-                        "size_free": 0,
-                        "lifetime_free": 0,
-                    }
-            
-                # 更新epoch数据
-                if alloc_type != FREE:
-                    current_process[current_epoch]["num_allocs"] += 1
-                    current_process[current_epoch]["size_alloc"] += alloc_event.size
+            if current_epoch not in current_process.keys():
+                current_process[current_epoch] = {
+                    "num_allocs": 0,
+                    "num_frees": 0,
+                    "size_alloc": 0,
+                    "size_free": 0,
+                    "lifetime_free": 0,
+                }
+        
+            # 更新epoch数据
+            if alloc_type != FREE:
+                current_process[current_epoch]["num_allocs"] += 1
+                current_process[current_epoch]["size_alloc"] += alloc_event.size
 
-                else:
-                    current_process[current_epoch]["num_frees"] += 1
-                    current_process[current_epoch]["size_free"] += alloc_event.size
+            else:
+                current_process[current_epoch]["num_frees"] += 1
+                current_process[current_epoch]["size_free"] += alloc_event.size
 
-                # 计算lifetime_free
-                if (alloc_type == REALLOC or alloc_type == FREE) and alloc_event.prev_timestamp > 0:
-                    epoch_duration = calculate_epoch(alloc_event.prev_timestamp, alloc_event.timestamp)
-                    current_process[current_epoch]["lifetime_free"] += epoch_duration
+            # 计算lifetime_free
+            if (alloc_type == REALLOC or alloc_type == FREE) and alloc_event.prev_timestamp > 0:
+                epoch_duration = calculate_epoch(alloc_event.prev_timestamp, alloc_event.timestamp)
+                current_process[current_epoch]["lifetime_free"] += epoch_duration
         
     except Exception as e:
         logging.exception("Error in extract_junior_features")
         return None
 
-def extract_features(pid, current_epoch):
+def extract_features(pid, current_epoch, window_size=WINDOW_SIZE):
     """
     处理分配事件并提取特征的简化接口
     
@@ -406,7 +412,7 @@ def extract_features(pid, current_epoch):
     """
     try:
         # 提取特征
-        features = extract_final_features(pid, current_epoch)
+        features = extract_final_features(pid, current_epoch, window_size)
 
         # 存储到final_features结构中
         with final_features_lock:
