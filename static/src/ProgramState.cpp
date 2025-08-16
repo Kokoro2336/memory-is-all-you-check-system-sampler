@@ -84,7 +84,7 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
     // 3. 递归标记所有内存区域
     std::unordered_map<MemoryRegionPtr, std::vector<MemoryRegionPtr>>
         subregion_map;
-    // 构建子区域map来获得高校的子区域查询
+    // 构建子区域map来获得高效的子区域查询
     for (const auto& [mem, sym] : store_.getMap()) {
         if (sym && sym->is<LocSymExpr>()) {
             auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);

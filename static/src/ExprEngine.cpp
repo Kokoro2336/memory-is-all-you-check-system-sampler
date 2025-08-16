@@ -63,10 +63,17 @@ void ExprEngine::analyzeEntryPointFunctions() {
     }
 
     // 分析每个入口点函数
+    int func_limit = 50;  // 限制分析的函数数量
     for (llvm::Function* func : entry_functions) {
         LOG_INFO("Starting analysis from entry-point function: {}",
                  func->getName().str());
         analyzeFunction(func);
+        func_limit--;
+        if (func_limit <= 0) {
+            LOG_WARN(
+                "Reached function analysis limit, stopping further analysis");
+            break;
+        }
     }
 }
 

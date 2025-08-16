@@ -1,3 +1,6 @@
+# MIAYC静态分析器与动态检测器编译脚本
+# 输入: LLVM IR (.ll) 文件
+# 输出: 插桩数量统计、可执行文件、错误检测结果
 import argparse
 import subprocess
 import sys

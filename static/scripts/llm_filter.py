@@ -1,3 +1,4 @@
+# 使用llm工具分析过滤静态检测器报告中的bug
 import os
 import json
 from openai import OpenAI
@@ -77,7 +78,7 @@ def build_prompt_for_function(function_data, enable_stack=False):
         return None
 
     prompt_template = f"""
-    **Role:** You are an expert C/C++ security code reviewer. Your task is to analyze a report from a static analysis tool and determine if the reported issues are likely true positives or false positives.
+    **Role:** You are an expert C/C++ static analysis verification engine. Your primary function is to determine path feasibility for potential memory errors.
 
     **Analysis Target:**
     - **Function Name:** `{function_data['function_name']}`
@@ -91,23 +92,24 @@ def build_prompt_for_function(function_data, enable_stack=False):
     {issues_list_str}
 
     **Your Task:**
-    Based on the full function context, please analyze **each issue listed above**.
-    1.  Carefully examine the control flow, pointer arithmetic, and memory allocations for each issue.
-    2.  Determine if the problematic line can actually be reached and if the operation is guaranteed to be unsafe under some conditions.
-    3.  Provide your analysis for all issues in a single structured JSON object. The root object should have a key "analysis_results" which is an array of objects. Each object in the array must correspond to one issue.
+    For **each issue** listed above, analyze the function's source code to determine if there exists **at least one feasible execution path** that leads to the identified memory error.
+
+    1.  Trace the control flow, variable states, and pointer values from the function's entry point.
+    2.  For each issue, conclude whether a path exists that causes the error. Consider variable constraints, loop conditions, and function call outcomes.
+    3.  Provide your analysis for all issues in a single structured JSON object. The root object must have a key "analysis_results", which is an array of objects. Each object must correspond to one issue.
 
     **Output JSON Format:**
     {{
       "analysis_results": [
         {{
           "issue_number": 1,
-          "is_true_positive": boolean,
+          "path_exists": boolean,
           "confidence": "High" | "Medium" | "Low",
-          "reasoning": "A concise explanation for issue #1. Explain why it is or is not a true vulnerability."
+          "reasoning": "A concise explanation for issue #1. Explain why a feasible path does or does not exist. If it exists, briefly describe the conditions required to trigger it."
         }},
         {{
           "issue_number": 2,
-          "is_true_positive": boolean,
+          "path_exists": boolean,
           "confidence": "High" | "Medium" | "Low",
           "reasoning": "A concise explanation for issue #2."
         }}
