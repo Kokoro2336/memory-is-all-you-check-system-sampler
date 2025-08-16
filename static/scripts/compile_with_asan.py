@@ -212,7 +212,7 @@ def process_file(
         # --- 3. 生成可执行文件（以及可选的运行测试） ---
         std_exe = work_dir / f"{input_ll.stem}.std.exe"
         miayc_exe = work_dir / f"{input_ll.stem}.miayc.exe"
-        no_asan_exe = work_dir / f"{input_ll.stem}.no_asan.exe"
+        no_asan_exe = work_dir / f"{input_ll.stem}.std.no-asan.exe"
 
         # 编译无ASan可执行文件
         cmd_no_asan_exe = [

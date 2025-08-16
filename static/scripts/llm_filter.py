@@ -114,7 +114,7 @@ def build_prompt_for_function(function_data, enable_stack=False):
       ]
     }}
     """
-    print(prompt_template)
+    # print(prompt_template)
     return prompt_template
 
 
