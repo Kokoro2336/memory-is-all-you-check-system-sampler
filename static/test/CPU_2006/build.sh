@@ -4,7 +4,7 @@
 # 默认配置
 DEFAULT_SPEC_ROOT="/home/qiuy/2025OS-proj248/static/test/CPU_2006/cpu2006-1.2"
 DEFAULT_OUTPUT_DIR="/home/qiuy/2025OS-proj248/static/test/llvm_ir"
-DEFAULT_OPTIMIZATION="-O0 -Wno-int-conversion"
+DEFAULT_OPTIMIZATION="-O0 -g -Wno-int-conversion -DSPEC_CPU -std=gnu89"
 
 # 解析命令行参数
 usage() {
