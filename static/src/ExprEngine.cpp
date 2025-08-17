@@ -3,6 +3,7 @@
 #include <llvm/Analysis/CallGraph.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Support/Casting.h>
 #include <cstdint>
@@ -28,7 +29,7 @@ void logStateSize(const ProgramState::ProgramStatePtr& state) {
 }
 }  // namespace
 
-std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
+llvm::Module* ExprEngine::run(const std::string& start_name) {
     // 初始化全局变量
     initializeGlobals();
 
@@ -43,7 +44,7 @@ std::unique_ptr<llvm::Module> ExprEngine::run(const std::string& start_name) {
         analyzeFromEntryFunction(start_name);
     }
 
-    return std::move(M_);
+    return M_;
 }
 
 void ExprEngine::analyzeEntryPointFunctions() {
@@ -62,10 +63,17 @@ void ExprEngine::analyzeEntryPointFunctions() {
     }
 
     // 分析每个入口点函数
+    int func_limit = 50;  // 限制分析的函数数量
     for (llvm::Function* func : entry_functions) {
         LOG_INFO("Starting analysis from entry-point function: {}",
                  func->getName().str());
         analyzeFunction(func);
+        func_limit--;
+        if (func_limit <= 0) {
+            LOG_WARN(
+                "Reached function analysis limit, stopping further analysis");
+            break;
+        }
     }
 }
 
@@ -148,15 +156,12 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
     workList_.emplace(entry_state, entry_callstack, entry_block, func);
 
     // 处理工作列表中的所有项目（包括函数调用产生的新工作项）
-    int step = 10000;
+
+    int step = step_;
     while (!workList_.empty() && --step > 0) {
         currentItem_ = workList_.pop();
+        // covered_blocks_.insert(currentItem_.getBB());
         // 统计当前状态的大小
-        // logStateSize(item.getState());
-        // if constexpr (std::is_same_v<TieredDFSWorkList, decltype(workList_)>) {
-        //     LOG_DEBUG("Covered blocks: {}", workList_.getCoveredBlocks());
-        // }
-
         auto* l = getLoopInfo(currentItem_.getCurrFunc())
                       .getLoopFor(currentItem_.getBB());
         if (l && l->getHeader() == currentItem_.getBB()) {
@@ -169,6 +174,8 @@ void ExprEngine::analyzeFunction(llvm::Function* func) {
     if (step == 0) {
         LOG_DEBUG("Reached maximum step limit, stopping analysis early");
     };
+    // std::cout << "Covered Basic block : " << covered_blocks_.size()
+    //           << std::endl;
 
     LOG_DEBUG("Completed analysis starting from function: {}",
               func->getName().str());

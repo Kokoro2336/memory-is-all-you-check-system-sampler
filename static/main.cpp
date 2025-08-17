@@ -12,35 +12,39 @@
 #include "cxxopts.hpp"
 
 namespace {
-int run_analysis(
-    const std::string& ir_file,
-    const std::string& toml_config_file,  // Can be empty if not provided
-    const std::string&
-        report_output_target,  // "CONSOLE", "NO_REPORT", or filename
-    const std::string&
-        metadata_output_file,  // filename or empty if not requested
-    bool generate_metadata, const std::string& start_function,
-    const std::vector<std::string>& specified_errors, int loop_analysis_level,
-    const std::string& json_output_filepath) {
-    std::cout << "\n--- Running Analysis ---" << std::endl;
-    std::cout << "IR File: " << ir_file << std::endl;
 
-    std::cout << "Using config file: " << toml_config_file << std::endl;
-    CONFIG.parse(toml_config_file);
+struct AnalysisOptions {
+    std::string ir_file;
+    std::string toml_config_file;
+    std::string report_output_target;
+    std::string metadata_output_file;
+    bool generate_metadata = false;
+    std::string start_function;
+    std::vector<std::string> specified_errors;
+    int loop_analysis_level = 1;
+    std::string json_output_filepath;
+    int step = 6000;
+};
+
+int run_analysis(const AnalysisOptions& opts) {
+    std::cout << "\n--- Running Analysis ---" << std::endl;
+    std::cout << "IR File: " << opts.ir_file << std::endl;
+    std::cout << "Using config file: " << opts.toml_config_file << std::endl;
+    CONFIG.parse(opts.toml_config_file);
     init_logger(CONFIG.program_config.log_path);
     std::cout << "Log path: " << CONFIG.program_config.log_path << std::endl;
-    std::cout << "Start function: " << start_function << std::endl;
+    std::cout << "Start function: " << opts.start_function << std::endl;
 
     llvm::LLVMContext context;
     llvm::SMDiagnostic err;
-    auto module = llvm::parseIRFile(ir_file, err, context);
+    auto module = llvm::parseIRFile(opts.ir_file, err, context);
     if (!module) {
         err.print("Error reading IR file", llvm::errs());
         return 1;
     }
-    switch (loop_analysis_level) {
+    switch (opts.loop_analysis_level) {
         case 1:
-            CONFIG.program_config.max_loop_times = 11;
+            CONFIG.program_config.max_loop_times = 3;
             break;
         case 2:
             CONFIG.program_config.max_loop_times = 51;
@@ -52,40 +56,41 @@ int run_analysis(
             CONFIG.program_config.max_loop_times = 11;
             break;
     }
-    ExprEngine work_list(module);
-    module = work_list.run(start_function);
+    ExprEngine work_list(module, opts.step);
+    work_list.run(opts.start_function);
 
-    if (!specified_errors.empty()) {
-        Analyzer::setCaredErrors(specified_errors);
+    if (!opts.specified_errors.empty()) {
+        Analyzer::setCaredErrors(opts.specified_errors);
         std::cout << "Caring about errors: ";
-        for (const auto& error : specified_errors) {
+        for (const auto& error : opts.specified_errors) {
             std::cout << error << " ";
         }
         std::cout << "\n";
     }
 
-    if (report_output_target != "NO_REPORT") {
-        auto report_file =
-            report_output_target == "CONSOLE" ? "" : report_output_target;
-        Analyzer analyzer(report_file, json_output_filepath);
+    if (opts.report_output_target != "NO_REPORT") {
+        auto report_file = opts.report_output_target == "CONSOLE"
+                               ? ""
+                               : opts.report_output_target;
+        Analyzer analyzer(report_file, opts.json_output_filepath);
         analyzer.generateMemoryInstructionsReport(*module);
         analyzer.generateJsonReport(*module);
     }
 
-    if (generate_metadata) {
+    if (opts.generate_metadata) {
         std::error_code ec;
-        llvm::raw_fd_ostream out(metadata_output_file, ec,
+        llvm::raw_fd_ostream out(opts.metadata_output_file, ec,
                                  llvm::sys::fs::OF_None);
         if (ec) {
             CLOG_ERROR("Could not open file {} for writing: {}",
-                       metadata_output_file, ec.message());
+                       opts.metadata_output_file, ec.message());
             return 1;
         }
 
         Analyzer::addMetadata(*module);
         module->print(out, nullptr);
         out.close();
-        std::cout << "Write modified LLVM IR to " << metadata_output_file
+        std::cout << "Write modified LLVM IR to " << opts.metadata_output_file
                   << "\n";
     }
     std::cout << "Analysis completed successfully.\n";
@@ -123,7 +128,9 @@ int main(int argc, char* argv[]) {
         "1: Basic, 2: Intermediate, 3: Advanced.",
         cxxopts::value<int>()->default_value("1"))(
         "j,json", "Path to the JSON output file (optional).",
-        cxxopts::value<std::string>());
+        cxxopts::value<std::string>())(
+        "step", "ExprEngine max step",
+        cxxopts::value<int>()->default_value("6000"));
 
     options.parse_positional({"ir-file"});
     options.positional_help("<input_ir_file>");
@@ -215,8 +222,20 @@ int main(int argc, char* argv[]) {
         json_output_filepath = result["json"].as<std::string>();
     }
 
-    return run_analysis(ir_file, toml_config_file, report_output_target,
-                        metadata_output_file, generate_metadata, start_function,
-                        specified_errors, loop_analysis_level,
-                        json_output_filepath);
+    // 9. 默认step数
+    int step = result["step"].as<int>();
+
+    AnalysisOptions opts;
+    opts.ir_file = ir_file;
+    opts.toml_config_file = toml_config_file;
+    opts.report_output_target = report_output_target;
+    opts.metadata_output_file = metadata_output_file;
+    opts.generate_metadata = generate_metadata;
+    opts.start_function = start_function;
+    opts.specified_errors = specified_errors;
+    opts.loop_analysis_level = loop_analysis_level;
+    opts.json_output_filepath = json_output_filepath;
+    opts.step = step;
+
+    return run_analysis(opts);
 }

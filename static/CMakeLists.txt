@@ -29,3 +29,12 @@ target_link_libraries(miayc PRIVATE MyStaticLib)
 set_target_properties(miayc PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+add_executable(countBB tools/countBB.cpp)
+target_link_libraries(countBB PRIVATE ${llvm_libs})
+set_target_properties(countBB PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tools
+)
+
+add_custom_target(tool)
+add_dependencies(tool countBB)

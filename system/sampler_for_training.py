@@ -653,7 +653,7 @@ def processing_alloc_events(thread, bpf, f):
                 junior_features_to_process = sorted(process_junior_features.keys())[int(thread * data_num):int((thread + 1) * data_num)]
 
             for epoch in junior_features_to_process:
-                extract_features(pid, epoch)
+                extract_features(pid, epoch, window_size=config.WINDOW_SIZE)
             
     except Exception as e:
         logging.exception(f"Error processing alloc events for PID {pid}: {e}")
@@ -666,11 +666,6 @@ def trace_alloc_events(bpf, args):
     try:
         print("Start tracing and analyzing allocation events...\n")
         logging.info("Start tracing and analyzing allocation events...\n")
-        if args.window_size == -1:
-            logging.info(f"Using default window size: {config.WINDOW_SIZE}")
-        else:
-            config.WINDOW_SIZE = args.window_size
-            logging.info(f"Using customized window size: {config.WINDOW_SIZE}")
 
         while not stop_signal.is_set():
             time.sleep(0)
@@ -827,6 +822,8 @@ if __name__ == "__main__":
     # parse arg
     parser = argparse.ArgumentParser(description="Trace memory allocation and leaks using BPF.")
     parser.add_argument("--window-size", type=int, default=-1, help="Window size for temporal features (default: 10 seconds)")
+    parser.add_argument("--random-free-n-factor", type=int, default=-1, help="Random free n factor (default: 32)")
+    parser.add_argument("--milc-hmmer-ratio", type=int, default=-1, help="MILC and HMMER ratio (default: 7)")
     parser.add_argument("--trainntest-dump", action="store_true", help="Dump training and testing data to files")
     parser.add_argument("--auto-stop-trace", action="store_true", help="Automatically stop tracing after 5 seconds of no new target processes")
     args = parser.parse_args()
@@ -834,6 +831,17 @@ if __name__ == "__main__":
     if args.trainntest_dump:
         logging.info("Model training results will synchronously dumped to trainntest.log.")
         config.TRAINNTEST_DUMP = True
+    # set model training parameters
+    if args.window_size == -1:
+        logging.info(f"Using default window size: {config.WINDOW_SIZE}")
+    else:
+        config.WINDOW_SIZE = args.window_size
+        logging.info(f"Using customized window size: {config.WINDOW_SIZE}")
+    if args.random_free_n_factor == -1:
+        logging.info(f"Using default random free n factor: {config.RANDOM_FREE_N_FACTOR}")
+    else:
+        config.RANDOM_FREE_N_FACTOR = args.random_free_n_factor
+        logging.info(f"Using customized random free n factor: {config.RANDOM_FREE_N_FACTOR}")
 
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf, args,))

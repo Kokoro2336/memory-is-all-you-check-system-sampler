@@ -97,7 +97,13 @@ def extract_instantaneous_features(pid, current_epoch):
     
     return features
 
+has_print_window_size = False
 def extract_window_features(pid, current_epoch, window_size=WINDOW_SIZE):
+    global has_print_window_size
+    if not has_print_window_size:
+        logging.info(f"Extracting window features with window size: {window_size}")
+        has_print_window_size = True
+
     try:
         # record the current window size
         BEST_PARAMETERS['window_size'] = window_size
@@ -288,12 +294,12 @@ def calculate_outlier_score(value, all_values):
     return min(z_score / 3.0, 1.0)  # 归一化到[0,1]
 
 # extract features of the current state
-def extract_final_features(pid, current_epoch):
+def extract_final_features(pid, current_epoch, window_size=WINDOW_SIZE):
     # 1. 即时特征 - 当前epoch
     instantaneous_features = extract_instantaneous_features(pid, current_epoch)
     
     # 2. 滑动窗口特征 - 最近5个epoch
-    window_features = extract_window_features(pid, current_epoch)
+    window_features = extract_window_features(pid, current_epoch, window_size)
 
     # 合并所有特征
     all_features = {
@@ -393,7 +399,7 @@ def extract_junior_features_run_time(process_alloc_events: list, window_size=WIN
         logging.exception("Error in extract_junior_features")
         return None
 
-def extract_features(pid, current_epoch):
+def extract_features(pid, current_epoch, window_size=WINDOW_SIZE):
     """
     处理分配事件并提取特征的简化接口
     
@@ -406,7 +412,7 @@ def extract_features(pid, current_epoch):
     """
     try:
         # 提取特征
-        features = extract_final_features(pid, current_epoch)
+        features = extract_final_features(pid, current_epoch, window_size)
 
         # 存储到final_features结构中
         with final_features_lock:

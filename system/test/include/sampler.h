@@ -79,6 +79,9 @@ struct alloc_ctx {
                             auto_lsan_check();  \
                         }
 
+/** define attribute constructor */
+void init_component() __attribute__((constructor));
+
 #endif /* _BPF_SAMPLER_INTERNAL_ */
 
 

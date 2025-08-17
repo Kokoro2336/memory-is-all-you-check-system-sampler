@@ -58,6 +58,8 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
         if (dest_region && dest_region->is<MemoryRegion::Kind::Global>()) {
             // 如果store的是全局变量
             markEscaping(dest_region);
+            if (!src_sym)
+                continue;
             if (src_sym->is<LocSymExpr>()) {
                 // 如果是指针，标记其区域为逃逸
                 auto loc_sym = std::static_pointer_cast<LocSymExpr>(src_sym);
@@ -82,7 +84,7 @@ void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
     // 3. 递归标记所有内存区域
     std::unordered_map<MemoryRegionPtr, std::vector<MemoryRegionPtr>>
         subregion_map;
-    // 构建子区域map来获得高校的子区域查询
+    // 构建子区域map来获得高效的子区域查询
     for (const auto& [mem, sym] : store_.getMap()) {
         if (sym && sym->is<LocSymExpr>()) {
             auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);

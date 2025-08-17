@@ -17,11 +17,13 @@ namespace {
 std::unordered_set<Error> cares_errors = {
     Error::DoubleFree, Error::HeapOverflow, Error::UseAfterFree,
     Error::InvalidFree, Error::MemoryLeak};
-std::map<std::string, Error> error_map = {{"DoubleFree", Error::DoubleFree},
-                                          {"HeapOverflow", Error::HeapOverflow},
-                                          {"UseAfterFree", Error::UseAfterFree},
-                                          {"InvalidFree", Error::InvalidFree},
-                                          {"MemoryLeak", Error::MemoryLeak}};
+std::map<std::string, Error> error_map = {
+    {"DoubleFree", Error::DoubleFree},
+    {"NullPtrDereference", Error::NullPtrDereference},
+    {"HeapOverflow", Error::HeapOverflow},
+    {"UseAfterFree", Error::UseAfterFree},
+    {"InvalidFree", Error::InvalidFree},
+    {"MemoryLeak", Error::MemoryLeak}};
 // 元数据类型
 struct Metadata {
     MetadataType type = MetadataType::Safe;  // 元数据类型
@@ -165,6 +167,11 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
     auto state_opt = StateManager.getInstructionState(i);
 
     if (!state_opt.has_value()) {
+        i->setMetadata(
+            "nosanitize",
+            llvm::MDNode::get(
+                ctx, llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
+                         llvm::Type::getInt32Ty(ctx), 1))));
         return;  // No state, no metadata based on this logic
     }
 
@@ -180,6 +187,11 @@ void Analyzer::addMetadataToInstruction(llvm::Instruction* i,
 
     if (type == MetadataType::Safe) {
         // 如果是安全的，就不添加元数据
+        i->setMetadata(
+            "nosanitize",
+            llvm::MDNode::get(
+                ctx, llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
+                         llvm::Type::getInt32Ty(ctx), 1))));
         return;
     }
 

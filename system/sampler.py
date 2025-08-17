@@ -13,6 +13,7 @@ from config import *
 import threading
 import pandas as pd
 import traceback
+import argparse
 
 # stop signal for threads
 stop_signal = threading.Event()
@@ -25,7 +26,7 @@ mem_state = []
 # raw binary alloc event data's list
 raw_alloc_events = {}           # pid -> queue of raw alloc events
 # model for prediction
-MODEL = load_model()
+MODEL, SCALER = load_model()
 # queue for final_features
 final_features_queue = queue.Queue()
 ## lock for lsan_results
@@ -420,7 +421,7 @@ class MemBlock:
         return f"pid: {self.pid}, size: {self.size}, timestamp: {self.timestamp}, addr: {self.addr}\n"
 
 # trace the allocation events
-def trace_alloc_events(bpf):
+def trace_alloc_events(bpf, args):
     try:
         print("Start tracing and analyzing allocation events...\n")
         logging.info("Start tracing and analyzing allocation events...\n")
@@ -466,10 +467,13 @@ def trace_alloc_events(bpf):
                 # extract instantaneous and window features
                 logging.info(f"提取初级特征完成，PID: {pid}, Epoch数量：{len(junior_features[pid].keys())}，开始提取最终特征...")
                 current_final_features = extract_features_run_time(pid)    # 设置is_runtime=True，表示这是运行时提取，不需要提取leak bytes
-                logging.info(current_final_features)
+                # logging.info(current_final_features)
                 # put final features into queue
                 logging.info(f"提取最终特征完成，PID: {pid}, Epoch数量：{len(junior_features[pid].keys())}，插入到最终特征Queue中...")
                 final_features_queue.put((pid, current_final_features))
+                if args.sync_send_signal:
+                    # 如果是同步发送信号，则直接发送信号
+                    sending_signal(pid)
 
             time.sleep(0.08) # 取样周期：约80ms
             
@@ -484,7 +488,7 @@ def trace_alloc_events(bpf):
     return
 
 check_info = {} # pid -> check_info: {'check_times': int, 'leak_times': int}
-def model_analyzing():
+def model_analyzing(args):
     """模型分析入口函数"""
     while not stop_signal.is_set():
         try:
@@ -499,8 +503,11 @@ def model_analyzing():
 
             current_feature_vector = [current_final_features.get(feature_name, 0) for feature_name in ALL_FEATURE_NAMES]
             df = pd.DataFrame([current_feature_vector], columns=ALL_FEATURE_NAMES)
+
+            # 标准化处理
+            scaled_features = SCALER.transform(df)
             # 进行模型分析
-            result = MODEL.predict([current_feature_vector])
+            result = MODEL.predict(scaled_features)
 
             # update check_info
             if pid not in check_info.keys():
@@ -510,7 +517,8 @@ def model_analyzing():
             if bool(result[0]):
                 check_info[pid]['leak_times'] += 1
                 logging.info(f"检测到内存泄漏，向进程 {pid} 发送信号...")
-                sending_signal(pid)
+                # if not args.sync_send_signal:
+                #     sending_signal(pid)
 
             logging.info(f"Model prediction for PID {pid}: {bool(result[0])}")
 
@@ -599,12 +607,17 @@ if __name__ == "__main__":
         traceback.print_exc()
         sys.exit(1)
 
+    parser = argparse.ArgumentParser(description="Sampler for memory leak detection using BPF and LSAN")
+    parser.add_argument("--sync-send-signal", action="store_true",
+                        help="Synchronously send LSAN check signal to target processes in every loop of trace_alloc_events")
+    args = parser.parse_args()
+
     # create threads for polling and tracing
     t1 = threading.Thread(target=polling_target, args=(bpf,))
-    t2 = threading.Thread(target=trace_alloc_events, args=(bpf,))
+    t2 = threading.Thread(target=trace_alloc_events, args=(bpf, args))
     t3 = threading.Thread(target=polling_lsan_output_map, args=(bpf,))
     t4 = threading.Thread(target=perf_buffer_poll_thread, args=(bpf,))
-    t5 = threading.Thread(target=model_analyzing, args=())
+    t5 = threading.Thread(target=model_analyzing, args=(args,))
 
     # start the threads
     t1.start()
@@ -615,8 +628,8 @@ if __name__ == "__main__":
 
     def handle_sigint(signum, frame):
         stop_signal.set()
-        logging.info("Received SIGINT (Ctrl+C), cleaning up...")
-        print("Received SIGINT (Ctrl+C), cleaning up...")
+        logging.info("Received SIGINT (Ctrl+C), Stop tracing...")
+        print("Received SIGINT (Ctrl+C), Stop tracing...")
 
     signal.signal(signal.SIGINT, handle_sigint)
     while not stop_signal.is_set():

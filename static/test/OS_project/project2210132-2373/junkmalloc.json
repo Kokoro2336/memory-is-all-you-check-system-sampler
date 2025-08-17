@@ -1,0 +1,378 @@
+{
+    "get_1": {
+        "function_name": "get_1",
+        "issues": [
+            {
+                "execution_count": 3391,
+                "instruction": "  %19 = load i8, ptr %18, align 1, !dbg !242 // junkmalloc.c:1706",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "odd_write",
+                            "  call void @odd_init(ptr noundef %20, i64 noundef %21), !dbg !241 // junkmalloc.c:1728",
+                            "  %8 = call signext i8 @get_1(ptr noundef %6, i64 noundef %7), !dbg !226 // junkmalloc.c:1714"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "odd_write",
+                            "  call void @odd_init(ptr noundef %20, i64 noundef %21), !dbg !241 // junkmalloc.c:1728",
+                            "  %17 = call signext i8 @get_1(ptr noundef %15, i64 noundef %16), !dbg !236 // junkmalloc.c:1715"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "odd_read",
+                            "  %17 = call signext i8 @get_1(ptr noundef %15, i64 noundef %16), !dbg !232 // junkmalloc.c:1732"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "odd_read",
+                            "  %34 = call signext i8 @get_1(ptr noundef %32, i64 noundef %33), !dbg !247 // junkmalloc.c:1733"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "_1cnt = (_1cnt + __builtin_popcount(*cur_addr)) & 1;"
+            }
+        ],
+        "source_code": "static inline char get_1(void* ptr, size_t size) {\n    char* cur_addr;\n    char _1cnt = 0;\n    for (size_t i = 0; i < size; i++) {\n        cur_addr = (char*)ptr + i;\n        _1cnt = (_1cnt + __builtin_popcount(*cur_addr)) & 1;\n    }\n    return _1cnt;\n"
+    },
+    "junk_read": {
+        "function_name": "junk_read",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %7, ptr align 1 %8, i64 %9, i1 false), !dbg !227 // junkmalloc.c:1639",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(tar, source, size);"
+            }
+        ],
+        "source_code": "size_t junk_read(void* tar, void* source, size_t size) {\n    memcpy(tar, source, size);\n    return size;\n"
+    },
+    "junk_write": {
+        "function_name": "junk_write",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %7, ptr align 1 %8, i64 %9, i1 false), !dbg !227 // junkmalloc.c:1633",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr, source, size);"
+            }
+        ],
+        "source_code": "inline size_t junk_write(void* ptr, void* source, size_t size) {\n    memcpy(ptr, source, size);\n    return size;\n"
+    },
+    "large_free": {
+        "function_name": "large_free",
+        "issues": [
+            {
+                "execution_count": 6,
+                "instruction": "  %10 = load i64, ptr %9, align 8, !dbg !227 // junkmalloc.c:1613",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_realloc",
+                            "  %21 = call ptr @junk_free(ptr noundef %20), !dbg !236 // junkmalloc.c:1148",
+                            "  %18 = call ptr @large_free(ptr noundef %17), !dbg !234 // junkmalloc.c:1209"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "junk_realloc",
+                            "  %48 = call ptr @junk_free(ptr noundef %47), !dbg !267 // junkmalloc.c:1159",
+                            "  %18 = call ptr @large_free(ptr noundef %17), !dbg !234 // junkmalloc.c:1209"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "u_int64_t size = *(u_int64_t*)start;"
+            }
+        ],
+        "source_code": "static void* large_free(void* ptr) {\n#ifdef DEBUG\n    printf(\"--------large_free-------\\n\");\n#endif\n    void* start = ptr - sizeof(u_int64_t);\n    u_int64_t size = *(u_int64_t*)start;\n    int res = OS_free(start, size + sizeof(u_int64_t));\n#ifdef DEBUG\n    printf(\"OS_free res : %d\\n\", res);\n#endif\n}\n"
+    },
+    "odd_init": {
+        "function_name": "odd_init",
+        "issues": [
+            {
+                "execution_count": 61,
+                "instruction": "  store i8 %8, ptr %11, align 1, !dbg !230 // junkmalloc.c:1714",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "odd_write",
+                            "  call void @odd_init(ptr noundef %20, i64 noundef %21), !dbg !241 // junkmalloc.c:1728"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*(char*)(addr + size) = get_1(addr, size);"
+            },
+            {
+                "execution_count": 57,
+                "instruction": "  store i8 %17, ptr %22, align 1, !dbg !242 // junkmalloc.c:1715",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "odd_write",
+                            "  call void @odd_init(ptr noundef %20, i64 noundef %21), !dbg !241 // junkmalloc.c:1728"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*(char*)(addr + (size << 1) + 1) = get_1(addr + size + 1, size);"
+            }
+        ],
+        "source_code": "static inline void odd_init(void* addr, size_t size) {\n    char* cur_addr;\n    *(char*)(addr + size) = get_1(addr, size);\n    *(char*)(addr + (size << 1) + 1) = get_1(addr + size + 1, size);\n}\n"
+    },
+    "odd_read": {
+        "function_name": "odd_read",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  %13 = load i8, ptr %12, align 1, !dbg !229 // junkmalloc.c:1732",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "char res1 = *(source + size) == get_1(source, size);"
+            },
+            {
+                "execution_count": 55,
+                "instruction": "  %27 = load i8, ptr %26, align 1, !dbg !241 // junkmalloc.c:1733",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "char res2 = *(source + (size << 1) + 1) == get_1(source + size + 1, size);"
+            },
+            {
+                "execution_count": 54,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %55, ptr align 1 %56, i64 %57, i1 false), !dbg !264 // junkmalloc.c:1741",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(tar, source, size);"
+            },
+            {
+                "execution_count": 54,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %67, ptr align 1 %71, i64 %72, i1 false), !dbg !278 // junkmalloc.c:1746",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(source, source + size + 1, size);"
+            },
+            {
+                "execution_count": 54,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %84, ptr align 1 %85, i64 %86, i1 false), !dbg !291 // junkmalloc.c:1750",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(source + size + 1, source, size);"
+            },
+            {
+                "execution_count": 108,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %88, ptr align 1 %89, i64 %90, i1 false), !dbg !296 // junkmalloc.c:1752",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(tar, source, size);"
+            }
+        ],
+        "source_code": "size_t odd_read(char* tar, char* source, size_t size) {\n    char res1 = *(source + size) == get_1(source, size);\n    char res2 = *(source + (size << 1) + 1) == get_1(source + size + 1, size);\n    // 都发生错误\n    if (!res1 && !res2) {\n        printf(\"the error can't be fixed!\\n\");\n        return 0;\n    }\n    // 两个都正确\n    if (res1 && res2) {\n        memcpy(tar, source, size);\n        return size;\n    }\n    // 2正确\n    if (!res1 && res2) {\n        memcpy(source, source + size + 1, size);\n    }\n    // 1正确\n    if (res1 && !res2) {\n        memcpy(source + size + 1, source, size);\n    }\n    memcpy(tar, source, size);\n    return size;\n}\n"
+    },
+    "odd_write": {
+        "function_name": "odd_write",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %11, ptr align 1 %12, i64 %13, i1 false), !dbg !231 // junkmalloc.c:1726",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr, source, size);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %17, ptr align 1 %18, i64 %19, i1 false), !dbg !238 // junkmalloc.c:1727",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr + size + 1, source, size);"
+            }
+        ],
+        "source_code": "size_t odd_write(char* ptr, char* source, size_t size) {\n    page_header_t* page_header = page2header((void*)ptr);\n    memcpy(ptr, source, size);\n    memcpy(ptr + size + 1, source, size);\n    odd_init(ptr, size);\n}\n"
+    },
+    "triple_read": {
+        "function_name": "triple_read",
+        "issues": [
+            {
+                "execution_count": 6,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %74, ptr align 1 %75, i64 %76, i1 false), !dbg !315 // junkmalloc.c:1684",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(tar, source, size);"
+            },
+            {
+                "execution_count": 2,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %86, ptr align 1 %87, i64 %88, i1 false), !dbg !330 // junkmalloc.c:1691",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr_2, source, size);"
+            },
+            {
+                "execution_count": 8,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %93, ptr align 1 %94, i64 %95, i1 false), !dbg !339 // junkmalloc.c:1693",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr_1, source, size);"
+            },
+            {
+                "execution_count": 8,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %97, ptr align 1 %98, i64 %99, i1 false), !dbg !345 // junkmalloc.c:1695",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(source, ptr_1, size);"
+            },
+            {
+                "execution_count": 18,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %102, ptr align 1 %103, i64 %104, i1 false), !dbg !349 // junkmalloc.c:1697",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(tar, source, size);"
+            }
+        ],
+        "source_code": "size_t triple_read(char* tar, char* source, size_t size) {\n    page_header_t* page_header = page2header((void*)source);\n    void* ptr_1 = source + size;\n    void* ptr_2 = source + (size << 1);\n    int cmp_res[3] = {0, 0, 0};\n    if (!memcmp(source, ptr_1, size)) {  // 0与1对比，内容相同置为1\n        cmp_res[0] = 1;\n    }\n    if (!memcmp(source, ptr_2, size)) {  // 0与2对比，内容相同置为1\n        cmp_res[1] = 1;\n    }\n    if (!memcmp(ptr_1, ptr_2, size)) {  // 1与2对比，内容相同置为1\n        cmp_res[2] = 1;\n    }\n    int flag = 0;    // 不同bit出现次数计数器\n    int index = -1;  // index指向三次比较中两块都相同的一次比较\n    for (int i = 0; i < 3; i++) {\n        if (cmp_res[i] == 1) {\n            index = i;\n            flag++;\n        }\n    }\n    // 错误超过1bit，不可恢复\n    if (flag < 1) {\n        printf(\"the error can't be fixed!\\n\");\n        return 0;\n    }\n\n    if (flag == 3) {\n        memcpy(tar, source, size);\n        return size;\n    }\n    if (index == -1) {\n        return 0;\n    }\n    if (index == 0) {  // 0与1 相同，说明第2块发生翻转，用0的内容覆盖2\n        memcpy(ptr_2, source, size);\n    } else if (index == 1) {  // 0与2 相同，说明第1块发生翻转，用0的内容覆盖1\n        memcpy(ptr_1, source, size);\n    } else {  // 1与2 相同，说明第0块发生翻转，用1的内容覆盖0\n        memcpy(source, ptr_1, size);\n    }\n    memcpy(tar, source, size);\n    return size;\n}\n"
+    },
+    "triple_write": {
+        "function_name": "triple_write",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %11, ptr align 1 %12, i64 %13, i1 false), !dbg !231 // junkmalloc.c:1650",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr, source, size);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %16, ptr align 1 %17, i64 %18, i1 false), !dbg !237 // junkmalloc.c:1651",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr + size, source, size);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %22, ptr align 1 %23, i64 %24, i1 false), !dbg !244 // junkmalloc.c:1652",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "junk_spool_create"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "memcpy(ptr + (size << 1), source, size);"
+            }
+        ],
+        "source_code": "size_t triple_write(char* ptr, char* source, size_t size) {\n    page_header_t* page_header = page2header((void*)ptr);\n    memcpy(ptr, source, size);\n    memcpy(ptr + size, source, size);\n    memcpy(ptr + (size << 1), source, size);\n}\n"
+    }
+}

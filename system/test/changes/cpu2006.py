@@ -135,17 +135,20 @@ def generate_custom_makefile(makefile_path, benchmark_info, output_dir, enable_l
             cflags = f"-O2 -g -fno-strict-aliasing -std=c89 -I. -I{include_path} -DSPEC_CPU"
         # 403.gcc 需要特殊的编译标志来解决兼容性问题
         elif benchmark_info['benchnum'] == '403':
-            cflags = f"-O2 -g -fno-strict-aliasing -std=gnu89 -I. -I{include_path} -DSPEC_CPU"
-            # 只使用SPEC允许的portability flags
+            # Correct flags for SPEC CPU2006 403.gcc
+            cflags = f"-O1 -g -fno-strict-aliasing -std=gnu89 -I. -I{include_path} -DSPEC_CPU"
+            # Portability flags from SPEC documentation
             cflags += " -DHOST_WORDS_BIG_ENDIAN=0"
-            # 添加SPEC_CPU_LINUX portability flag以指示Linux系统
             cflags += " -DSPEC_CPU_LINUX"
-            # 禁用一些可能导致内部错误的GCC特性
+            cflags += " -DPOSIX"
+            cflags += " -DSPEC_CPU_HAVE_BOOL"
+            cflags += " -DSPEC_CPU_NEED_ALLOCA_H"
+            # Mandatory flag
+            cflags += " -I."
+            # Other recommended flags
             cflags += " -Wno-implicit-function-declaration -Wno-return-type"
             cflags += " -Wno-format -Wno-unused-variable -Wno-unused-but-set-variable"
             cflags += " -fno-builtin -fno-aggressive-loop-optimizations"
-            # 减少优化级别以避免内部编译器错误
-            cflags = cflags.replace("-O2", "-O1")
         else:
             cflags = f"-O2 -g -fno-strict-aliasing -std=c99 -I. -I{include_path} -DSPEC_CPU"
     
