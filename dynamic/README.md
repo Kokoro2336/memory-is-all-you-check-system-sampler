@@ -9,6 +9,14 @@ llvm-project/llvm/include/llvm/Transforms/Instrumentation/AddressSanitizerCommon
 llvm-project/llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp
 llvm-project/compiler-rt/lib/asan/asan_rtl.cpp
 llvm-project/compiler-rt/lib/asan/asan_interface_internal.h
+CmakeLists.txt
+```
+添加文件
+
+```shell
+llvm-project/llvm/lib/Transforms/Instrumentation/LoopInstCategory.cpp
+llvm-project/llvm/lib/Transforms/Instrumentation/Slice.cpp
+llvm-project/llvm/lib/Transforms/Instrumentation/Util.cpp
 ```
 
 将原有文件替换后重新编译llvm-project
