@@ -562,22 +562,22 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
   ```shell
 > python ../../../scripts/llm_filter.py --function_name TIFFAppendToStrip --stack libtiff.json
   
-  --- Analyzing function: TIFFAppendToStrip ---
+--- Analyzing function: TIFFAppendToStrip ---
 
   Issue #1: if (td->td_stripoffset_p[strip] == 0 || tif->tif_curoff == 0)
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The condition checks if the strip offset is zero or the current offset is zero. If either is true, it proceeds without checking the strip index bounds, potentially leading to a heap overflow if 'strip' is out of bounds.
+  Reasoning: The condition checks if 'td->td_stripoffset_p[strip]' is 0 or 'tif->tif_curoff' is 0. If 'strip' is out of bounds, it could lead to a heap overflow. Given that 'strip' is passed as a parameter, an attacker could provide a value that exceeds the array bounds.
 
   Issue #2: if (td->td_stripbytecount_p[strip] != 0 &&
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The condition checks if the strip byte count is not zero without first verifying the strip index is within bounds, which could lead to accessing memory outside the allocated heap if 'strip' is invalid.
+  Reasoning: Similar to issue #1, accessing 'td->td_stripbytecount_p[strip]' without bounds checking on 'strip' could lead to a heap overflow if 'strip' is out of bounds.
 
   Issue #3: td->td_stripoffset_p[strip] != 0 &&
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: Similar to issue #2, this condition checks the strip offset without bounds checking on 'strip', risking a heap overflow if 'strip' is out of bounds.
+  Reasoning: Accessing 'td->td_stripoffset_p[strip]' without bounds checking on 'strip' could lead to a heap overflow if 'strip' is out of bounds.
   ```
 
 
@@ -591,14 +591,19 @@ Adding call stack information to the prompt.
 --- Analyzing function: triple_read ---
 
   Issue #1: memcpy(tar, source, size);
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The function 'triple_read' copies 'size' bytes from 'source' to 'tar' without checking if 'tar' has enough allocated memory. If 'tar' is not allocated with sufficient memory, a heap overflow can occur.
+  Reasoning: The function 'triple_read' copies 'size' bytes from 'source' to 'tar' without checking if 'tar' has enough allocated memory. If 'size' exceeds the allocated memory for 'tar', a heap overflow occurs. This can happen if the function is called with a 'size' larger than the memory allocated for 'tar'.
 
   Issue #2: memcpy(ptr_2, source, size);
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The function copies 'size' bytes from 'source' to 'ptr_2' (which is 'source + (size << 1)') without verifying if 'ptr_2' is within the bounds of allocated memory for 'source'. This can lead to a heap overflow if 'source' is not allocated with enough memory to accommodate the operation.
+  Reasoning: Similar to issue #1, copying 'size' bytes from 'source' to 'ptr_2' without bounds checking can lead to a heap overflow if 'ptr_2' plus 'size' exceeds allocated memory. This scenario is feasible if 'size' is inappropriately large or 'ptr_2' is not properly allocated.
+
+  Issue #3: memcpy(ptr_1, source, size);
+  Verdict: PATH EXISTS
+  Confidence: High
+  Reasoning: Copying 'size' bytes from 'source' to 'ptr_1' without verifying the bounds of 'ptr_1' can cause a heap overflow. This is possible under the same conditions as issues #1 and #2, where 'size' is too large or memory allocation is insufficient.
   
   ```
 
@@ -674,7 +679,7 @@ Good samples (should NOT detect errors):
 
 由上表所示，MIAYC动态检测器相对原版Asan的插桩减少量达到了*80%*，而精度损失几乎只有*5%*，甚至在CWE401(内存泄漏)的测试集中，精度比原版Asan还要高。
 
-详细测试请参考[决赛动态测试文档](doc/MIAYC-dynamic测试文档.md)。
+详细测试请参考[决赛动态测试文档](doc/MIAYC-dynamic决赛测试文档.md)。
 
 #### 4.2.2 SPEC Benchmark
 
