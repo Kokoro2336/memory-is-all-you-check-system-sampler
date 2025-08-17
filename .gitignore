@@ -8,7 +8,9 @@ main
 static/bin
 OSProject248
 miayc
-miayc_*
+miayc_DFS
+miayc_BFS
+miayc_MPC
 logs
 *.log
 psw

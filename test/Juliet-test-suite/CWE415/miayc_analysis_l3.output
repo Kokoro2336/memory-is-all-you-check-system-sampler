@@ -1,0 +1,45 @@
+Using 8 parallel threads for analysis.
+--- Full Scan Mode ---
+Found 380 IR files to analyze, starting with up to 8 threads...
+Passing extra arguments to miayc: -e DoubleFree -l 3
+
+--- MI-AYC Analysis Evaluation Report ---
+
+Total files analyzed: 380
+  - 'bad' files (should report errors): 190
+  - 'good' files (should not report errors): 190
+
+--- Confusion Matrix ---
+  - True Positives (TP):  190 (Correctly identified 'bad' files)
+  - False Positives (FP):    0 (Incorrectly identified 'good' files as 'bad')
+  - True Negatives (TN):  190 (Correctly ignored 'good' files)
+  - False Negatives (FN):    0 (Failed to identify 'bad' files)
+
+--- Performance Metrics ---
+  - Accuracy:  100.00%
+  - Precision: 100.00%
+  - Recall:    100.00%
+  - F1-Score:  1.0000
+	Command being timed: "python3 ./analysis_miayc_report.py -j 8 juliet-test-suite-c/bin/CWE415/ir -e DoubleFree -l 3"
+	User time (seconds): 4.58
+	System time (seconds): 4.94
+	Percent of CPU this job got: 705%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.35
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 41400
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 5
+	Minor (reclaiming a frame) page faults: 1022532
+	Voluntary context switches: 11023
+	Involuntary context switches: 4431
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

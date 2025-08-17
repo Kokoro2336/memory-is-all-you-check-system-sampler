@@ -911,7 +911,7 @@ Sampler输出日志如下：
 由于功能展示视频较大，只能在此展示压缩过码率与分辨率的视频：(可能需要加载一会)
 <video src="video/决赛MIAYC功能展示_Compressed.mp4"></video>
 
-原版未压缩视频请通过以下链接下载：[MIAYC功能展示原版](https://pan.baidu.com/s/1iwAqZqyhgU7gq2Jaau4xvA?pwd=1145)
+原版未压缩视频请通过以下链接下载：[MIAYC决赛功能展示视频](https://pan.baidu.com/s/1iwAqZqyhgU7gq2Jaau4xvA?pwd=1145)
 ## 七、项目文档
 
 ### 1. **文档PDF**
