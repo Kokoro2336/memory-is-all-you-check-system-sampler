@@ -89,49 +89,46 @@ PARAMS_COMBINATIONS = {
 它们涵盖了所有可能训练出优质模型的参数组合，共包含了三个参数：
 - *`n_factor`*: 随机`free()`的N因子。我们通过替换目标中的`free()`函数来*人为制造*内存泄漏，获取足够多的泄漏数据。
 - *`milc_hmmer_ratio`*: 我们使用了SPEC中如下testbench的内存数据作为训练集: 
-  #three-line-table(
-    columns: (1fr, 2fr),
-    headers: ([*测试集*], [*程序功能*]),
-    data: (
-      [433.milc],[用于在MIMD上模拟四维SU(3)晶格规范理论],
-      [456.hmmer],[使用HMMS基因识别方法进行基因序列搜索],
-    ),
-    caption: [SPEC测试用例],
-  )
+
+  | *测试集*  | *程序功能*                            |
+  | --------- | ------------------------------------- |
+  | 433.milc  | 用于在MIMD上模拟四维SU(3)晶格规范理论 |
+  | 456.hmmer | 使用HMMS基因识别方法进行基因序列搜索  |
+
   由于两个程序的内存_分配模式和程序规模_差别较大，我们需要按照*一定比例*运行两个程序产生数据集，以保证*True和False标签的均衡*。
 - *`window_size`*: 特征提取使用的*滑动窗口大小*，影响到最终特征的*时序性*。
 
-#### 测试结果
+###### 测试结果
 我们根据`n_factor`分组，绘制出了模型的训练效果对比图：
 ![](../image/system/metrics_comparison.png)
 
-从图中可以看出，三个不同的`n_factor`均表现出优良的训练效果，整体指标在*0.9*左右浮动。这说明我们的特征工程*可靠性极强*，能够*稳定*训练出高精度的模型。
+从图中可以看出，三个不同的`n_factor`均表现出优良的训练效果，所有指标均稳定位于*0.9*以上。这说明我们的特征工程*可靠性极强*，能够*稳定*训练出高精度的模型。
 
-其中`n_factor == 16`训练效果最佳，五个指标平均数值均在*0.9*以上。
+其中`n_factor == 16`训练效果最佳，五个指标平均数值均在*0.91*以上。
 
 
 同时，为了能够*直观展现*模型的分析效果，我们截取部分epoch绘制了模型预测行为的趋势图:
-![](../image/system/prediction_actual_leak_comp_1.png),
-![](../image/system/prediction_actual_leak_comp_2.png),
-![](../image/system/prediction_actual_leak_comp_3.png),
+![](../image/system/prediction_actual_leak_comp_1.png)
+![](../image/system/prediction_actual_leak_comp_2.png)
+![](../image/system/prediction_actual_leak_comp_3.png)
 
 在我们训练过的所有模型中，精度最佳的为：
-| **Metrics** | **precision** | **recall** | **f1-score** | **support** |
-| - | - | - | - | - |
-| False | 0.9280 | 0.9495 | 0.9386 | 733.0000 
-| True | 0.9411 | 0.9163 | 0.9285 | 645.0000  
-| macro avg | 0.9345 | 0.9329 | 0.9336 | 1378.0000   
-| weighted avg | 0.9341 | 0.9340 | 0.9339 | 1378.0000 
-| **accuracy** |  |  |  | **0.9340** |
+| Metrics | precision | recall | f1-score | support |
+| ------- | --------- | ------ | -------- | ------- |
+| False | 0.9299 | 0.9381 | 0.9340 | 679 | 
+| True | 0.9468 | 0.9397 | 0.9433 | 796 |
+| macro avg | 0.9384 | 0.9389 | 0.9386 | 1475 | 
+| weighted avg | 0.9391 | 0.9390 | 0.9390 | 1475 |
+| accuracy |  |  |  | **0.9390** |
 
 该模型参数组合为：
 ```shell 
-MILC_HMMER_RATIO: 6
+MILC_HMMER_RATIO: 8
 窗口大小: 7
 随机释放N因子: 16
 ```
 
-由表可知训练精度高达*0.9340*，几乎不会出现*漏判或者误判*。
+由表可知训练精度高达*0.9390*，几乎不会出现*漏判或者误判*。
 
 ### 实际部署效果
 运行如下命令：
