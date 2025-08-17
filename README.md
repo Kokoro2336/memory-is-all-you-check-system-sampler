@@ -762,33 +762,33 @@ PARAMS_COMBINATIONS = {
 我们根据`n_factor`分组，绘制出了模型的训练效果对比图：
 ![](image/system/metrics_comparison.png)
 
-从图中可以看出，三个不同的`n_factor`均表现出优良的训练效果，整体指标在*0.9*左右浮动。这说明我们的特征工程*可靠性极强*，能够*稳定*训练出高精度的模型。
+从图中可以看出，三个不同的`n_factor`均表现出优良的训练效果，所有指标均稳定位于*0.9*以上。这说明我们的特征工程*可靠性极强*，能够*稳定*训练出高精度的模型。
 
-其中`n_factor == 16`训练效果最佳，五个指标平均数值均在*0.9*以上。
+其中`n_factor == 16`训练效果最佳，五个指标平均数值均在*0.91*以上。
 
 
 同时，为了能够*直观展现*模型的分析效果，我们截取部分epoch绘制了模型预测行为的趋势图:
-![](image/system/prediction_actual_leak_comp_1.png),
-![](image/system/prediction_actual_leak_comp_2.png),
-![](image/system/prediction_actual_leak_comp_3.png),
+![](image/system/prediction_actual_leak_comp_1.png)
+![](image/system/prediction_actual_leak_comp_2.png)
+![](image/system/prediction_actual_leak_comp_3.png)
 
 在我们训练过的所有模型中，精度最佳的为：
-| **Metrics**  | **precision** | **recall** | **f1-score** | **support** |
-| ------------ | ------------- | ---------- | ------------ | ----------- |
-| False        | 0.9280        | 0.9495     | 0.9386       | 733.0000    |
-| True         | 0.9411        | 0.9163     | 0.9285       | 645.0000    |
-| macro avg    | 0.9345        | 0.9329     | 0.9336       | 1378.0000   |
-| weighted avg | 0.9341        | 0.9340     | 0.9339       | 1378.0000   |
-| **accuracy** |               |            |              | **0.9340**  |
+| Metrics | precision | recall | f1-score | support |
+| ------- | --------- | ------ | -------- | ------- |
+| False | 0.9299 | 0.9381 | 0.9340 | 679 | 
+| True | 0.9468 | 0.9397 | 0.9433 | 796 |
+| macro avg | 0.9384 | 0.9389 | 0.9386 | 1475 | 
+| weighted avg | 0.9391 | 0.9390 | 0.9390 | 1475 |
+| accuracy |  |  |  | **0.9390** |
 
 该模型参数组合为：
 ```shell 
-MILC_HMMER_RATIO: 6
+MILC_HMMER_RATIO: 8
 窗口大小: 7
 随机释放N因子: 16
 ```
 
-由表可知训练精度高达*0.9340*，几乎不会出现*漏判或者误判*。
+由表可知训练精度高达*0.9390*，几乎不会出现*漏判或者误判*。
 
 #### 实际部署功能展示
 ```shell
@@ -932,7 +932,7 @@ Sampler输出日志如下：
    核心概念源自论文[#cite(<MemLeak2017>)]的内存管理模型
 
 2. **eBPF实现**  
-   探针开发参考[<span style="color:blue">eBPF Tutorial</span>](https://eunomia.dev/zh/tutorials/)的实践指南
+   探针开发参考[eBPF Tutorial](https://eunomia.dev/zh/tutorials/)的实践指南
 
 ### 8.4 参考文献
 
@@ -942,50 +942,74 @@ Sampler输出日志如下：
 
 ```bash
 .
-├── CMakeLists.txt # 项目根CMake配置文件
-├── doc # 文档目录
+├── doc
 │   ├── 调研概要.md
 │   ├── 环境配置.md
 │   ├── 进度同步.md
 │   ├── 项目分工.md
-│   ├── 项目遇到的困难.md
 │   ├── 项目收获.md
-│   ├── MIAYC-dynamic开发文档.md
+│   ├── 项目遇到的困难.md
 │   ├── MIAYC-dynamic测试文档.md
+│   ├── MIAYC-dynamic决赛测试文档.md
+│   ├── MIAYC-dynamic决赛开发文档.md
+│   ├── MIAYC-dynamic开发文档.md
+│   ├── MIAYC-sampler测试文档.md
+│   ├── MIAYC-sampler开发文档.md
 │   ├── MIAYC-static测试文档.md
-│   └── MIAYC-static开发文档.md
-├── dynamic # 动态分析模块目录
-│   ├── complile-rt # 动态分析运行时库
-│   ├── README.md # 动态分析模块说明文件
-│   ├── src # 动态分析核心代码目录
-│   └── test # 动态分析测试目录
-├── external # 外部依赖目录
+│   ├── MIAYC-static初赛开发文档.md
+│   ├── MIAYC-static决赛测试文档.md
+│   └── MIAYC-static决赛开发文档.md
+├── dynamic
+│   ├── complile-rt
+│   ├── src
+│   ├── test
+│   └── README.md
+├── external
 │   ├── cxxopts
-│   ├── README.md
-│   └── tomlplusplus
-├── image # 图片目录
-│   ├── 0.学校logo.png
-│   ├── 动态架构.png
-│   ├── 静态架构.png
-│   ├── 整体架构.png
-│   ├── src # 图片源文件
-│   ├── static_doc_graphs # 静态开发文档图片
-│   ├── static_performance_graphs # 静态性能测试图片
-│   └── static_test_graphs # 静态测试图片
-├── video # 视频目录
-├── Reference # 参考文献与引用
-├── LICENSE # 许可证文件
-├── MIAYC设计开发文档.pdf # 初赛文档
-├── README.md # 项目说明文件
-├── static # 静态分析模块目录 
+│   ├── json
+│   ├── tomlplusplus
+│   └── README.md
+├── image
+│   ├── dynamic_flowchart
+│   ├── src
+│   ├── static_doc_graphs
+│   ├── static_flowchart
+│   ├── static_performance_graphs
+│   ├── static_test_graphs
+│   └── system
+├── Reference
+│   ├── doc
+│   ├── essay
+│   ├── BibLaTeX.bib
+│   └── README.md
+├── static
+│   ├── include
+│   ├── irtest
+│   ├── scripts
+│   ├── src
+│   ├── test
+│   ├── tools
+│   ├── utils
 │   ├── CMakeLists.txt
-│   ├── include # 静态分析头文件目录
-│   ├── irtest # 静态分析测试用例目录
-│   ├── main.cpp # 静态分析入口文件
+│   ├── example.toml
+│   ├── main.cpp
+│   └── README.md
+├── system                          # 采样器模块目录
+│   ├── log                         # 采样器日志目录
+│   ├── model                       # 模型目录
+│   ├── test                        # 测试目录
+│   ├── config.py
+│   ├── dataproc.py
+│   ├── model.py
 │   ├── README.md
-│   ├── src # 静态分析核心代码目录
-│   ├── test # 静态分析测试目录
-│   └── utils # 静态分析工具类目录
-└── system # 系统采样模块目录
-    └── README.md
+│   ├── sampler.bpf.c
+│   ├── sampler_for_training.py
+│   ├── sampler.py
+│   └── trainntest.py
+├── video
+│   └── MIAYC功能展示_Compressed.mp4
+├── CMakeLists.txt
+├── LICENSE
+├── MIAYC设计开发文档.pdf
+└── README.md
 ```

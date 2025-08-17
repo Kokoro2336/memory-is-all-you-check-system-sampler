@@ -1,0 +1,45 @@
+模型训练日志 - 2025-08-17 12:10:58
+==================================================
+模型类型: LightGBM
+训练样本数: 7372
+特征维度: 16
+训练集大小: 5897
+测试集大小: 1475
+标签统计: {'mean': 0.5397449810092241, 'std': 0.4984178332328975, 'min': 0.0, 'max': 1.0}
+Testbench: ['milc', 'hmmer', 'hmmer', 'hmmer', 'hmmer', 'hmmer', 'hmmer', 'hmmer', 'hmmer']
+窗口大小: 7
+随机释放N因子: 16
+
+评估指标 (表格):
+  accuracy              : 0.9390
+  f1-score_true         : 0.9433
+  f1-score_false        : 0.9340
+
+classification_report (表格):
+            precision   recall      f1-score    support     
+False       0.9299      0.9381      0.9340      679.0000    
+True        0.9468      0.9397      0.9433      796.0000    
+macro avg   0.9384      0.9389      0.9386      1475.0000   
+weighted avg0.9391      0.9390      0.9390      1475.0000   
+accuracy                                        0.9390      
+
+  f1-score_true         : 0.9433
+  f1-score_false        : 0.9340
+
+All Feature Importances:
+  current_size_ratio: 382.0000
+  current_alloc_free_ratio: 323.0000
+  window_alloc_free_ratio: 282.0000
+  memory_trend_in_window: 221.0000
+  free_trend_in_window: 217.0000
+  alloc_volatility_in_window: 210.0000
+  peak_to_ave_allocs_ratio_in_window: 210.0000
+  memory_volatility_in_window: 204.0000
+  window_size_ratio: 199.0000
+  object_trend_in_window: 192.0000
+  alloc_trend_in_window: 184.0000
+  lifetime_free_ratio_in_window: 116.0000
+  peak_to_avg_net_memory_ratio_in_window: 108.0000
+  peak_to_ave_lifetime_free_ratio_in_window: 88.0000
+  positive_net_mem_epochs_ratio_in_window: 33.0000
+  zero_alloc_epochs_ratio_in_window: 31.0000
