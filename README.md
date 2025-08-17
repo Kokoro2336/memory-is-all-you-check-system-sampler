@@ -104,7 +104,7 @@
   - [六、功能展示](#六功能展示)
   - [七、项目文档](#七项目文档)
     - [1. **文档PDF**](#1-文档pdf)
-    - [2. **初赛PPT**](#2-初赛ppt)
+    - [2. **项目PPT**](#2-项目ppt)
     - [3. **项目内容**](#3-项目内容)
     - [4. **静态文档**](#4-静态文档)
     - [5. **动态文档**](#5-动态文档)
@@ -855,17 +855,18 @@ Sampler输出日志如下：
 由于功能展示视频较大，只能在此展示压缩过码率与分辨率的视频：(可能需要加载一会)
 <video src="video/MIAYC功能展示_Compressed.mp4"></video>
 
-原版未压缩视频请通过以下链接下载：[MIAYC功能展示原版](https://pan.baidu.com/s/11_MBVqtxuLe43N5usxv3bg?pwd=1145)
+原版未压缩视频请通过以下链接下载：[MIAYC功能展示原版](https://pan.baidu.com/s/1iwAqZqyhgU7gq2Jaau4xvA?pwd=1145)
 ## 七、项目文档
 
 ### 1. **文档PDF**
 
 [MIAYC初赛文档](MIAYC设计开发文档.pdf)
+
 [MIAYC决赛文档](MIAYC决赛设计开发文档.pdf)
 
-### 2. **初赛PPT**
+### 2. **项目PPT**
 
-由于初赛PPT较大，无法直接上传至仓库，请通过以下链接下载：
+由于项目PPT较大，无法直接上传至仓库，请通过以下链接下载：
 [MIAYC初赛PPT](https://pan.baidu.com/s/1VhON-l3BmkzMUSZt2RLepg?pwd=1145)
 
 ### 3. **项目内容**
