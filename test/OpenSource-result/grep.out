@@ -1,0 +1,348 @@
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: grep.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: main
+Function: main
+Total Errors : 7
+----------------------------------------
+Instruction:   %109 = load i32, ptr %108, align 4, !dbg !3045 // grep.c:2596
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %133, ptr align 1 %134, i64 %135, i1 false), !dbg !3083 // grep.c:2608
+{
+	Execution Count: 4
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 10, ptr %137, align 1, !dbg !3085 // grep.c:2609
+{
+	Execution Count: 4
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %236 = load i8, ptr %235, align 1, !dbg !3180 // grep.c:2651
+{
+	Execution Count: 7
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 10, ptr %243, align 1, !dbg !3186 // grep.c:2652
+{
+	Execution Count: 7
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %488 = load ptr, ptr %487, align 8, !dbg !3433 // grep.c:2858
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %500 = load i8, ptr %499, align 1, !dbg !3443 // grep.c:2860
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: hash_pattern
+Total Errors : 2
+----------------------------------------
+Instruction:   %34 = load i8, ptr %33, align 1, !dbg !2923 // grep.c:140
+{
+	Execution Count: 11
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %41 = load i8, ptr %40, align 1, !dbg !2929 // grep.c:141
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: compare_patterns
+Total Errors : 3
+----------------------------------------
+Instruction:   %24 = load i8, ptr %23, align 1, !dbg !2917 // grep.c:151
+{
+	Execution Count: 12
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %27 = load i8, ptr %26, align 1, !dbg !2919 // grep.c:151
+{
+	Execution Count: 12
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %32 = load i8, ptr %31, align 1, !dbg !2924 // grep.c:152
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: update_patterns
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @llvm.memmove.p0.p0.i64(ptr align 1 %41, ptr align 1 %42, i64 %43, i1 false), !dbg !2938 // grep.c:177
+{
+	Execution Count: 9
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: argmatch
+Total Errors : 3
+----------------------------------------
+Instruction:   %20 = load ptr, ptr %19, align 8, !dbg !2912 // argmatch.c:91
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %26 = load ptr, ptr %25, align 8, !dbg !2916 // argmatch.c:93
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %35 = load ptr, ptr %34, align 8, !dbg !2924 // argmatch.c:95
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: argmatch_exact
+Total Errors : 2
+----------------------------------------
+Instruction:   %11 = load ptr, ptr %10, align 8, !dbg !2899 // argmatch.c:127
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %17 = load ptr, ptr %16, align 8, !dbg !2903 // argmatch.c:129
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: add_exclude
+Total Errors : 2
+----------------------------------------
+Instruction:   store i32 %80, ptr %82, align 8, !dbg !3017 // exclude.c:534
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store ptr %162, ptr %164, align 8, !dbg !3106 // exclude.c:576
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: unescape_pattern
+Total Errors : 4
+----------------------------------------
+Instruction:   %7 = load i8, ptr %6, align 1, !dbg !2896 // exclude.c:181
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %13 = load i8, ptr %12, align 1, !dbg !2899 // exclude.c:181
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %25 = load i8, ptr %23, align 1, !dbg !2904 // exclude.c:182
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %25, ptr %26, align 1, !dbg !2906 // exclude.c:182
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: hash_initialize
+Total Errors : 2
+----------------------------------------
+Instruction:   %21 = call noalias ptr @malloc(i64 noundef 80) #22, !dbg !2942 // hash.c:523
+{
+	Execution Count: 8
+	Issues (2 total):
+		Memory Leak: 2 times (with 2 unique call stacks)
+}
+Instruction:   %51 = call noalias ptr @calloc(i64 noundef %50, i64 noundef 16) #24, !dbg !2976 // hash.c:544
+{
+	Execution Count: 6
+	Issues (2 total):
+		Memory Leak: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: hash_find_entry
+Total Errors : 14
+----------------------------------------
+Instruction:   %24 = load ptr, ptr %23, align 8, !dbg !2941 // hash.c:708
+{
+	Execution Count: 5
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %31 = load ptr, ptr %30, align 8, !dbg !2947 // hash.c:712
+{
+	Execution Count: 5
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %40 = load ptr, ptr %39, align 8, !dbg !2954 // hash.c:712
+{
+	Execution Count: 5
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %45 = load ptr, ptr %44, align 8, !dbg !2959 // hash.c:714
+{
+	Execution Count: 7
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %51 = load ptr, ptr %50, align 8, !dbg !2965 // hash.c:718
+{
+	Execution Count: 7
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %56 = load ptr, ptr %55, align 8, !dbg !2970 // hash.c:720
+{
+	Execution Count: 7
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %57, ptr align 8 %58, i64 16, i1 false), !dbg !2973 // hash.c:724
+{
+	Execution Count: 7
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %72 = load ptr, ptr %71, align 8, !dbg !2991 // hash.c:737
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %78 = load ptr, ptr %77, align 8, !dbg !2997 // hash.c:739
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %89 = load ptr, ptr %88, align 8, !dbg !3005 // hash.c:740
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %96 = load ptr, ptr %95, align 8, !dbg !3011 // hash.c:742
+{
+	Execution Count: 11
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %104 = load ptr, ptr %103, align 8, !dbg !3019 // hash.c:746
+{
+	Execution Count: 7
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store ptr %107, ptr %109, align 8, !dbg !3024 // hash.c:750
+{
+	Execution Count: 7
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %118 = load ptr, ptr %117, align 8, !dbg !3033 // hash.c:737
+{
+	Execution Count: 8
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: rof_peekchar
+Total Errors : 1
+----------------------------------------
+Instruction:   %22 = load i8, ptr %21, align 1, !dbg !2914 // stackvma.c:278
+{
+	Execution Count: 16
+	Issues (11 total):
+		Heap Overflow: 11 times (with 11 unique call stacks)
+}
+----------------------------------------
+Function: version_etc_va
+Total Errors : 1
+----------------------------------------
+Instruction:   %32 = load ptr, ptr %31, align 8, !dbg !2963 // version-etc.c:208
+{
+	Execution Count: 77
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: xstrtoimax
+Total Errors : 3
+----------------------------------------
+Instruction:   %114 = load i8, ptr %113, align 1, !dbg !2996 // ./xstrtol.c:153
+{
+	Execution Count: 14
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %121 = load i8, ptr %120, align 1, !dbg !2998 // ./xstrtol.c:156
+{
+	Execution Count: 14
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %191 = load i8, ptr %190, align 1, !dbg !3080 // ./xstrtol.c:240
+{
+	Execution Count: 6
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: rpl_fopen
+Total Errors : 2
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %114, ptr align 1 %115, i64 %116, i1 false), !dbg !3061 // fopen.c:139
+{
+	Execution Count: 12
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 0, ptr %124, align 1, !dbg !3071 // fopen.c:146
+{
+	Execution Count: 12
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Total Functions with Memory errors: 14
+Analysis completed successfully.

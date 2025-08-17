@@ -1,0 +1,179 @@
+Warning: Start function name is empty, defaulting to 'main'.
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: junkmalloc.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: 
+Function: large_free
+Total Errors : 1
+----------------------------------------
+Instruction:   %10 = load i64, ptr %9, align 8, !dbg !227 // junkmalloc.c:1613
+{
+	Execution Count: 6
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: junk_write
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %7, ptr align 1 %8, i64 %9, i1 false), !dbg !227 // junkmalloc.c:1633
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: junk_read
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %7, ptr align 1 %8, i64 %9, i1 false), !dbg !227 // junkmalloc.c:1639
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: triple_write
+Total Errors : 3
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %11, ptr align 1 %12, i64 %13, i1 false), !dbg !231 // junkmalloc.c:1650
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %16, ptr align 1 %17, i64 %18, i1 false), !dbg !237 // junkmalloc.c:1651
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %22, ptr align 1 %23, i64 %24, i1 false), !dbg !244 // junkmalloc.c:1652
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: triple_read
+Total Errors : 5
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %74, ptr align 1 %75, i64 %76, i1 false), !dbg !315 // junkmalloc.c:1684
+{
+	Execution Count: 6
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %86, ptr align 1 %87, i64 %88, i1 false), !dbg !330 // junkmalloc.c:1691
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %93, ptr align 1 %94, i64 %95, i1 false), !dbg !339 // junkmalloc.c:1693
+{
+	Execution Count: 8
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %97, ptr align 1 %98, i64 %99, i1 false), !dbg !345 // junkmalloc.c:1695
+{
+	Execution Count: 8
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %102, ptr align 1 %103, i64 %104, i1 false), !dbg !349 // junkmalloc.c:1697
+{
+	Execution Count: 18
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: odd_write
+Total Errors : 2
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %11, ptr align 1 %12, i64 %13, i1 false), !dbg !231 // junkmalloc.c:1726
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %17, ptr align 1 %18, i64 %19, i1 false), !dbg !238 // junkmalloc.c:1727
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: odd_init
+Total Errors : 2
+----------------------------------------
+Instruction:   store i8 %8, ptr %11, align 1, !dbg !230 // junkmalloc.c:1714
+{
+	Execution Count: 80
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %17, ptr %22, align 1, !dbg !242 // junkmalloc.c:1715
+{
+	Execution Count: 76
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: odd_read
+Total Errors : 6
+----------------------------------------
+Instruction:   %13 = load i8, ptr %12, align 1, !dbg !229 // junkmalloc.c:1732
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %27 = load i8, ptr %26, align 1, !dbg !241 // junkmalloc.c:1733
+{
+	Execution Count: 73
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %55, ptr align 1 %56, i64 %57, i1 false), !dbg !264 // junkmalloc.c:1741
+{
+	Execution Count: 72
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %67, ptr align 1 %71, i64 %72, i1 false), !dbg !278 // junkmalloc.c:1746
+{
+	Execution Count: 73
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %84, ptr align 1 %85, i64 %86, i1 false), !dbg !291 // junkmalloc.c:1750
+{
+	Execution Count: 73
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %88, ptr align 1 %89, i64 %90, i1 false), !dbg !296 // junkmalloc.c:1752
+{
+	Execution Count: 146
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: get_1
+Total Errors : 1
+----------------------------------------
+Instruction:   %19 = load i8, ptr %18, align 1, !dbg !242 // junkmalloc.c:1706
+{
+	Execution Count: 5850
+	Issues (4 total):
+		Heap Overflow: 4 times (with 4 unique call stacks)
+}
+----------------------------------------
+Total Functions with Memory errors: 9
+Analysis completed successfully.

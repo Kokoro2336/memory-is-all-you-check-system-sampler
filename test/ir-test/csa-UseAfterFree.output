@@ -1,0 +1,67 @@
+scan-build: Using '/usr/local/bin/clang-21' for static analysis
+UseAfterFree.c:11:8: warning: Use of memory after it is freed [unix.Malloc]
+   11 |     *x = 100;
+      |     ~~ ^
+UseAfterFree.c:22:12: warning: Use of memory after it is freed [unix.Malloc]
+   22 |         *x = 1;
+      |         ~~ ^
+UseAfterFree.c:34:14: warning: Use of memory after it is freed [unix.Malloc]
+   34 |         x[i] = i;  // This is also a heap overflow, but the root cause is UAF.
+      |         ~~~~ ^
+UseAfterFree.c:50:5: warning: Use of memory after it is freed [unix.Malloc]
+   50 |     _uaf_helper_write(x);
+      |     ^~~~~~~~~~~~~~~~~~~~
+UseAfterFree.c:61:8: warning: Use of memory after it is freed [unix.Malloc]
+   61 |     *y = 1;
+      |     ~~ ^
+UseAfterFree.c:72:9: warning: Use of memory after it is freed [unix.Malloc]
+   72 |     **y = 1;
+      |     ~~~ ^
+UseAfterFree.c:86:8: warning: Use of memory after it is freed [unix.Malloc]
+   86 |     *p = 1;
+      |     ~~ ^
+UseAfterFree.c:98:8: warning: Use of memory after it is freed [unix.Malloc]
+   98 |     *y = 1;
+      |     ~~ ^
+UseAfterFree.c:113:14: warning: Use of memory after it is freed [unix.Malloc]
+  113 |     *(n.ptr) = 1;
+      |     ~~~~~~~~ ^
+UseAfterFree.c:136:16: warning: Use of memory after it is freed [unix.Malloc]
+  136 |     *g_uaf_ptr = 1;
+      |     ~~~~~~~~~~ ^
+UseAfterFree.c:168:22: warning: Use of memory after it is freed [unix.Malloc]
+  168 |     head->next->data = 42;
+      |     ~~~~~~~~~~~~~~~~ ^
+UseAfterFree.c:182:14: warning: Use of memory after it is freed [unix.Malloc]
+  182 |         x[0] = 1;
+      |         ~~~~ ^
+UseAfterFree.c:236:18: warning: Use of memory after it is freed [unix.Malloc]
+  236 |     *shared_data = 123;
+      |     ~~~~~~~~~~~~ ^
+13 warnings generated.
+scan-build: Analysis run complete.
+scan-build: 13 bugs found.
+scan-build: Run 'scan-view /tmp/scan-build-2025-06-24-165951-2682934-1' to examine bug reports.
+	Command being timed: "scan-build -enable-checker alpha.security,security clang UseAfterFree.c -o /dev/null"
+	User time (seconds): 0.27
+	System time (seconds): 0.09
+	Percent of CPU this job got: 98%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.37
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 76544
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 18251
+	Voluntary context switches: 24
+	Involuntary context switches: 14
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 4080
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

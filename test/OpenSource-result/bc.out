@@ -1,0 +1,241 @@
+Warning: Start function name is empty, defaulting to 'main'.
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: bc.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: 
+Function: parse_args
+Total Errors : 1
+----------------------------------------
+Instruction:   %45 = load ptr, ptr %44, align 8, !dbg !1308 // main.c:151
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: yy_load_buffer_state
+Total Errors : 3
+----------------------------------------
+Instruction:   %4 = load ptr, ptr %3, align 8, !dbg !1251 // scan.c:2005
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %10 = load ptr, ptr %9, align 8, !dbg !1254 // scan.c:2006
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %16 = load ptr, ptr %15, align 8, !dbg !1258 // scan.c:2007
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: yyalloc
+Total Errors : 1
+----------------------------------------
+Instruction:   %4 = call noalias ptr @malloc(i64 noundef %3) #12, !dbg !1254 // scan.c:2486
+{
+	Execution Count: 4
+	Issues (1 total):
+		Memory Leak: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: yypush_buffer_state
+Total Errors : 1
+----------------------------------------
+Instruction:   store ptr %45, ptr %48, align 8, !dbg !1279 // scan.c:2144
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: bc_malloc
+Total Errors : 1
+----------------------------------------
+Instruction:   %5 = call noalias ptr @malloc(i64 noundef %4) #12, !dbg !1256 // util.c:652
+{
+	Execution Count: 12
+	Issues (1 total):
+		Memory Leak: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: bc_new_num
+Total Errors : 2
+----------------------------------------
+Instruction:   %14 = call noalias ptr @malloc(i64 noundef 40) #12, !dbg !1267 // number.c:72
+{
+	Execution Count: 8
+	Issues (1 total):
+		Memory Leak: 1 times (with 1 unique call stacks)
+}
+Instruction:   %34 = call noalias ptr @malloc(i64 noundef %33) #12, !dbg !1291 // number.c:79
+{
+	Execution Count: 8
+	Issues (2 total):
+		Memory Leak: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: bc_is_zero
+Total Errors : 1
+----------------------------------------
+Instruction:   %27 = load i8, ptr %25, align 1, !dbg !1276 // number.c:289
+{
+	Execution Count: 11
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _bc_rm_leading_zeros
+Total Errors : 1
+----------------------------------------
+Instruction:   %7 = load i8, ptr %6, align 1, !dbg !1256 // number.c:142
+{
+	Execution Count: 2309
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: _bc_simp_mul
+Total Errors : 4
+----------------------------------------
+Instruction:   %101 = load i8, ptr %99, align 1, !dbg !1336 // number.c:661
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %105 = load i8, ptr %103, align 1, !dbg !1338 // number.c:661
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %113, ptr %114, align 1, !dbg !1346 // number.c:662
+{
+	Execution Count: 22
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %123, ptr %124, align 1, !dbg !1357 // number.c:665
+{
+	Execution Count: 4
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: bc_num2str
+Total Errors : 8
+----------------------------------------
+Instruction:   %30 = call noalias ptr @malloc(i64 noundef %29) #12, !dbg !1279 // number.c:1611
+{
+	Execution Count: 1
+	Issues (1 total):
+		Memory Leak: 1 times (with 1 unique call stacks)
+}
+Instruction:   %39 = call noalias ptr @malloc(i64 noundef %38) #12, !dbg !1287 // number.c:1613
+{
+	Execution Count: 1
+	Issues (1 total):
+		Memory Leak: 1 times (with 1 unique call stacks)
+}
+Instruction:   %64 = load i8, ptr %62, align 1, !dbg !1312 // number.c:1623
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %67, ptr %68, align 1, !dbg !1314 // number.c:1623
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 46, ptr %79, align 1, !dbg !1327 // number.c:1628
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %90 = load i8, ptr %88, align 1, !dbg !1337 // number.c:1630
+{
+	Execution Count: 1991
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %93, ptr %94, align 1, !dbg !1339 // number.c:1630
+{
+	Execution Count: 1991
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 0, ptr %101, align 1, !dbg !1347 // number.c:1634
+{
+	Execution Count: 1991
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: bc_str2num
+Total Errors : 8
+----------------------------------------
+Instruction:   %29 = load i8, ptr %28, align 1, !dbg !1287 // number.c:1655
+{
+	Execution Count: 12
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %40 = load i8, ptr %39, align 1, !dbg !1293 // number.c:1656
+{
+	Execution Count: 12
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %55 = load i8, ptr %54, align 1, !dbg !1299 // number.c:1657
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %66 = load i8, ptr %65, align 1, !dbg !1304 // number.c:1658
+{
+	Execution Count: 13
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %81 = load i8, ptr %80, align 1, !dbg !1310 // number.c:1659
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %137 = load i8, ptr %136, align 1, !dbg !1363 // number.c:1686
+{
+	Execution Count: 1216
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %181 = load i8, ptr %179, align 1, !dbg !1403 // number.c:1702
+{
+	Execution Count: 9
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i8 %184, ptr %185, align 1, !dbg !1405 // number.c:1702
+{
+	Execution Count: 9
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Total Functions with Memory errors: 11
+Analysis completed successfully.

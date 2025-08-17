@@ -1,0 +1,525 @@
+{
+    "_bc_rm_leading_zeros": {
+        "function_name": "_bc_rm_leading_zeros",
+        "issues": [
+            {
+                "execution_count": 2309,
+                "instruction": "  %7 = load i8, ptr %6, align 1, !dbg !1256 // number.c:142",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rm_leading_zeros(ptr noundef %155), !dbg !1322 // number.c:855"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_rm_leading_zeros(ptr noundef %122), !dbg !1379 // number.c:773"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while (*num->n_value == 0 && num->n_len > 1) {"
+            }
+        ],
+        "source_code": "_bc_rm_leading_zeros (bc_num num)\n{\n  /* We can move n_value to point to the first non zero digit! */\n  while (*num->n_value == 0 && num->n_len > 1) {\n    num->n_value++;\n    num->n_len--;\n  }\n}\n"
+    },
+    "_bc_simp_mul": {
+        "function_name": "_bc_simp_mul",
+        "issues": [
+            {
+                "execution_count": 3,
+                "instruction": "  %101 = load i8, ptr %99, align 1, !dbg !1336 // number.c:661",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_simp_mul(ptr noundef %41, i32 noundef %42, ptr noundef %43, i32 noundef %44, ptr noundef %45), !dbg !1310 // number.c:751"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "sum += *n1ptr-- * *n2ptr++;"
+            },
+            {
+                "execution_count": 3,
+                "instruction": "  %105 = load i8, ptr %103, align 1, !dbg !1338 // number.c:661",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_simp_mul(ptr noundef %41, i32 noundef %42, ptr noundef %43, i32 noundef %44, ptr noundef %45), !dbg !1310 // number.c:751"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "sum += *n1ptr-- * *n2ptr++;"
+            },
+            {
+                "execution_count": 22,
+                "instruction": "  store i8 %113, ptr %114, align 1, !dbg !1346 // number.c:662",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_simp_mul(ptr noundef %41, i32 noundef %42, ptr noundef %43, i32 noundef %44, ptr noundef %45), !dbg !1310 // number.c:751"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*pvptr-- = sum % BASE;"
+            },
+            {
+                "execution_count": 4,
+                "instruction": "  store i8 %123, ptr %124, align 1, !dbg !1357 // number.c:665",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_simp_mul(ptr noundef %41, i32 noundef %42, ptr noundef %43, i32 noundef %44, ptr noundef %45), !dbg !1310 // number.c:751"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*pvptr = sum;"
+            }
+        ],
+        "source_code": "_bc_simp_mul (bc_num n1, int n1len, bc_num n2, int n2len, bc_num *prod)\n{\n  char *n1ptr, *n2ptr, *pvptr;\n  char *n1end, *n2end;\t\t/* To the end of n1 and n2. */\n  int indx, sum, prodlen;\n\n  prodlen = n1len+n2len+1;\n\n  *prod = bc_new_num (prodlen, 0);\n\n  n1end = (char *) (n1->n_value + n1len - 1);\n  n2end = (char *) (n2->n_value + n2len - 1);\n  pvptr = (char *) ((*prod)->n_value + prodlen - 1);\n  sum = 0;\n\n  /* Here is the loop... */\n  for (indx = 0; indx < prodlen-1; indx++)\n    {\n      n1ptr = (char *) (n1end - MAX(0, indx-n2len+1));\n      n2ptr = (char *) (n2end - MIN(indx, n2len-1));\n      while ((n1ptr >= n1->n_value) && (n2ptr <= n2end))\n\tsum += *n1ptr-- * *n2ptr++;\n      *pvptr-- = sum % BASE;\n      sum = sum / BASE;\n    }\n  *pvptr = sum;\n}\n"
+    },
+    "bc_is_zero": {
+        "function_name": "bc_is_zero",
+        "issues": [
+            {
+                "execution_count": 11,
+                "instruction": "  %27 = load i8, ptr %25, align 1, !dbg !1276 // number.c:289",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  %18 = call zeroext i8 @bc_is_zero(ptr noundef %17), !dbg !1274 // number.c:1150"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while ((count > 0) && (*nptr++ == 0)) count--;"
+            }
+        ],
+        "source_code": "bc_is_zero (bc_num num)\n{\n  int  count;\n  char *nptr;\n\n  /* Quick check. */\n  if (num == _zero_) return TRUE;\n\n  /* Initialize */\n  count = num->n_len + num->n_scale;\n  nptr = num->n_value;\n\n  /* The check */\n  while ((count > 0) && (*nptr++ == 0)) count--;\n\n  if (count != 0)\n    return FALSE;\n  else\n    return TRUE;\n}\n"
+    },
+    "bc_malloc": {
+        "function_name": "bc_malloc",
+        "issues": [
+            {
+                "execution_count": 12,
+                "instruction": "  %5 = call noalias ptr @malloc(i64 noundef %4) #12, !dbg !1256 // util.c:652",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main",
+                            "  call void @init_storage(), !dbg !1350 // main.c:222",
+                            "  call void @more_functions(), !dbg !1252 // storage.c:46"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "ptr = (void *) malloc (size);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  %5 = call noalias ptr @malloc(i64 noundef %4) #12, !dbg !1256 // util.c:652",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "rl_input"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "ptr = (void *) malloc (size);"
+            }
+        ],
+        "source_code": "bc_malloc (size_t size)\n{\n  void *ptr;\n\n  ptr = (void *) malloc (size);\n  if (ptr == NULL)\n    out_of_memory ();\n\n  return ptr;\n"
+    },
+    "bc_new_num": {
+        "function_name": "bc_new_num",
+        "issues": [
+            {
+                "execution_count": 8,
+                "instruction": "  %14 = call noalias ptr @malloc(i64 noundef 40) #12, !dbg !1267 // number.c:72",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "temp = (bc_num) malloc (sizeof(bc_struct));"
+            },
+            {
+                "execution_count": 8,
+                "instruction": "  %34 = call noalias ptr @malloc(i64 noundef %33) #12, !dbg !1291 // number.c:79",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "bc_raisemod",
+                            "  call void @bc_multiply(ptr noundef %88, ptr noundef %89, ptr noundef %12, i32 noundef %90), !dbg !1337 // number.c:1185",
+                            "  call void @_bc_rec_mul(ptr noundef %124, i32 noundef %125, ptr noundef %126, i32 noundef %127, ptr noundef %9), !dbg !1294 // number.c:848",
+                            "  call void @_bc_simp_mul(ptr noundef %41, i32 noundef %42, ptr noundef %43, i32 noundef %44, ptr noundef %45), !dbg !1310 // number.c:751",
+                            "  %24 = call ptr @bc_new_num(i32 noundef %23, i32 noundef 0), !dbg !1284 // number.c:648"
+                        ],
+                        "error_type": "Memory Leak"
+                    },
+                    {
+                        "call_stack": [
+                            "bc_str2num",
+                            "  %109 = call ptr @bc_new_num(i32 noundef %107, i32 noundef %108), !dbg !1334 // number.c:1672"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "temp->n_ptr = (char *) malloc (length+scale);"
+            }
+        ],
+        "source_code": "bc_new_num (int length, int scale)\n{\n  bc_num temp;\n\n  if (_bc_Free_list != NULL) {\n    temp = _bc_Free_list;\n    _bc_Free_list = temp->n_next;\n  } else {\n    temp = (bc_num) malloc (sizeof(bc_struct));\n    if (temp == NULL) bc_out_of_memory ();\n  }\n  temp->n_sign = PLUS;\n  temp->n_len = length;\n  temp->n_scale = scale;\n  temp->n_refs = 1;\n  temp->n_ptr = (char *) malloc (length+scale);\n  if (temp->n_ptr == NULL) bc_out_of_memory();\n  temp->n_value = temp->n_ptr;\n  memset (temp->n_ptr, 0, length+scale);\n  return temp;\n"
+    },
+    "bc_num2str": {
+        "function_name": "bc_num2str",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  %30 = call noalias ptr @malloc(i64 noundef %29) #12, !dbg !1279 // number.c:1611",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "str = (char *) malloc (num->n_len + num->n_scale + 2 + signch);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  %39 = call noalias ptr @malloc(i64 noundef %38) #12, !dbg !1287 // number.c:1613",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "str = (char *) malloc (num->n_len + 1 + signch);"
+            },
+            {
+                "execution_count": 10,
+                "instruction": "  %64 = load i8, ptr %62, align 1, !dbg !1312 // number.c:1623",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr++ = BCD_CHAR(*nptr++);"
+            },
+            {
+                "execution_count": 10,
+                "instruction": "  store i8 %67, ptr %68, align 1, !dbg !1314 // number.c:1623",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr++ = BCD_CHAR(*nptr++);"
+            },
+            {
+                "execution_count": 1,
+                "instruction": "  store i8 46, ptr %79, align 1, !dbg !1327 // number.c:1628",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr++ = '.';"
+            },
+            {
+                "execution_count": 1991,
+                "instruction": "  %90 = load i8, ptr %88, align 1, !dbg !1337 // number.c:1630",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr++ = BCD_CHAR(*nptr++);"
+            },
+            {
+                "execution_count": 1991,
+                "instruction": "  store i8 %93, ptr %94, align 1, !dbg !1339 // number.c:1630",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr++ = BCD_CHAR(*nptr++);"
+            },
+            {
+                "execution_count": 1991,
+                "instruction": "  store i8 0, ptr %101, align 1, !dbg !1347 // number.c:1634",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*sptr = '\\0';"
+            }
+        ],
+        "source_code": "*bc_num2str (bc_num num)\n{\n  char *str, *sptr;\n  char *nptr;\n  int  i, signch;\n\n  /* Allocate the string memory. */\n  signch = ( num->n_sign == PLUS ? 0 : 1 );  /* Number of sign chars. */\n  if (num->n_scale > 0)\n    str = (char *) malloc (num->n_len + num->n_scale + 2 + signch);\n  else\n    str = (char *) malloc (num->n_len + 1 + signch);\n  if (str == NULL) bc_out_of_memory();\n\n  /* The negative sign if needed. */\n  sptr = str;\n  if (signch) *sptr++ = '-';\n\n  /* Load the whole number. */\n  nptr = num->n_value;\n  for (i=num->n_len; i>0; i--)\n    *sptr++ = BCD_CHAR(*nptr++);\n\n  /* Now the fraction. */\n  if (num->n_scale > 0)\n    {\n      *sptr++ = '.';\n      for (i=0; i<num->n_scale; i++)\n\t*sptr++ = BCD_CHAR(*nptr++);\n    }\n\n  /* Terminate the string and return it! */\n  *sptr = '\\0';\n  return (str);\n"
+    },
+    "bc_str2num": {
+        "function_name": "bc_str2num",
+        "issues": [
+            {
+                "execution_count": 12,
+                "instruction": "  %29 = load i8, ptr %28, align 1, !dbg !1287 // number.c:1655",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while (*ptr == '0') ptr++;\t\t\t/* Skip leading zeros. */"
+            },
+            {
+                "execution_count": 12,
+                "instruction": "  %40 = load i8, ptr %39, align 1, !dbg !1293 // number.c:1656",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while (isdigit((int)*ptr)) ptr++, digits++;\t/* digits */"
+            },
+            {
+                "execution_count": 10,
+                "instruction": "  %55 = load i8, ptr %54, align 1, !dbg !1299 // number.c:1657",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "if (*ptr == '.') ptr++;\t\t\t/* decimal point */"
+            },
+            {
+                "execution_count": 13,
+                "instruction": "  %66 = load i8, ptr %65, align 1, !dbg !1304 // number.c:1658",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while (isdigit((int)*ptr)) ptr++, strscale++;\t/* digits */"
+            },
+            {
+                "execution_count": 10,
+                "instruction": "  %81 = load i8, ptr %80, align 1, !dbg !1310 // number.c:1659",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "if ((*ptr != '\\0') || (digits+strscale == 0))"
+            },
+            {
+                "execution_count": 1216,
+                "instruction": "  %137 = load i8, ptr %136, align 1, !dbg !1363 // number.c:1686",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "while (*ptr == '0') ptr++;\t\t\t/* Skip leading zeros. */"
+            },
+            {
+                "execution_count": 9,
+                "instruction": "  %181 = load i8, ptr %179, align 1, !dbg !1403 // number.c:1702",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*nptr++ = CH_VAL(*ptr++);"
+            },
+            {
+                "execution_count": 9,
+                "instruction": "  store i8 %184, ptr %185, align 1, !dbg !1405 // number.c:1702",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "*nptr++ = CH_VAL(*ptr++);"
+            }
+        ],
+        "source_code": "bc_str2num (bc_num *num, char *str, int scale)\n{\n  int digits, strscale;\n  char *ptr, *nptr;\n  char zero_int;\n\n  /* Prepare num. */\n  bc_free_num (num);\n\n  /* Check for valid number and count digits. */\n  ptr = str;\n  digits = 0;\n  strscale = 0;\n  zero_int = FALSE;\n  if ( (*ptr == '+') || (*ptr == '-'))  ptr++;  /* Sign */\n  while (*ptr == '0') ptr++;\t\t\t/* Skip leading zeros. */\n  while (isdigit((int)*ptr)) ptr++, digits++;\t/* digits */\n  if (*ptr == '.') ptr++;\t\t\t/* decimal point */\n  while (isdigit((int)*ptr)) ptr++, strscale++;\t/* digits */\n  if ((*ptr != '\\0') || (digits+strscale == 0))\n    {\n      *num = bc_copy_num (_zero_);\n      return;\n    }\n\n  /* Adjust numbers and allocate storage and initialize fields. */\n  strscale = MIN(strscale, scale);\n  if (digits == 0)\n    {\n      zero_int = TRUE;\n      digits = 1;\n    }\n  *num = bc_new_num (digits, strscale);\n\n  /* Build the whole number. */\n  ptr = str;\n  if (*ptr == '-')\n    {\n      (*num)->n_sign = MINUS;\n      ptr++;\n    }\n  else\n    {\n      (*num)->n_sign = PLUS;\n      if (*ptr == '+') ptr++;\n    }\n  while (*ptr == '0') ptr++;\t\t\t/* Skip leading zeros. */\n  nptr = (*num)->n_value;\n  if (zero_int)\n    {\n      *nptr++ = 0;\n      digits = 0;\n    }\n  for (;digits > 0; digits--)\n    *nptr++ = CH_VAL(*ptr++);\n\n\n  /* Build the fractional part. */\n  if (strscale > 0)\n    {\n      ptr++;  /* skip the decimal point! */\n      for (;strscale > 0; strscale--)\n\t*nptr++ = CH_VAL(*ptr++);\n    }\n}\n"
+    },
+    "parse_args": {
+        "function_name": "parse_args",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  %45 = load ptr, ptr %44, align 8, !dbg !1308 // main.c:151",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main",
+                            "  call void @parse_args(i32 noundef %73, ptr noundef %74), !dbg !1325 // main.c:205"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "temp->name = argv[optind];"
+            }
+        ],
+        "source_code": "parse_args (int argc, char **argv)\n{\n  int optch;\n  int long_index;\n  file_node *temp;\n\n  /* Force getopt to initialize.  Depends on GNU getopt. */\n  optind = 0;\n\n  /* Parse the command line */\n  while (1)\n    {\n      optch = getopt_long (argc, argv, \"chilqswv\", long_options, &long_index);\n\n      if (optch == EOF)  /* End of arguments. */\n\tbreak;\n\n      switch (optch)\n\t{\n\tcase 0: /* Long option setting a var. */\n\t  break;\n\n\tcase 'c':  /* compile only */\n\t  compile_only = TRUE;\n\t  break;\n\n\tcase 'h':  /* help */\n\t  usage(argv[0]);\n\t  bc_exit (0);\n\t  break;\n\n\tcase 'i':  /* force interactive */\n\t  interactive = TRUE;\n\t  break;\n\n\tcase 'l':  /* math lib */\n\t  use_math = TRUE;\n\t  break;\n\n\tcase 'q':  /* quiet mode */\n\t  quiet = TRUE;\n\t  break;\n\n\tcase 's':  /* Non standard features give errors. */\n\t  std_only = TRUE;\n\t  break;\n\n\tcase 'v':  /* Print the version. */\n\t  show_bc_version ();\n\t  bc_exit (0);\n\t  break;\n\n\tcase 'w':  /* Non standard features give warnings. */\n\t  warn_not_std = TRUE;\n\t  break;\n\n\tdefault:\n\t  usage(argv[0]);\n\t  bc_exit (1);\n\t}\n    }\n\n#ifdef QUIET\n  quiet = TRUE;\n#endif\n\n  /* Add file names to a list of files to process. */\n  while (optind < argc)\n    {\n      temp = bc_malloc(sizeof(file_node));\n      temp->name = argv[optind];\n      temp->next = NULL;\n      if (last == NULL)\n\tfile_names = temp;\n      else\n\tlast->next = temp;\n      last = temp;\n      optind++;\n    }\n}\n"
+    },
+    "yy_load_buffer_state": {
+        "function_name": "yy_load_buffer_state",
+        "issues": [
+            {
+                "execution_count": 2,
+                "instruction": "  %4 = load ptr, ptr %3, align 8, !dbg !1251 // scan.c:2005",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "yypush_buffer_state",
+                            "  call void @yy_load_buffer_state(), !dbg !1280 // scan.c:2147"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "(yy_n_chars) = YY_CURRENT_BUFFER_LVALUE->yy_n_chars;"
+            },
+            {
+                "execution_count": 2,
+                "instruction": "  %10 = load ptr, ptr %9, align 8, !dbg !1254 // scan.c:2006",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "yypush_buffer_state",
+                            "  call void @yy_load_buffer_state(), !dbg !1280 // scan.c:2147"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "(yytext_ptr) = (yy_c_buf_p) = YY_CURRENT_BUFFER_LVALUE->yy_buf_pos;"
+            },
+            {
+                "execution_count": 2,
+                "instruction": "  %16 = load ptr, ptr %15, align 8, !dbg !1258 // scan.c:2007",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "yypush_buffer_state",
+                            "  call void @yy_load_buffer_state(), !dbg !1280 // scan.c:2147"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "yyin = YY_CURRENT_BUFFER_LVALUE->yy_input_file;"
+            }
+        ],
+        "source_code": "static void yy_load_buffer_state  (void)\n{\n    \t(yy_n_chars) = YY_CURRENT_BUFFER_LVALUE->yy_n_chars;\n\t(yytext_ptr) = (yy_c_buf_p) = YY_CURRENT_BUFFER_LVALUE->yy_buf_pos;\n\tyyin = YY_CURRENT_BUFFER_LVALUE->yy_input_file;\n\t(yy_hold_char) = *(yy_c_buf_p);\n}\n"
+    },
+    "yyalloc": {
+        "function_name": "yyalloc",
+        "issues": [
+            {
+                "execution_count": 4,
+                "instruction": "  %4 = call noalias ptr @malloc(i64 noundef %3) #12, !dbg !1254 // scan.c:2486",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Memory Leak"
+                    }
+                ],
+                "source_code": "return (void *) malloc( size );"
+            }
+        ],
+        "source_code": "void *yyalloc (yy_size_t  size )\n{\n\treturn (void *) malloc( size );\n"
+    },
+    "yypush_buffer_state": {
+        "function_name": "yypush_buffer_state",
+        "issues": [
+            {
+                "execution_count": 1,
+                "instruction": "  store ptr %45, ptr %48, align 8, !dbg !1279 // scan.c:2144",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "YY_CURRENT_BUFFER_LVALUE = new_buffer;"
+            }
+        ],
+        "source_code": "void yypush_buffer_state (YY_BUFFER_STATE new_buffer )\n{\n    \tif (new_buffer == NULL)\n\t\treturn;\n\n\tyyensure_buffer_stack();\n\n\t/* This block is copied from yy_switch_to_buffer. */\n\tif ( YY_CURRENT_BUFFER )\n\t\t{\n\t\t/* Flush out information for old buffer. */\n\t\t*(yy_c_buf_p) = (yy_hold_char);\n\t\tYY_CURRENT_BUFFER_LVALUE->yy_buf_pos = (yy_c_buf_p);\n\t\tYY_CURRENT_BUFFER_LVALUE->yy_n_chars = (yy_n_chars);\n\t\t}\n\n\t/* Only push if top exists. Otherwise, replace top. */\n\tif (YY_CURRENT_BUFFER)\n\t\t(yy_buffer_stack_top)++;\n\tYY_CURRENT_BUFFER_LVALUE = new_buffer;\n\n\t/* copied from yy_switch_to_buffer. */\n\tyy_load_buffer_state( );\n\t(yy_did_buffer_switch_on_eof) = 1;\n}\n"
+    }
+}

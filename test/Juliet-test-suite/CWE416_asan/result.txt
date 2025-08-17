@@ -1,0 +1,48 @@
+MERGED ANALYSIS RESULTS
+================================================================================
+Total files analyzed: 236
+  - Bad samples: 118
+  - Good samples: 118
+  - Unclassified samples: 0
+
+INSTRUMENTATION STATISTICS:
+Total Standard ASan instrumentations: 5331
+Total MIAYC + ASan instrumentations: 1044
+Total instrumentation reduction: 4287 calls (80.42%)
+
+ERROR DETECTION STATISTICS:
+
+Standard ASan Performance Metrics:
+  - True Positives (TP): 112
+  - False Positives (FP): 0
+  - True Negatives (TN): 118
+  - False Negatives (FN): 6
+  - Accuracy: 0.9746
+  - Precision: 1.0000
+  - Recall: 0.9492
+  - F1 Score: 0.9739
+
+MIAYC ASan Performance Metrics:
+  - True Positives (TP): 112
+  - False Positives (FP): 0
+  - True Negatives (TN): 118
+  - False Negatives (FN): 6
+  - Accuracy: 0.9746
+  - Precision: 1.0000
+  - Recall: 0.9492
+  - F1 Score: 0.9739
+
+Overall Detection Accuracy:
+Standard ASan correct detections: 230/236 (97.46%)
+MIAYC ASan correct detections: 230/236 (97.46%)
+
+DETAILED DETECTION ANALYSIS:
+Bad samples (should detect errors):
+  - Standard ASan: 112/118 (94.92%)
+  - MIAYC ASan: 112/118 (94.92%)
+Good samples (should NOT detect errors):
+  - Standard ASan: 118/118 (100.00%)
+  - MIAYC ASan: 118/118 (100.00%)
+
+Detailed results saved to: cwe416_asan/analysis_results.csv
+================================================================================

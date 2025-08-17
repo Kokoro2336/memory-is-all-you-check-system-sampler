@@ -1,0 +1,1093 @@
+Warning: Start function name is empty, defaulting to 'main'.
+No specific errors specified to care about. Defaulting to all errors.
+
+--- Running Analysis ---
+IR File: libtiff.ll
+Using config file: 
+No config file path provided. Use defaults config.
+Log path: logs/app.log
+Start function: 
+Function: TIFFFindCODEC
+Total Errors : 2
+----------------------------------------
+Instruction:   %33 = load ptr, ptr %32, align 8, !dbg !13648 // libtiff/tif_compress.c:200
+{
+	Execution Count: 2611
+	Issues (4 total):
+		Heap Overflow: 4 times (with 4 unique call stacks)
+}
+Instruction:   %38 = load i16, ptr %37, align 8, !dbg !13652 // libtiff/tif_compress.c:201
+{
+	Execution Count: 2611
+	Issues (4 total):
+		Heap Overflow: 4 times (with 4 unique call stacks)
+}
+----------------------------------------
+Function: TIFFRegisterCODEC
+Total Errors : 4
+----------------------------------------
+Instruction:   store ptr %24, ptr %28, align 8, !dbg !13643 // libtiff/tif_compress.c:216
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %33 = load ptr, ptr %32, align 8, !dbg !13646 // libtiff/tif_compress.c:217
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i16 %36, ptr %40, align 8, !dbg !13653 // libtiff/tif_compress.c:218
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store ptr %41, ptr %45, align 8, !dbg !13658 // libtiff/tif_compress.c:219
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: TIFFGetConfiguredCODECs
+Total Errors : 2
+----------------------------------------
+Instruction:   %41 = load ptr, ptr %40, align 8, !dbg !13667 // libtiff/tif_compress.c:282
+{
+	Execution Count: 155
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %46 = load i16, ptr %45, align 8, !dbg !13672 // libtiff/tif_compress.c:284
+{
+	Execution Count: 154
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: setByteArray
+Total Errors : 6
+----------------------------------------
+Instruction:   %13 = load ptr, ptr %12, align 8, !dbg !13627 // libtiff/tif_dir.c:46
+{
+	Execution Count: 22
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+Instruction:   %18 = load ptr, ptr %17, align 8, !dbg !13631 // libtiff/tif_dir.c:48
+{
+	Execution Count: 8
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+Instruction:   store ptr null, ptr %19, align 8, !dbg !13634 // libtiff/tif_dir.c:49
+{
+	Execution Count: 16
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+Instruction:   store ptr %32, ptr %33, align 8, !dbg !13650 // libtiff/tif_dir.c:55
+{
+	Execution Count: 131
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+Instruction:   %36 = load ptr, ptr %35, align 8, !dbg !13654 // libtiff/tif_dir.c:56
+{
+	Execution Count: 173
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+Instruction:   %40 = load ptr, ptr %39, align 8, !dbg !13656 // libtiff/tif_dir.c:57
+{
+	Execution Count: 169
+	Issues (6 total):
+		Heap Overflow: 6 times (with 6 unique call stacks)
+}
+----------------------------------------
+Function: TIFFUnsetField
+Total Errors : 3
+----------------------------------------
+Instruction:   %42 = load i32, ptr %41, align 4, !dbg !13635 // libtiff/tif_dir.c:1169
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i32 %43, ptr %41, align 4, !dbg !13635 // libtiff/tif_dir.c:1169
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %60 = load ptr, ptr %59, align 8, !dbg !13658 // libtiff/tif_dir.c:1179
+{
+	Execution Count: 240
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: TIFFVGetField
+Total Errors : 1
+----------------------------------------
+Instruction:   %27 = load i32, ptr %26, align 4, !dbg !13628 // libtiff/tif_dir.c:1602
+{
+	Execution Count: 3
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: TIFFFreeDirectory
+Total Errors : 2
+----------------------------------------
+Instruction:   %228 = load ptr, ptr %227, align 8, !dbg !13718 // libtiff/tif_dir.c:1647
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %239 = load ptr, ptr %238, align 8, !dbg !13723 // libtiff/tif_dir.c:1648
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: TIFFDefaultDirectory
+Total Errors : 1
+----------------------------------------
+Instruction:   %91 = load i32, ptr %90, align 4, !dbg !13736 // libtiff/tif_dir.c:1808
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFVSetField
+Total Errors : 49
+----------------------------------------
+Instruction:   %85 = load i32, ptr %84, align 4, !dbg !13654 // libtiff/tif_dir.c:247
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %104 = load i32, ptr %103, align 4, !dbg !13660 // libtiff/tif_dir.c:250
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %123 = load i32, ptr %122, align 4, !dbg !13665 // libtiff/tif_dir.c:253
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %142 = load i32, ptr %141, align 4, !dbg !13670 // libtiff/tif_dir.c:256
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %228 = load i32, ptr %227, align 4, !dbg !13724 // libtiff/tif_dir.c:281
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %283 = load i32, ptr %282, align 4, !dbg !13758 // libtiff/tif_dir.c:303
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %303 = load i32, ptr %302, align 4, !dbg !13764 // libtiff/tif_dir.c:306
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %323 = load i32, ptr %322, align 4, !dbg !13770 // libtiff/tif_dir.c:309
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %353 = load i32, ptr %352, align 4, !dbg !13786 // libtiff/tif_dir.c:315
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %384 = load i32, ptr %383, align 4, !dbg !13802 // libtiff/tif_dir.c:322
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %498 = load i32, ptr %497, align 4, !dbg !13883 // libtiff/tif_dir.c:367
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %539 = load i32, ptr %538, align 4, !dbg !13908 // libtiff/tif_dir.c:378
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %559 = load i32, ptr %558, align 4, !dbg !13914 // libtiff/tif_dir.c:381
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %588 = load ptr, ptr %587, align 8, !dbg !13927 // libtiff/tif_dir.c:386
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %612 = load double, ptr %611, align 8, !dbg !13934 // libtiff/tif_dir.c:390
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %643 = load ptr, ptr %642, align 8, !dbg !13946 // libtiff/tif_dir.c:396
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %667 = load double, ptr %666, align 8, !dbg !13953 // libtiff/tif_dir.c:400
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %689 = load double, ptr %688, align 8, !dbg !13958 // libtiff/tif_dir.c:404
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %718 = load double, ptr %717, align 8, !dbg !13974 // libtiff/tif_dir.c:410
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %747 = load i32, ptr %746, align 4, !dbg !13990 // libtiff/tif_dir.c:416
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %777 = load double, ptr %776, align 8, !dbg !14006 // libtiff/tif_dir.c:422
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %797 = load double, ptr %796, align 8, !dbg !14012 // libtiff/tif_dir.c:425
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %817 = load i32, ptr %816, align 4, !dbg !14018 // libtiff/tif_dir.c:428
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %847 = load i32, ptr %846, align 4, !dbg !14034 // libtiff/tif_dir.c:434
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %867 = load i32, ptr %866, align 4, !dbg !14039 // libtiff/tif_dir.c:435
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %888 = load i32, ptr %887, align 4, !dbg !14045 // libtiff/tif_dir.c:438
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %908 = load i32, ptr %907, align 4, !dbg !14050 // libtiff/tif_dir.c:439
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %940 = load ptr, ptr %939, align 8, !dbg !14064 // libtiff/tif_dir.c:444
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1007 = load i32, ptr %1006, align 4, !dbg !14087 // libtiff/tif_dir.c:455
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1040 = load i32, ptr %1039, align 4, !dbg !14107 // libtiff/tif_dir.c:463
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1080 = load i32, ptr %1079, align 4, !dbg !14132 // libtiff/tif_dir.c:476
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1120 = load i32, ptr %1119, align 4, !dbg !14157 // libtiff/tif_dir.c:489
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1144 = load i32, ptr %1143, align 4, !dbg !14168 // libtiff/tif_dir.c:495
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1174 = load i32, ptr %1173, align 4, !dbg !14189 // libtiff/tif_dir.c:516
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1251 = load i32, ptr %1250, align 4, !dbg !14239 // libtiff/tif_dir.c:533
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1276 = load i32, ptr %1275, align 4, !dbg !14249 // libtiff/tif_dir.c:538
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1298 = load ptr, ptr %1297, align 8, !dbg !14258 // libtiff/tif_dir.c:540
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1325 = load i32, ptr %1324, align 4, !dbg !14271 // libtiff/tif_dir.c:551
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1345 = load i32, ptr %1344, align 4, !dbg !14277 // libtiff/tif_dir.c:554
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1365 = load i32, ptr %1364, align 4, !dbg !14282 // libtiff/tif_dir.c:555
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1409 = load ptr, ptr %1408, align 8, !dbg !14311 // libtiff/tif_dir.c:563
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1438 = load ptr, ptr %1437, align 8, !dbg !14324 // libtiff/tif_dir.c:570
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1455 = load i32, ptr %1454, align 4, !dbg !14327 // libtiff/tif_dir.c:574
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1473 = load ptr, ptr %1472, align 8, !dbg !14331 // libtiff/tif_dir.c:575
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1592 = load i32, ptr %1591, align 4, !dbg !14412 // libtiff/tif_dir.c:621
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1677 = load i32, ptr %1676, align 4, !dbg !14464 // libtiff/tif_dir.c:658
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1744 = load ptr, ptr %1743, align 8, !dbg !14527 // libtiff/tif_dir.c:707
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %2609 = load i32, ptr %2608, align 4, !dbg !15084 // libtiff/tif_dir.c:1034
+{
+	Execution Count: 14
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i32 %2610, ptr %2608, align 4, !dbg !15084 // libtiff/tif_dir.c:1034
+{
+	Execution Count: 14
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: setExtraSamples
+Total Errors : 2
+----------------------------------------
+Instruction:   %28 = load i32, ptr %27, align 4, !dbg !13627 // libtiff/tif_dir.c:145
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %58 = load ptr, ptr %57, align 8, !dbg !13639 // libtiff/tif_dir.c:148
+{
+	Execution Count: 3
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFSetupFields
+Total Errors : 1
+----------------------------------------
+Instruction:   %31 = load ptr, ptr %30, align 8, !dbg !13642 // libtiff/tif_dirinfo.c:521
+{
+	Execution Count: 11
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFMergeFields
+Total Errors : 1
+----------------------------------------
+Instruction:   store ptr %69, ptr %76, align 8, !dbg !13685 // libtiff/tif_dirinfo.c:607
+{
+	Execution Count: 18
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: tagCompare
+Total Errors : 2
+----------------------------------------
+Instruction:   %9 = load ptr, ptr %8, align 8, !dbg !13622 // libtiff/tif_dirinfo.c:548
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %11 = load ptr, ptr %10, align 8, !dbg !13626 // libtiff/tif_dirinfo.c:549
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFPrintFieldInfo
+Total Errors : 1
+----------------------------------------
+Instruction:   %26 = load ptr, ptr %25, align 8, !dbg !13637 // libtiff/tif_dirinfo.c:625
+{
+	Execution Count: 2211
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFFindFieldByName
+Total Errors : 1
+----------------------------------------
+Instruction:   %60 = load ptr, ptr %59, align 8, !dbg !13663 // libtiff/tif_dirinfo.c:842
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: tagNameCompare
+Total Errors : 2
+----------------------------------------
+Instruction:   %10 = load ptr, ptr %9, align 8, !dbg !13622 // libtiff/tif_dirinfo.c:561
+{
+	Execution Count: 2
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %12 = load ptr, ptr %11, align 8, !dbg !13626 // libtiff/tif_dirinfo.c:562
+{
+	Execution Count: 2
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: TIFFMergeFieldInfo
+Total Errors : 22
+----------------------------------------
+Instruction:   store i32 3, ptr %49, align 8, !dbg !13662 // libtiff/tif_dirinfo.c:1173
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i32 %50, ptr %56, align 4, !dbg !13668 // libtiff/tif_dirinfo.c:1174
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i32 %57, ptr %63, align 8, !dbg !13674 // libtiff/tif_dirinfo.c:1175
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store ptr %67, ptr %73, align 8, !dbg !13682 // libtiff/tif_dirinfo.c:1176
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %80 = load ptr, ptr %79, align 8, !dbg !13687 // libtiff/tif_dirinfo.c:1178
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %91 = load ptr, ptr %90, align 8, !dbg !13696 // libtiff/tif_dirinfo.c:1184
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %102 = load i32, ptr %101, align 8, !dbg !13709 // libtiff/tif_dirinfo.c:1187
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %110 = load i16, ptr %109, align 4, !dbg !13716 // libtiff/tif_dirinfo.c:1188
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %119 = load i16, ptr %118, align 2, !dbg !13721 // libtiff/tif_dirinfo.c:1189
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %144 = load i16, ptr %143, align 4, !dbg !13736 // libtiff/tif_dirinfo.c:1200
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %153 = load i16, ptr %152, align 2, !dbg !13741 // libtiff/tif_dirinfo.c:1200
+{
+	Execution Count: 10
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %187 = load i16, ptr %186, align 4, !dbg !13760 // libtiff/tif_dirinfo.c:1212
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %195 = load i16, ptr %194, align 2, !dbg !13766 // libtiff/tif_dirinfo.c:1213
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %203 = load i32, ptr %202, align 8, !dbg !13772 // libtiff/tif_dirinfo.c:1214
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %213 = load i32, ptr %212, align 8, !dbg !13781 // libtiff/tif_dirinfo.c:1217
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %219 = load i16, ptr %218, align 2, !dbg !13784 // libtiff/tif_dirinfo.c:1217
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %225 = load i8, ptr %224, align 1, !dbg !13787 // libtiff/tif_dirinfo.c:1218
+{
+	Execution Count: 5
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %234 = load i16, ptr %233, align 4, !dbg !13794 // libtiff/tif_dirinfo.c:1219
+{
+	Execution Count: 51
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %242 = load i8, ptr %241, align 2, !dbg !13800 // libtiff/tif_dirinfo.c:1220
+{
+	Execution Count: 51
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %250 = load i8, ptr %249, align 1, !dbg !13806 // libtiff/tif_dirinfo.c:1221
+{
+	Execution Count: 51
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %258 = load ptr, ptr %257, align 8, !dbg !13813 // libtiff/tif_dirinfo.c:1225
+{
+	Execution Count: 51
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %289 = load ptr, ptr %288, align 8, !dbg !13842 // libtiff/tif_dirinfo.c:1238
+{
+	Execution Count: 9
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: cmpTIFFEntryOffsetAndLength
+Total Errors : 4
+----------------------------------------
+Instruction:   %12 = load i64, ptr %11, align 8, !dbg !13627 // libtiff/tif_dirread.c:4145
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %15 = load i64, ptr %14, align 8, !dbg !13629 // libtiff/tif_dirread.c:4145
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %21 = load i64, ptr %20, align 8, !dbg !13634 // libtiff/tif_dirread.c:4147
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %24 = load i64, ptr %23, align 8, !dbg !13636 // libtiff/tif_dirread.c:4147
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: hashFuncOffsetToNumber
+Total Errors : 2
+----------------------------------------
+Instruction:   %8 = load i64, ptr %7, align 8, !dbg !13622 // libtiff/tif_dirread.c:5625
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %13 = load i64, ptr %12, align 8, !dbg !13626 // libtiff/tif_dirread.c:5626
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: TIFFWriteDirectorySec
+Total Errors : 7
+----------------------------------------
+Instruction:   %941 = load ptr, ptr %940, align 8, !dbg !14307 // libtiff/tif_dirwrite.c:878
+{
+	Execution Count: 7
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %958 = load i32, ptr %957, align 4, !dbg !14316 // libtiff/tif_dirwrite.c:880
+{
+	Execution Count: 4
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1175 = load ptr, ptr %1174, align 8, !dbg !14474 // libtiff/tif_dirwrite.c:956
+{
+	Execution Count: 6
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1187 = load i32, ptr %1186, align 8, !dbg !14483 // libtiff/tif_dirwrite.c:957
+{
+	Execution Count: 6
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1196 = load ptr, ptr %1195, align 8, !dbg !14488 // libtiff/tif_dirwrite.c:958
+{
+	Execution Count: 6
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %1558 = load ptr, ptr %1557, align 8, !dbg !14785 // libtiff/tif_dirwrite.c:1111
+{
+	Execution Count: 6
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i16 %1842, ptr %1843, align 2, !dbg !15065 // libtiff/tif_dirwrite.c:1242
+{
+	Execution Count: 4
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+----------------------------------------
+Function: TIFFHashSetFindPtr
+Total Errors : 1
+----------------------------------------
+Instruction:   %23 = load ptr, ptr %22, align 8, !dbg !13630 // libtiff/tif_hash_set.c:412
+{
+	Execution Count: 6
+	Issues (5 total):
+		Heap Overflow: 5 times (with 5 unique call stacks)
+}
+----------------------------------------
+Function: TIFFReverseBits
+Total Errors : 27
+----------------------------------------
+Instruction:   %11 = load i8, ptr %10, align 1, !dbg !13625 // libtiff/tif_swab.c:314
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %14 = load i8, ptr %13, align 1, !dbg !13627 // libtiff/tif_swab.c:314
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %14, ptr %16, align 1, !dbg !13629 // libtiff/tif_swab.c:314
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %19 = load i8, ptr %18, align 1, !dbg !13630 // libtiff/tif_swab.c:315
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %22 = load i8, ptr %21, align 1, !dbg !13631 // libtiff/tif_swab.c:315
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %22, ptr %24, align 1, !dbg !13633 // libtiff/tif_swab.c:315
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %27 = load i8, ptr %26, align 1, !dbg !13634 // libtiff/tif_swab.c:316
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %30 = load i8, ptr %29, align 1, !dbg !13635 // libtiff/tif_swab.c:316
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %30, ptr %32, align 1, !dbg !13637 // libtiff/tif_swab.c:316
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %35 = load i8, ptr %34, align 1, !dbg !13638 // libtiff/tif_swab.c:317
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %38 = load i8, ptr %37, align 1, !dbg !13639 // libtiff/tif_swab.c:317
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %38, ptr %40, align 1, !dbg !13641 // libtiff/tif_swab.c:317
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %43 = load i8, ptr %42, align 1, !dbg !13642 // libtiff/tif_swab.c:318
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %46 = load i8, ptr %45, align 1, !dbg !13643 // libtiff/tif_swab.c:318
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %46, ptr %48, align 1, !dbg !13645 // libtiff/tif_swab.c:318
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %51 = load i8, ptr %50, align 1, !dbg !13646 // libtiff/tif_swab.c:319
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %54 = load i8, ptr %53, align 1, !dbg !13647 // libtiff/tif_swab.c:319
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %54, ptr %56, align 1, !dbg !13649 // libtiff/tif_swab.c:319
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %59 = load i8, ptr %58, align 1, !dbg !13650 // libtiff/tif_swab.c:320
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %62 = load i8, ptr %61, align 1, !dbg !13651 // libtiff/tif_swab.c:320
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %62, ptr %64, align 1, !dbg !13653 // libtiff/tif_swab.c:320
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %67 = load i8, ptr %66, align 1, !dbg !13654 // libtiff/tif_swab.c:321
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %70 = load i8, ptr %69, align 1, !dbg !13655 // libtiff/tif_swab.c:321
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %70, ptr %72, align 1, !dbg !13657 // libtiff/tif_swab.c:321
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %85 = load i8, ptr %84, align 1, !dbg !13669 // libtiff/tif_swab.c:326
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %88 = load i8, ptr %87, align 1, !dbg !13670 // libtiff/tif_swab.c:326
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i8 %88, ptr %89, align 1, !dbg !13672 // libtiff/tif_swab.c:326
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: TIFFAppendToStrip
+Total Errors : 17
+----------------------------------------
+Instruction:   %34 = load i64, ptr %33, align 8, !dbg !13636 // libtiff/tif_write.c:775
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %55 = load i64, ptr %54, align 8, !dbg !13649 // libtiff/tif_write.c:779
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %64 = load i64, ptr %63, align 8, !dbg !13655 // libtiff/tif_write.c:780
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %73 = load i64, ptr %72, align 8, !dbg !13660 // libtiff/tif_write.c:781
+{
+	Execution Count: 4
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %84 = load i64, ptr %83, align 8, !dbg !13665 // libtiff/tif_write.c:790
+{
+	Execution Count: 4
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i64 %118, ptr %124, align 8, !dbg !13692 // libtiff/tif_write.c:806
+{
+	Execution Count: 12
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %136 = load i64, ptr %135, align 8, !dbg !13696 // libtiff/tif_write.c:810
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %145 = load i64, ptr %144, align 8, !dbg !13702 // libtiff/tif_write.c:815
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i64 0, ptr %151, align 8, !dbg !13709 // libtiff/tif_write.c:816
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %197 = load i64, ptr %196, align 8, !dbg !13748 // libtiff/tif_write.c:829
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %206 = load i64, ptr %205, align 8, !dbg !13763 // libtiff/tif_write.c:843
+{
+	Execution Count: 6
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %219 = load i64, ptr %218, align 8, !dbg !13773 // libtiff/tif_write.c:850
+{
+	Execution Count: 12
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i64 %258, ptr %264, align 8, !dbg !13816 // libtiff/tif_write.c:869
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   store i64 0, ptr %270, align 8, !dbg !13820 // libtiff/tif_write.c:870
+{
+	Execution Count: 1
+	Issues (1 total):
+		Heap Overflow: 1 times (with 1 unique call stacks)
+}
+Instruction:   %379 = load i64, ptr %378, align 8, !dbg !13904 // libtiff/tif_write.c:918
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   store i64 %380, ptr %378, align 8, !dbg !13904 // libtiff/tif_write.c:918
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+Instruction:   %387 = load i64, ptr %386, align 8, !dbg !13905 // libtiff/tif_write.c:920
+{
+	Execution Count: 10
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFmalloc
+Total Errors : 1
+----------------------------------------
+Instruction:   %9 = call noalias ptr @malloc(i64 noundef %8) #14, !dbg !13622 // libtiff/tif_unix.c:338
+{
+	Execution Count: 60
+	Issues (13 total):
+		Memory Leak: 13 times (with 13 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFrealloc
+Total Errors : 1
+----------------------------------------
+Instruction:   %7 = call ptr @realloc(ptr noundef %5, i64 noundef %6) #14, !dbg !13621 // libtiff/tif_unix.c:351
+{
+	Execution Count: 165
+	Issues (4 total):
+		Memory Leak: 4 times (with 4 unique call stacks)
+}
+----------------------------------------
+Function: _TIFFmemcpy
+Total Errors : 1
+----------------------------------------
+Instruction:   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %7, ptr align 1 %8, i64 %9, i1 false), !dbg !13624 // libtiff/tif_unix.c:357
+{
+	Execution Count: 327
+	Issues (2 total):
+		Heap Overflow: 2 times (with 2 unique call stacks)
+}
+----------------------------------------
+Total Functions with Memory errors: 26
+Analysis completed successfully.

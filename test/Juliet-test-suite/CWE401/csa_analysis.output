@@ -1,0 +1,22 @@
+Analyzing CSA report for bug types: 'Memory leak'
+
+Counting baseline files from juliet-test-suite-c/bin/CWE401/ir...
+Counting complete: Found 1396 total files.
+
+--- Clang Static Analyzer Evaluation Report ---
+
+Total files analyzed: 1396
+  - 'bad' files (should report errors): 698
+  - 'good' files (should not report errors): 698
+
+--- Confusion Matrix ---
+  - True Positives (TP):  490 (Correctly identified 'bad' files)
+  - False Positives (FP):   48 (Incorrectly identified 'good' files as 'bad')
+  - True Negatives (TN):  650 (Correctly ignored 'good' files)
+  - False Negatives (FN):  208 (Failed to identify 'bad' files)
+
+--- Performance Metrics ---
+  - Accuracy:  81.66%
+  - Precision: 91.08%
+  - Recall:    70.20%
+  - F1-Score:  0.7929
