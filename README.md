@@ -300,6 +300,8 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 - [ ] **展望5：系统适配与移植**：将MIAYC平台适配到更多操作系统与编程语言环境，支持更广泛的应用场景。
 ## 四、测试结果
 
+本节中所有测试数据均在[测试结果](./test/)目录下。
+
 ### 4.1 测试环境
 
 | 环境指标    | 环境参数                         |
@@ -888,10 +890,6 @@ Sampler输出日志如下：
 *  [6.1 系统采样器开发文档](doc/MIAYC-system开发文档.md) - 系统采样器的设计与实现
 *  [6.2 系统采样器测试文档](doc/MIAYC-system测试文档.md) - 系统采样器的测试与评估
 
-
-
-
-
 ## 八、参考说明
 
 ### 8.1 静态部分
@@ -920,7 +918,7 @@ Sampler输出日志如下：
 1. **检测机制**  
    继承ASAN的影子内存机制，新增静态分析接口并优化多类型指令插桩策略
 2. **去冗余优化**  
-   参考论文[#cite(<277170>)]的创新算法
+   参考论文[Debloating Address Sanitizer](https://www.usenix.org/conference/usenixsecurity22/presentation/zhang-yuchen)的创新算法
 3. **开源许可**  
    a. ASAN采用[<span style="color:blue">`Apache License v2.0`</span>](https://github.com/llvm/llvm-project?tab=License-1-ov-file)
 
@@ -929,7 +927,7 @@ Sampler输出日志如下：
 系统采样器模块主要参考以下技术：
 
 1. **Epoch设计**  
-   核心概念源自论文[#cite(<MemLeak2017>)]的内存管理模型
+   核心概念源自论文[Detection of Memory Leaks in C/C++ Code via Machine Learning](https://ieeexplore.ieee.org/document/8109292)的内存管理模型
 
 2. **eBPF实现**  
    探针开发参考[<span style="color:blue">eBPF Tutorial</span>](https://eunomia.dev/zh/tutorials/)的实践指南
@@ -942,50 +940,17 @@ Sampler输出日志如下：
 
 ```bash
 .
-├── CMakeLists.txt # 项目根CMake配置文件
+├── CMakeLists.txt # CMake配置文件
 ├── doc # 文档目录
-│   ├── 调研概要.md
-│   ├── 环境配置.md
-│   ├── 进度同步.md
-│   ├── 项目分工.md
-│   ├── 项目遇到的困难.md
-│   ├── 项目收获.md
-│   ├── MIAYC-dynamic开发文档.md
-│   ├── MIAYC-dynamic测试文档.md
-│   ├── MIAYC-static测试文档.md
-│   └── MIAYC-static开发文档.md
-├── dynamic # 动态分析模块目录
-│   ├── complile-rt # 动态分析运行时库
-│   ├── README.md # 动态分析模块说明文件
-│   ├── src # 动态分析核心代码目录
-│   └── test # 动态分析测试目录
+├── dynamic # 动态分析器目录
 ├── external # 外部依赖目录
-│   ├── cxxopts
-│   ├── README.md
-│   └── tomlplusplus
 ├── image # 图片目录
-│   ├── 0.学校logo.png
-│   ├── 动态架构.png
-│   ├── 静态架构.png
-│   ├── 整体架构.png
-│   ├── src # 图片源文件
-│   ├── static_doc_graphs # 静态开发文档图片
-│   ├── static_performance_graphs # 静态性能测试图片
-│   └── static_test_graphs # 静态测试图片
-├── video # 视频目录
-├── Reference # 参考文献与引用
 ├── LICENSE # 许可证文件
-├── MIAYC设计开发文档.pdf # 初赛文档
-├── README.md # 项目说明文件
-├── static # 静态分析模块目录 
-│   ├── CMakeLists.txt
-│   ├── include # 静态分析头文件目录
-│   ├── irtest # 静态分析测试用例目录
-│   ├── main.cpp # 静态分析入口文件
-│   ├── README.md
-│   ├── src # 静态分析核心代码目录
-│   ├── test # 静态分析测试目录
-│   └── utils # 静态分析工具类目录
-└── system # 系统采样模块目录
-    └── README.md
+├── MIAYC初赛设计开发文档.pdf # 初赛设计开发文档
+├── README.md # 项目主文档
+├── Reference # 参考文献目录
+├── static # 静态分析器目录
+├── system # 系统采样器目录
+├── test # 测试结果目录
+└── video # 视频目录
 ```

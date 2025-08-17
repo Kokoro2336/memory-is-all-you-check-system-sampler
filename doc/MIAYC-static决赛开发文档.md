@@ -1,5 +1,23 @@
 # MIAYC Static Analyzer决赛开发文档
 
+- [MIAYC Static Analyzer决赛开发文档](#miayc-static-analyzer决赛开发文档)
+  - [1. 总体介绍](#1-总体介绍)
+  - [2. 类型分析系统](#2-类型分析系统)
+    - [2.1 问题分析](#21-问题分析)
+    - [2.2 解决策略](#22-解决策略)
+    - [2.3 代码实现](#23-代码实现)
+  - [3. 符号内存模型优化](#3-符号内存模型优化)
+    - [3.1 问题分析](#31-问题分析)
+    - [3.2 代码实现](#32-代码实现)
+  - [4. 约束求解优化](#4-约束求解优化)
+    - [4.1 问题分析](#41-问题分析)
+    - [4.2 代码实现](#42-代码实现)
+  - [5. 执行策略优化](#5-执行策略优化)
+    - [5.1 问题分析](#51-问题分析)
+  - [6. 函数调用模型优化](#6-函数调用模型优化)
+  - [7. 大模型接入](#7-大模型接入)
+
+
 ## 1. 总体介绍
 
 MIAYC Static Analyzer是MIAYC项目的静态分析部分，决赛时我们针对初赛时发现的痛点与问题进行了点对点的细致优化与改进，主要体现在以下几个方面：
@@ -794,8 +812,588 @@ bool Solver::checkFeasible(const SymExprPtr& expr) {
 
 在符号执行分析中，我们需要使用某种算法来指引符号引擎进行路径探索，常见的算法有BFS和DFS，但是BFS算法虽然能够找到最短路径，但在状态空间较大时，可能会导致内存消耗过大。而DFS算法虽然在内存使用上更为高效，但容易陷入某些深度较大的路径，重复探索相似路径从而错过更多可能的路径。为了应对路径爆炸，我们必须找到某种能在短时间内达到收敛的路径探索策略，并且这个策略既要高效，又要能适配之前符号引擎的减枝优化。
 
-因此，我们选择采用MPC( Minimum Path Cover)算法，并结合启发式路径探索策略，从而达到在短时间，短路径内探索更多的基本块，达成更快的收敛速度。
+因此，我们选择参考**MPC(Minimum Path Cover)算法**，并开创新结合启发式路径探索策略，从而达到在短时间，短路径内探索更多的基本块，达成更快的收敛速度。
+
+在原始MPC算法中，我们需要把包含循环回边和复杂函数调用原始CFG(iCFG)转换为不含有循环边的DAG，然后再在DAG上应用MPC算法，找到最小覆盖路径，然后在符号执行中跟随最小覆盖路径进行符号执行。
+
+其中，转换CFG的步骤分为构建**循环子图**与**函数子图**两步。
+1. 转换函数子图，我们需要收集函数中的所有退出点，并且添加一个**虚拟退出**节点作为他们的后继，这个虚拟节点指向其原有后继。这样我们便构造出来了一份该函数专属的**单入口单出口**子图，我们可以在这份子图上独立进行启发式MPC路径搜索。
+2. 转换循环子图，转换循环子图在某种程度上类似于转换函数子图，我们把循环看成一个独立的子图，为循环添加虚拟占位符，收集所有循环退出节点并添加虚拟退出节点，移除循环回边。
+   
+于是我们便有了以下代码：
+  ```cpp
+  class MPCWorkList {
+   public:
+    using value_type = WorkItem;
+    // 优先级定义（数值越小优先级越高）
+    enum class Priority : int {
+        SUBGRAPH = 0,  // 子图内未访问块（最高优先级）
+        CRITICAL = 1,  // 全局未访问块
+        HIGH = 2,      // 访问次数 < 3
+        MEDIUM = 3,    // 访问次数 < 10
+        LOW = 4,       // 其他
+        NUMTIERS = 5
+    };
+    explicit MPCWorkList(llvm::Function& F) {
+        // 在构造函数中分析函数，构建子图
+        analyzeFunction(F);
+    }
+    void push(const WorkItem& item) {
+        Priority tier = calculateTier(item);
+        tiers_[static_cast<int>(tier)].push_back(item);
+        markBasicBlock(item.getBB());
+    }
+    value_type pop() {
+        // 优先处理子图内未访问块
+        for (int i = 0; i < static_cast<int>(Priority::NUMTIERS); ++i) {
+            if (!tiers_[i].empty()) {
+                auto item = std::move(tiers_[i].back());
+                tiers_[i].pop_back();
+
+                // 更新访问统计
+                incrementVisitCount(item.getBB());
+                return item;
+            }
+        }
+        return {};
+    }
+    template <typename... Args>
+    void emplace(Args&&... args) {
+        push(WorkItem(std::forward<Args>(args)...));
+    }
+    bool empty() const {
+        return std::ranges::all_of(
+            tiers_.begin(), tiers_.end(),
+            [](const auto& tier) { return tier.empty(); });
+    }
+    void clear() {
+        for (auto& tier : tiers_) {
+            tier.clear();
+        }
+        visitCount_.clear();
+        visitedBlocks_.clear();
+        subgraphs_.clear();
+    }
+    // 覆盖率统计
+    size_t getCoveredBlocks() const { return visitedBlocks_.size(); }
+    bool is_all_covered() const {
+        return tiers_[0].empty() && tiers_[1].empty();
+    }
+   private:
+    std::array<std::deque<WorkItem>, static_cast<int>(Priority::NUMTIERS)>
+        tiers_;
+    std::unordered_map<llvm::BasicBlock*, int> visitCount_;
+    std::unordered_set<llvm::BasicBlock*> visitedBlocks_;
+    // 子图相关数据结构
+    std::vector<SubgraphDescriptor> subgraphs_;
+    std::unordered_map<llvm::BasicBlock*, SubgraphDescriptor*> subgraphMap_;
+    // 函数分析：识别循环和函数子图
+    void analyzeFunction(llvm::Function& F) {
+        // 1. 构建函数子图
+        SubgraphDescriptor func_sg;
+        func_sg.type = SubgraphDescriptor::Type::FUNCTION;
+        func_sg.entry = &F.getEntryBlock();
+        // 创建虚拟返回块
+        func_sg.virtualExit = llvm::BasicBlock::Create(
+            F.getContext(), F.getName() + ".virtual_return", &F);
+        llvm::BasicBlock::Create(F.getContext(), "ret", &F);
+        // 收集函数体基本块
+        for (llvm::BasicBlock& bb : F) {
+            if (&bb != func_sg.virtualExit) {
+                func_sg.blocks.insert(&bb);
+            }
+        }
+        subgraphs_.push_back(func_sg);
+        // 2. 分析循环
+        auto& li = getLoopInfo(&F);
+        for (llvm::Loop* l : li) {
+            buildLoopSubgraph(*l, F);
+        }
+        // 3. 建立基本块到子图的映射
+        for (auto& sg : subgraphs_) {
+            for (auto* bb : sg.blocks) {
+                subgraphMap_[bb] = &sg;
+            }
+        }
+    }
+    // 构建循环子图
+    void buildLoopSubgraph(llvm::Loop& L, llvm::Function& F) {
+        SubgraphDescriptor loop_sg;
+        loop_sg.type = SubgraphDescriptor::Type::LOOP;
+        loop_sg.entry = L.getHeader();
+        // 创建虚拟出口块
+        loop_sg.virtualExit = llvm::BasicBlock::Create(
+            F.getContext(), loop_sg.entry->getName() + ".loop_exit", &F);
+        llvm::BranchInst::Create(L.getExitBlock(), loop_sg.virtualExit);
+        // 收集循环体基本块
+        for (llvm::BasicBlock* bb : L.blocks()) {
+            loop_sg.blocks.insert(bb);
+        }
+        // 重定向退出边
+        llvm::SmallVector<llvm::BasicBlock*, 4> exits;
+        L.getExitingBlocks(exits);
+        for (llvm::BasicBlock* eb : exits) {
+            llvm::Instruction* term = eb->getTerminator();
+            for (unsigned i = 0; i < term->getNumSuccessors(); ++i) {
+                if (!L.contains(term->getSuccessor(i))) {
+                    term->setSuccessor(i, loop_sg.virtualExit);
+                }
+            }
+        }
+        subgraphs_.push_back(loop_sg);
+    }
+    // 计算工作项优先级
+    Priority calculateTier(const WorkItem& item) const {
+        auto* bb = item.getBB();
+        // 检查是否在子图内且未访问
+        if (auto it = subgraphMap_.find(bb); it != subgraphMap_.end()) {
+            const SubgraphDescriptor* sg = it->second;
+            // 如果是子图入口，给予最高优先级
+            if (bb == sg->entry && !visitedBlocks_.contains(bb)) {
+                return Priority::SUBGRAPH;
+            }
+            // 检查子图内是否有未访问块
+            bool has_unvisited_in_subgraph = false;
+            for (auto* sg_bb : sg->blocks) {
+                if (!visitedBlocks_.contains(sg_bb)) {
+                    has_unvisited_in_subgraph = true;
+                    break;
+                }
+            }
+            // 子图内有未访问块且当前块未访问
+            if (has_unvisited_in_subgraph && !visitedBlocks_.contains(bb)) {
+                return Priority::SUBGRAPH;
+            }
+        }
+        // 全局未访问块
+        if (!visitedBlocks_.contains(bb)) {
+            return Priority::CRITICAL;
+        }
+        // 根据访问次数分层
+        auto it = visitCount_.find(bb);
+        int count = (it != visitCount_.end()) ? it->second : 0;
+        if (count < 3)
+            return Priority::HIGH;
+        if (count < 10)
+            return Priority::MEDIUM;
+        return Priority::LOW;
+    }
+    void markBasicBlock(llvm::BasicBlock* bb) {
+        if (visitedBlocks_.find(bb) == visitedBlocks_.end()) {
+            visitedBlocks_.insert(bb);
+        }
+    }
+    void incrementVisitCount(llvm::BasicBlock* bb) { visitCount_[bb]++; }
+};
+  
+  ```
 
 ## 6. 函数调用模型优化
 
-### 6.1 问题分析
+过程间分析作为符号执行中必不可少的一部分，学界一直在研究如何优化函数调用，由于我们需要高召回率，我们选择对所有用户定义的函数采用*内联分析*，对所有库函数和系统函数使用*摘要分析*，而如何优化内联分析便成了第一要务。我们在对初赛时静态分析器进行性能分析时发现，随着函数不断被内联，程序状态中的符号数目也在不断膨胀，其中包含了许多后续不会再使用到的符号。
+
+针对这一问题，我们仿照现实中函数调用的过程，采用了*分层式状态（Layered State）*或*写时复制（Copy-on-Write）*技术。当进行函数调用时，我们不是完全复制整个状态，而是：
+1. *创建子状态*：为被调用函数（callee）创建一个新的程序状态，这个新状态持有一个指向其父状态（caller's state）的指针 parent。
+2. *本地修改*：在被调用函数内部的所有状态修改（如变量绑定、内存写入）都只发生在子状态的 Env 和 Store 中。
+3. *链式查找*：当需要读取一个值时（envLookup, storeLookup），系统会先在当前子状态查找。如果找不到，则通过 parent指针递归地向父状态查找。
+4. *副作用传播*：当函数返回时，必须将对调用者可见的修改（即副作用）从子状态合并回父状态。你通过*标记逃逸（Marking Escaping）*的内存区域来识别这些副作用。
+
+```cpp
+void TransferVisitor::visitCallInst(llvm::CallInst& i) {
+  ...
+      // 创建一个全新的空状态
+    auto callee_state = std::make_shared<ProgramState>(ps_);
+    // 2) 绑定参数
+    unsigned idx = 0;
+    for (auto& formal : callee->args()) {
+        auto* actual = call->getArgOperand(idx++);
+        // 把父状态的实际参数绑定为子状态的实际参数
+        auto actual_expr = ps_->value2SymExprOrNew(actual);
+        callee_state->envBind(&formal, actual_expr);
+        // 递归检测是否为指针
+        while (actual_expr->is<LocSymExpr>()) {
+            auto loc_expr = std::static_pointer_cast<LocSymExpr>(actual_expr);
+            auto region = loc_expr->getRegion();
+            if (region) {
+                callee_state->markEscaping(region);
+                actual_expr = ps_->storeLookup(region);
+                if (!actual_expr)
+                    break;
+            } else
+                break;
+        }
+    }
+  ...
+}
+  ```
+
+当分析器遇到 ret 指令时，执行以下操作：
+
+1. *弹出调用帧*：从当前调用栈中弹出最顶层的 CallFrame，获取返回所需的所有上下文信息。
+2. *清理死符号*：这是返回过程的核心步骤之一。在合并回父状态之前，丢弃所有对父状态不可见的、纯粹属于被调用函数的局部信息，以减小状态的复杂度。标记所有“活”的内存区域，规则如下：
+
+  a. 全局变量区域是活的。
+  
+  b. 返回值（如果是个指针）指向的区域是活的。
+    
+  c. 所有之前被标记为 escaped 的区域是活的。
+
+  d. 所有从“活”区域可以递归访问到的子区域也是活的。
+3. *合并到父状态* ：把"活"下来的状态和符号合并到父状态中，并作为一个新状态返回。
+4. *绑定返回值*：向新状态中绑定函数返回值
+
+```cpp
+
+  void TransferVisitor::visitReturnInst(llvm::ReturnInst& i) {
+    auto* ret = &i;
+    ProgramState::ProgramStatePtr ps = currentItem_->state;
+    if (currentItem_->callStack.empty()) {
+        return;
+    }
+    // 1) 弹出调用帧
+    auto frame = currentItem_->callStack.back();
+    // 2) 获取返回值
+    auto* ret_value = ret->getReturnValue();
+    ps->cleanDeadSymbols(ret_value);
+    if (!frame.callInst) {
+        // 从初始函数中返回
+        PtrChecker::checkMemoryLeakForMain(*ps, currentItem_->getCallStack());
+        return;
+    }
+    PtrChecker::checkMemoryLeak(*ps, currentItem_->getCallStack());
+    currentItem_->callStack.pop_back();
+    auto new_state = ps->mergeToParent();
+    if (ret_value) {
+        new_state->envBind(frame.callInst, ps->value2SymExpr(ret_value));
+    }
+    // 4) 恢复状态
+    exprEngine_.addWork(new_state, currentItem_->callStack, frame.callState);
+}
+  
+  ```
+
+在这个过程中，如何正确的处理*清理死符号*这一步便成了整个流程的核心，如果清理多了会导致符号执行分不准确，如果清理少了则会导致状态继续膨胀。我们选择使用*逃逸传递*算法来处理需要保留的符号，具体来说，我们会在每个状态中维护一个*逃逸标记*，当一个符号被标记为逃逸时，我们会将其对应的内存区域标记为活跃，并在后续的状态合并中保留这些符号。
+
+  ```cpp
+  void ProgramState::cleanDeadSymbols(llvm::Value* ret) {
+    // 1. 全局变量 对全局变量的store都是应该保留的，并且，如果把指针存到全局变量里了，指针指向的内存也逃逸
+    for (const auto& [dest_region, src_sym] : store_.getMap()) {
+        if (dest_region && dest_region->is<MemoryRegion::Kind::Global>()) {
+            // 如果store的是全局变量
+            markEscaping(dest_region);
+            if (src_sym->is<LocSymExpr>()) {
+                // 如果是指针，标记其区域为逃逸
+                auto loc_sym = std::static_pointer_cast<LocSymExpr>(src_sym);
+                if (loc_sym->getRegion()) {
+                    markEscaping(loc_sym->getRegion());
+                }
+            }
+        }
+    }
+
+    // 2. 函数返回值
+    if (ret) {
+        auto ret_sym = envLookup(ret);
+        if (ret_sym && ret_sym->is<LocSymExpr>()) {
+            auto loc_sym = std::static_pointer_cast<LocSymExpr>(ret_sym);
+            if (loc_sym->getRegion()) {
+                markEscaping(loc_sym->getRegion());
+            }
+        }
+    }
+
+    // 3. 递归标记所有内存区域
+    std::unordered_map<MemoryRegionPtr, std::vector<MemoryRegionPtr>>
+        subregion_map;
+    // 构建子区域map来获得高校的子区域查询
+    for (const auto& [mem, sym] : store_.getMap()) {
+        if (sym && sym->is<LocSymExpr>()) {
+            auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);
+            if (loc_sym->getRegion()) {
+                subregion_map[loc_sym->getRegion()].push_back(mem);
+            }
+        }
+    }
+    std::unordered_set<MemoryRegionPtr> live_regions;
+    for (const auto& m : escapedMemRegions_) {
+        // 递归标记所有区域
+        markReachableRegions(m, subregion_map, live_regions);
+    }
+
+    auto& store_map = store_.getMap();
+    for (auto it = store_map.begin(); it != store_map.end();) {
+        if (live_regions.contains(it->first)) {
+            ++it;  // 保留活跃区域
+        } else {
+            it = store_map.erase(it);  // 删除死区域
+        }
+    }
+    for (const auto& region : live_regions) {
+        markEscaping(region);
+    }
+}
+
+void ProgramState ::markReachableRegions(
+    const MemoryRegionPtr& region,
+    std::unordered_map<MemoryRegionPtr, std::vector<MemoryRegionPtr>>&
+        subregion_map,
+    std::unordered_set<MemoryRegionPtr>& live_regions) {
+    // 如果已经标记过，直接返回
+    if (!region || live_regions.contains(region))
+        return;
+    // 标记当前区域为活跃
+    live_regions.insert(region);
+    LOG_INFO("Marking region {} as reachable", region->toString());
+    // 递归标记所有子区域
+    auto it = subregion_map.find(region);
+    if (it != subregion_map.end()) {
+        for (const auto& sub_region : it->second) {
+            markReachableRegions(sub_region, subregion_map, live_regions);
+        }
+    }
+    auto sym = storeLookup(region);
+    if (!sym)
+        return;
+    // 如果是LocSymExpr，标记其区域为逃逸
+    if (sym->is<LocSymExpr>()) {
+        auto loc_sym = std::static_pointer_cast<LocSymExpr>(sym);
+        if (loc_sym->getRegion()) {
+            markReachableRegions(loc_sym->getRegion(), subregion_map,
+                                 live_regions);
+        }
+    }
+}
+  
+  ```
+
+在实现了分层调用与写时复制优化后，静态分析器面对大程序的性能突飞猛进，极大地降低了符号执行过程中累计的符号数目，减少内存和时间开销。相关证明将在系统测试环节详细说明。
+
+
+## 7. 大模型接入
+
+我们通过构造prompt的方式，将符号执行分析器的结果与大模型进行交互，利用大模型的强大推理能力来辅助符号执行分析。具体来说，我们将符号执行分析器的状态、路径信息以及相关符号表达式等数据转换为自然语言描述，并将其作为输入传递给大模型。大模型可以根据这些信息生成更为复杂的符号表达式、路径探索策略或其他有助于符号执行的建议。
+
+
+```python
+
+# 使用llm工具分析过滤静态检测器报告中的bug
+import os
+import json
+from openai import OpenAI
+import argparse
+
+API_KEY = os.getenv("API_KEY")
+if not API_KEY:
+    raise ValueError("API_KEY environment variable not set")
+
+# 暂时使用deepseek v1
+BASE_URL = "https://api.deepseek.com/v1"
+
+client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+
+
+def build_prompt_for_function(function_data, enable_stack=False):
+    """为一个函数的所有issue构建一个组合的Prompt"""
+
+    # --- 新增：定义每个错误类型最多展示多少个调用栈示例 ---
+    issues_list_str = ""
+    MAX_CALL_STACKS_PER_ERROR = 3
+
+    # 遍历每个有问题的指令
+    for i, instruction_issue in enumerate(function_data.get("issues", [])):
+
+        error_details = (
+            {}
+        )  # 格式: { "ErrorType": {("stack_frame1", "stack_frame2"), ...} }
+
+        for error_instance in instruction_issue.get("issues", []):
+            error_type = error_instance.get("error_type")
+            if not error_type:
+                continue
+
+            # 初始化该错误类型的集合（如果不存在）
+            if error_type not in error_details:
+                error_details[error_type] = set()
+
+            # 添加调用栈（如果存在）。必须转换为tuple才能添加到set中
+            if enable_stack:
+                call_stack = error_instance.get("call_stack")
+                if call_stack:
+                    error_details[error_type].add(tuple(call_stack))
+
+        if not error_details:
+            continue
+
+        issue_details_str = ""
+        for error_type, call_stacks_set in sorted(error_details.items()):
+            issue_details_str += f"\n        - Error Type: {error_type}"
+
+            if not call_stacks_set:
+                continue
+
+            # 限制调用栈示例的数量
+            limited_stacks = list(call_stacks_set)[:MAX_CALL_STACKS_PER_ERROR]
+
+            issue_details_str += (
+                f"\n        - Call Stack Examples (up to {MAX_CALL_STACKS_PER_ERROR}):"
+            )
+            for stack_num, stack in enumerate(limited_stacks, 1):
+                # 将调用栈格式化为 "main -> func_a -> func_b" 的形式
+                stack_str = " -> ".join(
+                    [frame.split("//")[0].strip() for frame in stack]
+                )
+                issue_details_str += f"\n          {stack_num}. {stack_str}"
+
+        issues_list_str += f"""
+    - Issue #{i+1}:
+      - Problematic Source Code Line: "{instruction_issue.get('source_code', 'N/A')}"
+      - Corresponding LLVM IR: "{instruction_issue.get('instruction', 'N/A')}"
+      - Details:{issue_details_str}
+    """
+        # --- FIX END ---
+
+    if not issues_list_str:
+        return None
+
+    prompt_template = f"""
+    **Role:** You are an expert C/C++ static analysis verification engine. Your primary function is to determine path feasibility for potential memory errors.
+
+    **Analysis Target:**
+    - **Function Name:** `{function_data['function_name']}`
+
+    **Full Function Source Code (for context):**
+    ```c
+    {function_data['source_code']}
+    ```
+
+    **Reported Issues to Analyze:**
+    {issues_list_str}
+
+    **Your Task:**
+    For **each issue** listed above, analyze the function's source code to determine if there exists **at least one feasible execution path** that leads to the identified memory error.
+
+    1.  Trace the control flow, variable states, and pointer values from the function's entry point.
+    2.  For each issue, conclude whether a path exists that causes the error. Consider variable constraints, loop conditions, and function call outcomes.
+    3.  Provide your analysis for all issues in a single structured JSON object. The root object must have a key "analysis_results", which is an array of objects. Each object must correspond to one issue.
+
+    **Output JSON Format:**
+    {{
+      "analysis_results": [
+        {{
+          "issue_number": 1,
+          "path_exists": boolean,
+          "confidence": "High" | "Medium" | "Low",
+          "reasoning": "A concise explanation for issue #1. Explain why a feasible path does or does not exist. If it exists, briefly describe the conditions required to trigger it."
+        }},
+        {{
+          "issue_number": 2,
+          "path_exists": boolean,
+          "confidence": "High" | "Medium" | "Low",
+          "reasoning": "A concise explanation for issue #2."
+        }}
+      ]
+    }}
+    """
+    # print(prompt_template)
+    return prompt_template
+
+
+def analyze_issues_with_llm(prompt):
+    """调用 DeepSeek API 进行分析"""
+    try:
+        response = client.chat.completions.create(
+            model="deepseek-coder",  # 或者使用 deepseek-chat
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are an expert C/C++ security code reviewer. Respond in the requested JSON format.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=1500,  # 增加token数量以容纳多个问题的分析
+            temperature=0.1,  # 低温以获得更确定的、可复现的输出
+            response_format={"type": "json_object"},  # 请求JSON格式输出
+        )
+        # 解析返回的JSON字符串
+        analysis_result = json.loads(response.choices[0].message.content)
+        return analysis_result
+    except Exception as e:
+        print(f"Error calling LLM API: {e}")
+        return {"analysis_results": []}
+
+
+def main():
+    # 读取json地址和需要分析的函数名称(如果没有则默认全部)
+    parser = argparse.ArgumentParser(description="Analyze C/C++ code issues using LLM.")
+    parser.add_argument("json_report_file", help="Path to the JSON report file")
+    parser.add_argument(
+        "--function_name", help="Name of the function to analyze (default: all)"
+    )
+    parser.add_argument(
+        "--stack",
+        action="store_true",
+        help="Whether to add call stack info in the prompt",
+    )
+    args = parser.parse_args()
+
+    enable_stack = False
+    # 处理命令行参数
+    if args.stack:
+        print("Adding call stack information to the prompt.")
+        enable_stack = True
+
+    # 读取JSON报告
+    with open(args.json_report_file, "r") as f:
+        json_report = json.load(f)
+
+    # 分析每个函数
+    for func_name, function_data in json_report.items():
+        # 如果通过命令行指定了函数名，则只分析该函数
+        if args.function_name and func_name != args.function_name:
+            continue
+
+        # 将函数名（字典的键）添加到函数数据中，以便 prompt 构建函数可以访问它
+        function_data["function_name"] = func_name
+
+        # 为整个函数构建一个Prompt
+        prompt = build_prompt_for_function(function_data, enable_stack)
+
+        print(f"\n--- Analyzing function: {func_name} ---")
+
+        if not prompt:
+            print("No issues to analyze for this function.")
+            continue
+
+        # 调用LLM进行分析
+        llm_analysis = analyze_issues_with_llm(prompt)
+
+        # 处理并打印结果
+        if not llm_analysis.get("analysis_results"):
+            print("  LLM analysis did not return valid results.")
+            continue
+
+        for result in llm_analysis.get("analysis_results", []):
+            issue_index = result.get("issue_number", 0) - 1
+            if 0 <= issue_index < len(function_data.get("issues", [])):
+                original_issue = function_data["issues"][issue_index]
+                print(
+                    f"\n  Issue #{result.get('issue_number')}: {original_issue['source_code']}"
+                )
+            else:
+                print(
+                    f"\n  Issue #{result.get('issue_number')}: (Could not retrieve original issue details)"
+                )
+
+            print(
+                f"  Verdict: {'TRUE POSITIVE' if result.get('is_true_positive') else 'FALSE POSITIVE/UNSURE'}"
+            )
+            print(f"  Confidence: {result.get('confidence')}")
+            print(f"  Reasoning: {result.get('reasoning')}")
+
+        print("-" * 50)
+
+
+if __name__ == "__main__":
+    main()
+
+```
