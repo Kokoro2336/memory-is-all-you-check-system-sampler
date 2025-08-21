@@ -73,7 +73,6 @@ class ExprEngine {
                  const CallStack_t& callStack, const WorkItemState& workState) {
         workList_.emplace(state, callStack, workState);
     }
-    // 现在Solver由WorkList管理
     bool isFeasible(const SymExprPtr& expr) {
         return solver_.checkFeasible(expr);
     }
