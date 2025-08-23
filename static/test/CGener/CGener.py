@@ -147,36 +147,52 @@ class CCodeGenerator:
         self._add_line("int g_pointer_count = 0;")
         self._add_line("")
 
-    def generate_nested_branches(self, indent, depth, functions_to_call=None):
-        if functions_to_call is None:
-            functions_to_call = []
+    def generate_nested_branches(self, indent, depth, trap_func, treasure_funcs):
+        """
+        递归生成嵌套分支，并有机会在其中创建一个循环陷阱。
+        """
+        # 当深度足够深时，有50%的概率创建陷阱
+        if depth == 1 and random.random() < 0.9:
+            var = self._get_unique_var()
+            self._add_line(f"int {var} = rand();", indent)
+            self._add_line(f"if ({var} % 2 == 0) {{", indent)
 
-        # 当到达叶子节点时
+            # 分支1: 循环陷阱
+            self._add_line("// Loop Trap Branch", indent + 1)
+            self._add_line("for (int i = 0; i < 50; ++i) {", indent + 1)
+            self._add_line(f"{trap_func}();", indent + 2)
+            self._add_line("}", indent + 1)
+
+            self._add_line("} else {", indent)
+
+            # 分支2: 黄金路径，调用所有宝藏函数
+            self._add_line("// Golden Path Branch", indent + 1)
+            for func in treasure_funcs:
+                self._add_line(f"{func}();", indent + 1)
+
+            self._add_line("}", indent)
+            return
+
+        # 如果没创建陷阱，或者深度不够，则正常递归
         if depth <= 0:
-            # 如果有分配给这个叶子的函数，则全部调用它们
-            if functions_to_call:
-                for func_to_call in functions_to_call:
-                    self._add_line(f"{func_to_call}();", indent)
-            # 如果没有分配函数，则生成一个简单的工作负载
+            if treasure_funcs:
+                for func in treasure_funcs:
+                    self._add_line(f"{func}();", indent)
             else:
                 self._generate_workload_unit(indent, no_bug=True)
             return
 
-        # 递归地将函数列表分配到左右分支
         var = self._get_unique_var()
         self._add_line(f"int {var} = rand();", indent)
         self._add_line(f"if ({var} % 2 == 0) {{", indent)
 
-        # 将函数列表大致平分
-        num_to_distribute = len(functions_to_call)
-        mid_point = num_to_distribute // 2
+        mid_point = len(treasure_funcs) // 2
+        left_funcs = treasure_funcs[:mid_point]
+        right_funcs = treasure_funcs[mid_point:]
 
-        left_funcs = functions_to_call[:mid_point]
-        right_funcs = functions_to_call[mid_point:]
-
-        self.generate_nested_branches(indent + 1, depth - 1, left_funcs)
+        self.generate_nested_branches(indent + 1, depth - 1, trap_func, left_funcs)
         self._add_line("} else {", indent)
-        self.generate_nested_branches(indent + 1, depth - 1, right_funcs)
+        self.generate_nested_branches(indent + 1, depth - 1, trap_func, right_funcs)
         self._add_line("}", indent)
 
     def generate_pointer_aliases(self, indent, num_aliases):
@@ -194,65 +210,76 @@ class CCodeGenerator:
 
         self._add_line(f"{self.global_sink_var} += *{random.choice(pointers)};", indent)
 
+    def _generate_function(self, base_name, workload_count):
+        """Helper to generate a single function and return its name."""
+        function_body_lines = []
+        original_code_lines = self.code_lines
+        self.code_lines = function_body_lines
+
+        bug_count = 0
+        bug_count += self._generate_memory_workload(1, chance=1.0)
+        for _ in range(workload_count - 1):
+            bug_count += self._generate_workload_unit(1)
+
+        self.code_lines = original_code_lines
+        func_name = self._get_unique_var(f"{base_name}_bugs{bug_count}")
+
+        self._add_line(f"void {func_name}() {{")
+        self.code_lines.extend(function_body_lines)
+        self._add_line("}")
+        self._add_line("")
+        return func_name
+
     def generate(self):
         """生成完整的C代码"""
         self.generate_headers()
 
         num_functions = self.config.get("num_functions", 5)
-        workload_per_func = self.config.get("workload_per_func", 5)
+        workload_per_func = self.config.get("workload_per_func", 10)
 
-        for i in range(num_functions):
-            function_body_lines = []
-            original_code_lines = self.code_lines
-            self.code_lines = function_body_lines
+        # 1. 生成一个简单的“陷阱”函数
+        trap_func_name = self._generate_function(
+            "trap_func", (int)(workload_per_func / 5)
+        )
 
-            bug_count = 0
-            bug_count += self._generate_memory_workload(1, chance=1.0)
-            for _ in range(workload_per_func - 1):
-                bug_count += self._generate_workload_unit(1)
+        # 2. 生成多个“宝藏”函数
+        treasure_funcs = []
+        # 确保至少有一个宝藏函数
+        num_treasure_funcs = max(1, num_functions - 1)
+        for i in range(num_treasure_funcs):
+            func_name = self._generate_function(f"treasure_func{i}", workload_per_func)
+            treasure_funcs.append(func_name)
 
-            self.code_lines = original_code_lines
-            func_name = self._get_unique_var(f"func{i}_bugs{bug_count}")
-            self.func_names.append(func_name)
-
-            self._add_line(f"void {func_name}() {{")
-            self.code_lines.extend(function_body_lines)
-            self._add_line("}")
-            self._add_line("")
-
+        # 3. 构建 main 函数
         self._add_line("int main(int argc, char* argv[]) {")
-        self._add_line("srand(argc > 1 ? atoi(argv[1]) : 1);", 1)
+        self._add_line("    srand(argc > 1 ? atoi(argv[1]) : 1);", 1)
 
-        branch_depth = self.config.get("branch_depth", 0)
-        disperse_functions = self.config.get("disperse_functions", False)
+        branch_depth = self.config.get("branch_depth", 3)
 
-        if branch_depth > 0 and disperse_functions:
-            self._add_line("// --- 调用分散在分支中的函数 ---", 1)
-            functions_to_disperse = self.func_names.copy()
-            self.generate_nested_branches(1, branch_depth, functions_to_disperse)
-            self._add_line("// --- 结束分散调用 ---\n", 1)
-        else:
-            if branch_depth > 0:
-                self._add_line("// --- 顶层控制流复杂度测试 ---", 1)
-                self.generate_nested_branches(1, branch_depth)
-                self._add_line("// --- 结束控制流复杂度测试 ---\n", 1)
+        # 如果深度足够，则生成包含陷阱的复杂分支结构
+        if branch_depth > 0:
+            self._add_line("\n    // Main control flow with potential traps", 1)
+            self.generate_nested_branches(
+                1, branch_depth, trap_func_name, treasure_funcs
+            )
+        else:  # 如果没有分支，则顺序调用
+            self._add_line(f"    {trap_func_name}();", 1)
+            for func in treasure_funcs:
+                self._add_line(f"    {func}();", 1)
 
-            if self.func_names:
-                self._add_line("// --- 调用包含数据流复杂度的函数 ---", 1)
-                for func_name in self.func_names:
-                    self._add_line(f"{func_name}();", 1)
-                self._add_line("// --- 结束函数调用 ---\n", 1)
+        # --- 公共的 main 函数结尾 ---
+        self._add_line(
+            '\n    printf("Benchmark finished. Sink value: %d\\n", g_sink);', 1
+        )
 
-        self._add_line('printf("Benchmark finished. Sink value: %d\\n", g_sink);', 1)
+        self._add_line("\n    // --- 释放所有全局存储的指针 ---", 1)
+        self._add_line("    for (int i = 0; i < g_pointer_count; i++) {", 1)
+        self._add_line("        if (g_pointers_to_free[i] != NULL) {", 2)
+        self._add_line("            free(g_pointers_to_free[i]);", 3)
+        self._add_line("        }", 2)
+        self._add_line("    }", 1)
 
-        self._add_line("\n// --- 释放所有全局存储的指针 ---", 1)
-        self._add_line("for (int i = 0; i < g_pointer_count; i++) {", 1)
-        self._add_line("    if (g_pointers_to_free[i] != NULL) {", 2)
-        self._add_line("        free(g_pointers_to_free[i]);", 3)
-        self._add_line("    }", 2)
-        self._add_line("}", 1)
-
-        self._add_line("return 0;", 1)
+        self._add_line("    return 0;", 1)
         self._add_line("}")
 
         return "\n".join(self.code_lines)
@@ -284,12 +311,7 @@ def main():
     parser.add_argument(
         "--print-seed", action="store_true", help="Print the seed being used."
     )
-    # 新增选项
-    parser.add_argument(
-        "--disperse-functions",
-        action="store_true",
-        help="Disperse function calls into the main branch structure instead of calling them sequentially.",
-    )
+    # --disperse-functions 选项不再需要，因为陷阱逻辑已经整合
 
     args = parser.parse_args()
 

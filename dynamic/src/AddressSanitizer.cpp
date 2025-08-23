@@ -4941,7 +4941,6 @@ bool AddressSanitizer::instrumentFunction(Function& F,
     const DataLayout& DL = F.getDataLayout();
     ObjectSizeOffsetVisitor ObjSizeVis(DL, TLI, F.getContext());
 
-    // ASAN-- Optimizations
     slimAsanOptimization(F, OperandsToInstrument, AA, LI, SE, ObjSizeVis,
                          UseCalls);
 

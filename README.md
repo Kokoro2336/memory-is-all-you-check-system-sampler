@@ -908,9 +908,6 @@ Sampler输出日志如下：
 
 ## 六、功能展示
 
-由于功能展示视频较大，只能在此展示压缩过码率与分辨率的视频：(可能需要加载一会)
-<video src="video/决赛MIAYC功能展示_Compressed.mp4"></video>
-
 原版未压缩视频请通过以下链接下载：[MIAYC决赛功能展示视频](https://pan.baidu.com/s/1iwAqZqyhgU7gq2Jaau4xvA?pwd=1145)
 ## 七、项目文档
 
@@ -921,9 +918,6 @@ Sampler输出日志如下：
 [MIAYC决赛文档](MIAYC决赛设计开发文档.pdf)
 
 ### 2. **项目PPT**
-
-由于项目PPT较大，无法直接上传至仓库，请通过以下链接下载：
-[MIAYC初赛PPT](https://pan.baidu.com/s/1VhON-l3BmkzMUSZt2RLepg?pwd=1145)
 
 MIAYC决赛PPT请见决赛答辩文件提交部分。
 

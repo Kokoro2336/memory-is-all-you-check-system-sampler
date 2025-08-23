@@ -42,8 +42,6 @@ class ExprEngine {
     BFSWorkList workList_;
 #elif defined(DFS)
     DFSWorkList workList_;
-#elif defined(MPC)
-    MPCWorkList workList_;
 #else
     TieredWorkList workList_;
 #endif
