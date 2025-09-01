@@ -31,21 +31,27 @@ alloc_types = [
 # This is the single source of truth for feature order and content.
 ALL_FEATURE_NAMES = [
     # Instantaneous Features (2)
+    # 平衡特征
     'current_alloc_free_ratio',
     'current_size_ratio',
 
     # Window Features (11)
+    # 趋势特征
     'alloc_trend_in_window',
     'free_trend_in_window',
     'memory_trend_in_window',
     'object_trend_in_window',
+    # 波动特征
     'alloc_volatility_in_window',
     'memory_volatility_in_window',
+    # 平衡特征
     'window_alloc_free_ratio',
     'window_size_ratio',
+    # 增量特征
     'positive_net_mem_epochs_ratio_in_window',
     'zero_alloc_epochs_ratio_in_window',
     'lifetime_free_ratio_in_window',
+    # 峰值特征
     'peak_to_avg_net_memory_ratio_in_window',
     'peak_to_ave_allocs_ratio_in_window',
     'peak_to_ave_lifetime_free_ratio_in_window',
