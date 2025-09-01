@@ -7,12 +7,14 @@ main
 .vscode
 static/bin
 OSProject248
-miayc*
+miayc
+miayc_DFS
+miayc_BFS
+miayc_MPC
 logs
 *.log
 psw
 *.xml
-*.csv
 *.html
 OSproject
 miayc_CWE*

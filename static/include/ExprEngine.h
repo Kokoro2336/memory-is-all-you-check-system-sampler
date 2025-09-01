@@ -42,8 +42,6 @@ class ExprEngine {
     BFSWorkList workList_;
 #elif defined(DFS)
     DFSWorkList workList_;
-#elif defined(MPC)
-    MPCWorkList workList_;
 #else
     TieredWorkList workList_;
 #endif
@@ -73,7 +71,6 @@ class ExprEngine {
                  const CallStack_t& callStack, const WorkItemState& workState) {
         workList_.emplace(state, callStack, workState);
     }
-    // 现在Solver由WorkList管理
     bool isFeasible(const SymExprPtr& expr) {
         return solver_.checkFeasible(expr);
     }

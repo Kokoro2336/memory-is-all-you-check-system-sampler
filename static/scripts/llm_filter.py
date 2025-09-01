@@ -207,7 +207,7 @@ def main():
                 )
 
             print(
-                f"  Verdict: {'TRUE POSITIVE' if result.get('is_true_positive') else 'FALSE POSITIVE/UNSURE'}"
+                f"  Verdict: {'PATH EXISTS' if result.get('path_exists') else 'PATH DOES NOT EXIST / UNCERTAIN'}"
             )
             print(f"  Confidence: {result.get('confidence')}")
             print(f"  Reasoning: {result.get('reasoning')}")

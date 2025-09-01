@@ -1,9 +1,0 @@
-flowchart TD
-    A[插桩点触发<br>InstrumentedApp] --> B[调用RuntimeAPI.reportEvent]
-    B --> C{是否有回调}
-    C -- 有 --> D[CallbackManager.invokeCallbacks]
-    D --> E[RuntimeChecker.onEvent]
-    C -- 无 --> E
-    E --> F[执行检测逻辑]
-    F --> G[ReportCollector.collect]
-    G --> H[输出动态报告/日志]

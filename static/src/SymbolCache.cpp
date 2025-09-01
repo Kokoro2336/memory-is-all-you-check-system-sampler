@@ -89,20 +89,20 @@ z3::expr SymbolCache::getZ3(const BinarySymExprPtr& expr) {
             return left_expr * right_expr;
         case BinarySymExpr::Op::Div:
             return left_expr / right_expr;
-        // case BinarySymExpr::Op::And:
-        //     return left_expr & right_expr;
-        // case BinarySymExpr::Op::Or:
-        //     return left_expr | right_expr;
-        // case BinarySymExpr::Op::Xor:
-        //     return left_expr ^ right_expr;
+        case BinarySymExpr::Op::And:
+            return left_expr & right_expr;
+        case BinarySymExpr::Op::Or:
+            return left_expr | right_expr;
+        case BinarySymExpr::Op::Xor:
+            return left_expr ^ right_expr;
         case BinarySymExpr::Op::Mod:
             return left_expr % right_expr;
-        // case BinarySymExpr::Op::Shl:
-        //     return z3::shl(left_expr, right_expr);
-        // case BinarySymExpr::Op::AShr:
-        //     return z3::ashr(left_expr, right_expr);
-        // case BinarySymExpr::Op::LShr:
-        //     return z3::lshr(left_expr, right_expr);
+        case BinarySymExpr::Op::Shl:
+            return z3::shl(left_expr, right_expr);
+        case BinarySymExpr::Op::AShr:
+            return z3::ashr(left_expr, right_expr);
+        case BinarySymExpr::Op::LShr:
+            return z3::lshr(left_expr, right_expr);
         // 其他操作符暂不支持
         default:
             LOG_ERROR("Unsupported BinarySymExpr operation {}",

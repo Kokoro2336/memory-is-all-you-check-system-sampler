@@ -11,8 +11,6 @@ import itertools
 import concurrent.futures
 import random
 
-# --- 配置区域 ---
-# 请根据您的项目结构和环境进行调整
 CONFIG = {
     "C_GENERATOR_SCRIPT": "CGener.py",
     "MIAYC_EXECUTABLE": "../../miayc",
@@ -32,7 +30,6 @@ DEFAULT_PARAMS = {
 
 
 def parse_time_output(stderr_str):
-    """从 /usr/bin/time -v 的输出中解析CPU时间和内存(KB)"""
     cpu_time_match = re.search(r"User time \(seconds\): ([\d\.]+)", stderr_str)
     max_mem_match = re.search(
         r"Maximum resident set size \(kbytes\): (\d+)", stderr_str
@@ -45,7 +42,6 @@ def parse_time_output(stderr_str):
 
 
 def run_analysis(c_file_path, num_runs):
-    """对单个C文件运行所有分析器n次并返回性能结果"""
     results = []
     ll_file_path = c_file_path.replace(".c", ".ll")
 
@@ -70,7 +66,7 @@ def run_analysis(c_file_path, num_runs):
         print(f"  [ERROR] Failed to compile {c_file_path} to LLVM IR: {e.stderr}")
         return []
 
-    tools = ["MIAYC", "MIAYC_OLD", "Cppcheck", "CSA"]
+    tools = ["MIAYC", "Cppcheck", "CSA"]
     for tool in tools:
         for i in range(num_runs):
             run_index = i + 1
@@ -175,10 +171,6 @@ def run_analysis(c_file_path, num_runs):
 
 
 def process_combination(combo_index, current_params, num_runs, base_seed):
-    """
-    处理单个参数组合：生成代码、运行分析并返回结果。
-    此函数设计为在单独的线程中运行。
-    """
     # 为每个组合生成确定性种子
     random.seed(base_seed)
     for _ in range(combo_index + 1):
@@ -223,7 +215,7 @@ def process_combination(combo_index, current_params, num_runs, base_seed):
                     if res["MaxMemory_KB"] > 0
                     else 0.0
                 ),
-                "ComboSeed": combo_seed,  # 新增：记录组合种子
+                "ComboSeed": combo_seed,
             }
         )
         rows_to_write.append(row_data)

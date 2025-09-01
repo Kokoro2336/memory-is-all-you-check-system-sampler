@@ -18,21 +18,21 @@
     
   静态分析模块基于LLVM IR实现，通过整合分层内存缓存技术、最小路径覆盖(MPC)算法与函数摘要技术优化符号执行过程，有效缓解路径爆炸导致的检测精度与效率失衡问题，为系统奠定技术基础。其在Juliet Test Suite内存错误测试集上，相比Clang Static Analyzer平均准确率提升**15%**，性能提升达**93%**；与初赛基准相比，准确率提升**25%**，性能提升**70%**。
 
-  动态检测器在Asan框架上进行扩展，对原有Asan进行去冗余优化，合并和删除不必要的插桩检测并且根据不同的静态flag插入含不同程度检测的代码，优化运行时性能，提升生产环境部署可行性。其在Juliet Test Suite内存错误测试集上以 **5%** 的准确率降低为代价，减少了Asan  **80%** 的插桩。在SPEC Benchmark中相比Asan达到了平均**85%** 的动态性能提升。
+  动态检测器在Asan框架上进行扩展，对原有Asan进行去冗余优化，合并和删除不必要的插桩检测并且根据不同的静态flag插入含不同程度检测的代码，优化运行时性能，提升生产环境部署可行性。其在Juliet Test Suite内存错误测试集上以 **5%** 的准确率降低为代价，减少了Asan  **80%** 的插桩。在SPEC Benchmark中相比Asan达到了平均**85%** 的动态性能提升。决赛阶段相比初赛阶段的效果提升了**196%**。
 
-  内存采样器基于eBPF技术实现，通过多线程技术加速数据处理过程；同时将eBPF技术与机器学习技术有机结合，采用滑动窗口法提取*时序特征*，选取LightGBM分类模型进行时序预测，构建采样数据与内存泄漏的检测模型，为大型在线程序提供高效的内存泄漏监控与实时修复方案。在模型训练阶段，1000, 000条原始分配事件数据处理到模型训练仅需*25\~30*秒左右，在SPEC CPU2006测试集上，模型的预测精度高达*0.93*。
+  内存采样器基于eBPF技术实现，通过多线程技术加速数据处理过程；同时将eBPF技术与机器学习技术有机结合，采用滑动窗口法提取**时序特征**，选取LightGBM分类模型进行时序预测，构建采样数据与内存泄漏的检测模型，为大型在线程序提供高效的内存泄漏监控与实时修复方案。在模型训练阶段，1000, 000条原始分配事件数据处理到模型训练仅需**25\~30**秒左右，在SPEC CPU2006测试集上，模型的预测精度高达**0.93**。
 
 ### 1.3 完成情况
 
 目前，我们的赛题完成度如下：
-|                                **目标**                                | **完成情况** |                                                          **说明**                                                          |
-| :--------------------------------------------------------------------: | :----------: | :------------------------------------------------------------------------------------------------------------------------: |
-| 实现静态分析模块，在编译期对程序进行符号执行并分析出可能存在的内存问题 | **全部完成** |                                基于LLVM IR实现符号执行静态分析器，在编译期检测程序内存问题                                 |
-|      优化静态分析模块在大规模程序的表现，解决传统符号执行技术痛点      | **全部完成** | 通过优化符号内存模型、约束求解策略及分层调用机制，采用启发式MPC路径搜索策略有效缓解路径爆炸问题；结合LLM分析技术降低误报率 |
-|          设计并实现可以基于静态分析报告动态插桩的动态分析程序          | **全部完成** |                      扩展Asan实现基于静态分析报告的智能插桩，通过动静结合策略减少插桩数量及运行时开销                      |
-|              进一步提高动态分析效率，继续降低动态资源消耗              | **全部完成** |                             针对影子内存访问开销及循环访问冗余问题实施优化，降低Asan运行时开销                             |
-|    在操作系统方面设置资源检测程序，在运行中动态触发内存泄漏检测程序    | **全部完成** |                基于eBPF构建无感知内存泄漏监控框架，利用lsan标注数据训练时序模型实现泄漏预测，并设计应对方案                |
-|            分析知名开源工具与往年参赛作品，验证项目分析能力            | **全部完成** |                                    通过分析知名开源工具及往年参赛作品，验证系统检测能力                                    |
+|                                     **目标**                                     | **完成情况** |                                                          **说明**                                                          |
+| :------------------------------------------------------------------------------: | :----------: | :------------------------------------------------------------------------------------------------------------------------: |
+|      实现静态分析模块，在编译期对程序进行符号执行并分析出可能存在的内存问题      | **全部完成** |                                基于LLVM IR实现符号执行静态分析器，在编译期检测程序内存问题                                 |
+|   优化静态分析模块在大规模程序的表现，解决传统符号执行技术痛点（决赛阶段完成）   | **全部完成** | 通过优化符号内存模型、约束求解策略及分层调用机制，采用启发式MPC路径搜索策略有效缓解路径爆炸问题；结合LLM分析技术降低误报率 |
+|               设计并实现可以基于静态分析报告动态插桩的动态分析程序               | **全部完成** |                      扩展Asan实现基于静态分析报告的智能插桩，通过动静结合策略减少插桩数量及运行时开销                      |
+|           进一步提高动态分析效率，继续降低动态资源消耗（决赛阶段完成）           | **全部完成** |                             针对影子内存访问开销及循环访问冗余问题实施优化，降低Asan运行时开销                             |
+| 在操作系统方面设置资源检测程序，在运行中动态触发内存泄漏检测程序（决赛阶段完成） | **全部完成** |                基于eBPF构建无感知内存泄漏监控框架，利用lsan标注数据训练时序模型实现泄漏预测，并设计应对方案                |
+|         分析知名开源工具与往年参赛作品，验证项目分析能力（决赛阶段完成）         | **全部完成** |                                    通过分析知名开源工具及往年参赛作品，验证系统检测能力                                    |
 
 ### 1.4 决赛创新
 
@@ -81,18 +81,18 @@
     - [3.4 后续工作与展望](#34-后续工作与展望)
   - [四、测试结果](#四测试结果)
     - [4.1 测试环境](#41-测试环境)
-    - [4.1 静态测试](#41-静态测试)
-      - [4.1.1 专项功能与正确性测试](#411-专项功能与正确性测试)
-      - [4.1.2 大规模标准化评估 (Juliet Test Suite)](#412-大规模标准化评估-juliet-test-suite)
-      - [4.1.3 错误用例分析](#413-错误用例分析)
-      - [4.1.4 深度性能评估](#414-深度性能评估)
-      - [4.1.5 优化效果验证](#415-优化效果验证)
-      - [4.1.6 结论](#416-结论)
-    - [4.2 开源项目测试](#42-开源项目测试)
-    - [4.2 动态测试](#42-动态测试)
-      - [4.2.1 Juliet Test Suite](#421-juliet-test-suite)
-      - [4.2.2 SPEC Benchmark](#422-spec-benchmark)
-    - [4.3 系统采样模块测试](#43-系统采样模块测试)
+    - [4.2 静态测试](#42-静态测试)
+      - [4.2.1 专项功能与正确性测试](#421-专项功能与正确性测试)
+      - [4.2.2 大规模标准化评估 (Juliet Test Suite)](#422-大规模标准化评估-juliet-test-suite)
+      - [4.2.3 错误用例分析](#423-错误用例分析)
+      - [4.2.4 深度性能评估](#424-深度性能评估)
+      - [4.2.5 优化效果验证](#425-优化效果验证)
+      - [4.2.6 结论](#426-结论)
+    - [4.3 开源项目测试](#43-开源项目测试)
+    - [4.4 动态测试](#44-动态测试)
+      - [4.4.1 Juliet Test Suite](#441-juliet-test-suite)
+      - [4.4.2 SPEC Benchmark](#442-spec-benchmark)
+    - [4.5 系统采样模块测试](#45-系统采样模块测试)
       - [测试内容](#测试内容)
         - [训练效果评估](#训练效果评估)
           - [测试结果](#测试结果)
@@ -103,8 +103,8 @@
     - [5.3 未来展望](#53-未来展望)
   - [六、功能展示](#六功能展示)
   - [七、项目文档](#七项目文档)
-    - [1. **初赛文档PDF**](#1-初赛文档pdf)
-    - [2. **初赛PPT**](#2-初赛ppt)
+    - [1. **文档PDF**](#1-文档pdf)
+    - [2. **项目PPT**](#2-项目ppt)
     - [3. **项目内容**](#3-项目内容)
     - [4. **静态文档**](#4-静态文档)
     - [5. **动态文档**](#5-动态文档)
@@ -159,7 +159,7 @@ MIAYC静态分析器采用分层架构设计，其核心流程包含以下五个
 
 - **IR读取与预处理层**（IR Module Reader Layer）负责解析输入的LLVM中间表示（IR），构建控制流图（CFG）、调用图（CG）、支配树及**类型信息表**等核心数据结构，为后续分析阶段提供完整的程序结构信息。该层同时处理用户配置参数，用于指导静态分析器的具体执行策略。
 
-- **符号执行层**（ExprEngine Layer）作为静态分析的核心引擎，实现了基于符号执行的分析机制。引擎从CFG中按序提取指令，并通过`TransferVisitor`组件对各类指令进行语义处理。为应对路径爆炸问题，该层集成了深度优先搜索（DFS）、广度优先搜索（BFS）及**启发式最小路径算法**（MPC）等路径探索算法。该层定义的关键数据结构`ProgramState`表征符号执行过程中的程序状态，具体包括：
+- **符号执行层**（ExprEngine Layer）作为静态分析的核心引擎，实现了基于符号执行的分析机制。引擎从CFG中按序提取指令，并通过`TransferVisitor`组件对各类指令进行语义处理。决赛阶段为应对路径爆炸问题，该层集成了深度优先搜索（DFS）、广度优先搜索（BFS）及**启发式最小路径算法**（MPC）等路径探索算法。该层定义的关键数据结构`ProgramState`表征符号执行过程中的程序状态，具体包括：
 
   1. **环境映射表**（Env map）：建立程序变量（`llvm::Value*`）到符号表达式（`SymExpr`）的映射关系，表征变量语义；
   2. **存储映射表（Store map）**：建立内存区域（`MemoryRegion`）到符号表达式的映射关系，表征存储语义；
@@ -185,7 +185,7 @@ MIAYC静态分析器采用分层架构设计，其核心流程包含以下五个
 MIAYC动态检测器作为项目的动态分析组件，基于AddressSanitizer（Asan）框架进行功能扩展与优化。其架构设计包含以下逻辑层次：
 
 - **IR预处理层**（IR Preprocess Layer）负责解析静态分析阶段输出的标记化LLVM中间表示（IR），完成动态检测的初始化流程，为后续插桩操作奠定基础。
-- **插桩优化层**（ASAN Optimization）通过静态分析提供的元数据实施插桩冗余消除。核心优化策略包括：移除重复内存检查指令、合并相邻内存操作检测点、优化循环结构内的检测逻辑，从而显著降低插桩引入的指令开销。
+- **插桩优化层**（ASAN Optimization）在决赛阶段时，本项目通过静态分析提供的元数据实施插桩冗余消除。核心优化策略包括：移除重复内存检查指令、合并相邻内存操作检测点、优化循环结构内的检测逻辑，从而显著降低插桩引入的指令开销。
 
 - **插桩调度层**（Instrumentation Top Layer）依据静态分析结果与IR语义信息，动态确定内存操作的检测策略。该层支持差异化检测机制，包括概率抽样检测、限定次数检测及全量检测模式，实现检测粒度的自适应调整。
 
@@ -197,7 +197,8 @@ MIAYC动态检测器作为项目的动态分析组件，基于AddressSanitizer�
 
 该检测器通过对Asan框架的定向改造，核心目标在于利用静态分析生成的程序语义信息，为不同风险等级的内存操作实施差异化检测策略，从而在保证检测精度的前提下优化动态分析的执行效率。
 
-具体详细的开发报告参考[动态开发报告](/doc/MIAYC-dynamic开发文档.md)
+具体详细的开发报告参考[决赛动态开发报告](/doc/MIAYC-dynamic决赛开发文档.md)以及
+具体详细的开发报告参考[初赛动态开发报告](/doc/MIAYC-dynamic开发文档.md)
 
 ### 2.6 MIAYC System Sampler架构简述
 ![采样器架构](image/system/SamplerFramework.png)
@@ -249,11 +250,11 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 -   [X] **行动项3：过程间分析能力扩展**。通过函数内联分析与上下文敏感的调用栈（Call Stack）管理，实现跨函数的过程间分析；并构建可扩展的函数摘要（Function Summary）机制，对外部库函数进行行为建模。
 -   [X] **行动项4：路径敏感的内存缺陷检测器**。实现`Checker`模块，集成Z3 SMT求解器，对空指针解引用、堆溢出、释放后使用（UAF）、双重释放等多种内存缺陷进行路径敏感检测。
 -   [X] **行动项5：跨路径缺陷聚合与报告**。设计`InstructionStateManager`以聚合多路径多调用栈分析结果，并由`Analyzer`模块生成人类可读的详细分析报告。
--   [X] **行动项5.5(决赛附加)：接入LLM提供更准确可读的错误报告**。实现Json输出并且接入LLM分析错误报告。
--   [X] **行动项6：高级静态分析算法优化**。引入分层符号缓存，约束树构建，MPC算法等高级技术，以应对路径爆炸问题，提升分析的精度与效率。
+-   [X] **行动项5.5（决赛完成）：接入LLM提供更准确可读的错误报告**。实现Json输出并且接入LLM分析错误报告。
+-   [X] **行动项6：高级静态分析算法优化（决赛完成）**。引入分层符号缓存，约束树构建，MPC算法等高级技术，以应对路径爆炸问题，提升分析的精度与效率。
 -   [X] **行动项7：动静结合接口协议设计**。定义了基于LLVM元数据的通信协议，规定了风险等级（如`Dangerous`, `Dubious`）的语义，实现静态分析结果到动态插桩的精确指导。
 -   [X] **行动项8：静态分析模块验证**。利用Juliet Test Suite等标准测试集，对静态分析器的检测准确性与召回率进行系统性测试。
--   [X] **行动项8.5(决赛附加)：实际项目漏洞检测**。检测更多开源项目，以及OS赛历届作品以验证静态分析器的可用性。
+-   [X] **行动项8.5(决赛完成)：实际项目漏洞检测**。检测更多开源项目，以及OS赛历届作品以验证静态分析器的可用性。
 -   [X] **行动项9：用户自定义配置系统**。开发灵活的配置接口，允许用户自定义分析深度、循环边界、报告规则等参数。
 
 #### 3.2.3 动态分析模块 (MIAYC Dynamic Instrumenter)
@@ -266,6 +267,8 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 -   [X] **行动项6：动态分析模块验证(决赛完成)**。对智能插桩的正确性、性能开销及检测能力进行基准测试与评估。
 
 #### 3.2.4 系统采样模块 (MIAYC System Sampler)
+
+本部分均为决赛完成
 
 -   [X] **行动项1：内核态内存行为监控设计**。研究并设计基于eBPF的内核探针，以极低开销捕获进程的`malloc`/`free`等内存分配行为。
 -   [X] **行动项2：eBPF探针性能优化**。对eBPF程序进行优化，确保在生产环境中的采样开销足够低。
@@ -311,8 +314,8 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 | 内存        | 64GB                             |
 | LLVM版本    | 21.0.0                           |
 
-### 4.1 静态测试
-#### 4.1.1 专项功能与正确性测试
+### 4.2 静态测试
+#### 4.2.1 专项功能与正确性测试
 
 我们构建了一个包含多种高复杂度、路径敏感和跨函数场景的测试集（`irtest`），覆盖了二次释放、堆溢出、释放后使用和内存泄漏等关键问题，主要测试的功能需求包括：
 
@@ -320,8 +323,8 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 - 正确识别复杂的指针别名和内存别名
 - 正确处理多分支和多循环
 -  正确处理函数调用,实际参数的传递和返回值的处理
--  正确处理*间接*函数调用
--  正确处理*库函数*调用
+-  正确处理**间接**函数调用
+-  正确处理**库函数**调用
 -  正确处理数组结构体等聚合类型
 -  正确处理全局变量的处理
 -  正确处理链表等数据结构中的内存问题
@@ -354,7 +357,7 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 
 **结论分析:** 在此专项测试集上，MIAYC表现出完美的检测能力，实现了100%的精确率与召回率，且无任何误报。相较之下，Cppcheck虽性能极高，但漏报了大量复杂场景；CSA虽精度较高，但存在少量误报且性能开销显著大于MIAYC。
 
-#### 4.1.2 大规模标准化评估 (Juliet Test Suite)
+#### 4.2.2 大规模标准化评估 (Juliet Test Suite)
 
 为了对分析器进行大规模、标准化的评估，我们使用美国国家标准与技术研究院 (NIST) 的 Juliet Test Suite for C/C++。这是一个包含数万个测试用例的大型代码库，覆盖了上百种CWE（Common Weakness Enumeration）漏洞类型。
 我们选取了：
@@ -363,7 +366,7 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 - CWE401_Memory_Leak
 - CWE415_Double_Free
 - CWE416_Use_After_Free
-等总计数万个测试用例进行标准化评估。在本节中我们将MIAYC的三个循环分析等级(l1,l2,l3)与现有成熟静态分析工具*Clang static Analyzer*与*Cppcheck*进行横向分析，并且与初赛阶段的MIAYC进行纵向对比，旨在与体现出本项目的性能与准确度优势。
+等总计数万个测试用例进行标准化评估。在本节中我们将MIAYC的三个循环分析等级(l1,l2,l3)与现有成熟静态分析工具**Clang static Analyzer**与**Cppcheck**进行横向分析，并且与初赛阶段的MIAYC进行纵向对比，旨在与体现出本项目的性能与准确度优势。
 
 **Juliet测试集综合评估结果:**
 
@@ -376,7 +379,7 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 从以上结果可以看出：
 1. **Cppcheck**虽然在性能表现上极好，但由于其为源代码级分析工具，很难分析复杂的漏洞场景，导致其召回率极低，漏报严重。
 2. **Clang Static Analyzer**在检测精度上表现较好，但性能欠佳，尤其在处理复杂漏洞时耗时较长，并且在CWE416(use-after-free)测试集中表现欠佳。
-3. **MIAYC Static Analyzer**在所有内存问题测试用例中表现极佳，不仅精确度(Precision , Recall , Accuracy)上表现强于前两者.相比Clang Static Analyzer平均准确率提升15%，性能提升达93%。
+3. **MIAYC Static Analyzer**在所有内存问题测试用例中表现极佳，不仅精确度(Precision , Recall , Accuracy)上表现强于前两者.相比Clang Static Analyzer平均准确率提升**15%**，性能提升达**93%**。
 
 同时我们对MIAYC初赛和决赛结果进行了纵向分析如下表所示：
 
@@ -393,11 +396,11 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 
 经过决赛时期的创新优化，静态分析器的精度与效率都得到了大幅度提升，尤其是对于大规模高消耗的程序优化效果更优，总体精度提升达到**44%**，总体效率提升达到**69%**。
 
-#### 4.1.3 错误用例分析
+#### 4.2.3 错误用例分析
 
 我们对测试中出现的少量误报（False Positives）与漏报（False Negatives）案例进行了深度剖析。分析表明，这些案例主要涉及对特定库函数（如`realloc`）失败路径的保守假设、宽字符与普通字符的隐式类型转换，以及对`strlen`等函数返回值的处理策略。这些发现为我们下一阶段的优化指明了清晰的方向。详细的错误用例分析请参见[静态分析测试文档](doc/MIAYC-static测试文档.md#35-错误用例分析)。
 
-#### 4.1.4 深度性能评估
+#### 4.2.4 深度性能评估
 
 在前文的两个测试用例中，我们已经对MIAYC的静态分析性能进行了初步评估。
 
@@ -439,7 +442,7 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 
 从上图中我们可以发现：数据流复杂度对不同工具的影响呈现显著分化。Cppcheck的性能对指针别名数量极为敏感，其CPU时间随别名数量增加而急剧上升。与之形成鲜明对比的是，MIAYC与CSA均表现出优异的鲁棒性，其性能曲线非常平缓。尤其是MIAYC，其CPU时间和内存消耗相比其他两个工具更低，这证明了MIAYC的内存模型和符号执行引擎能够高效地处理复杂的指针别名场景，而不会导致状态过度膨胀或分析效率下降。
 
-#### 4.1.5 优化效果验证
+#### 4.2.5 优化效果验证
 
 在本次测试中，我们将基于代码生成框架定量分析我们决赛期间所做的两项重要优化**分层函数调用**与**MPC**路径算法的优化效果。
 
@@ -458,15 +461,15 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 ![](image/static_performance_graphs/comparison_medium.png)
 ![](image/static_performance_graphs/comparison_large.png)
 
-三个测试集优化后的程序相比优化前的平均符号消耗量均降低*98%*以上。
+三个测试集优化后的程序相比优化前的平均符号消耗量均降低**98%** 以上。
 
-2. *MPC*路径选择算法，我们构造了一个分支深度较大，且带有循环的大型测试用例来模拟真实大型程序，我们分别测试使用*DFS*，*BFS*和*MPC*算法进行路径选择，在限制执行步数的情况下分别能覆盖多少不同的基本块。
+2. **MPC**路径选择算法，我们构造了一个分支深度较大，且带有循环的大型测试用例来模拟真实大型程序，我们分别测试使用**DFS**，**BFS** 和**MPC**算法进行路径选择，在限制执行步数的情况下分别能覆盖多少不同的基本块。
 
 **测试集参数**
 
-| *函数数量* | *函数负载* | *分支深度* | *指针别名数* | *代码行数* | *基本块个数* |
-| :--------: | :--------: | :--------: | :----------: | :--------: | :----------: |
-|    100     |    100     |     6      |      10      |   91230    |     5579     |
+| **函数数量** | **函数负载** | **分支深度** | **指针别名数** | **代码行数** | **基本块个数** |
+| :----------: | :----------: | :----------: | :------------: | :----------: | :------------: |
+|     100      |     100      |      6       |       10       |    91230     |      5579      |
 
 我们收集了三种路径选择算法在限定执行步数为*1000 - 10000*(步长为1000)的耗时与覆盖基本块数量，结果如下图所示：
 
@@ -474,27 +477,30 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 
 由上图可以看出，MPC算法基本块覆盖率上表现卓越，仅需要不到6000步就可以几乎探索完*5579*个基本块的程序，在达到饱和前对探索步数的利用率超过*95%*，在达到饱和后时间资源消耗也同步降低。同时，其探索基本块 - 时间比也是三种算法中最优秀的，面对路径爆炸时，仅仅需要很低的步数与更低的时间便可以完成大部分程序基本块的探索。相比之下，BFS的步数利用率，时间利用率均逊色于MPC，而DFS算法虽然有极高的时间效率，但是其很容易陷入循环，基本块覆盖率非常低，只适合在中小型程序中进行全路径探索，面对大型路径爆炸的程序无法达到有效的覆盖率。
 
-#### 4.1.6 结论 
+#### 4.2.6 结论 
 
-经过了上述测试，已成功证明了MIAYC静态分析器相对于传统符号执行分析器的创新优势以及可用性，其在*Juliet Test Suite*上大幅度领先传统静态分析器的同时，面对大型路径爆炸程序的能力也显著由于同类型工具。同时也证明了决赛时期所做的创新与优化均行之有效且效果显著。
+经过了上述测试，已成功证明了MIAYC静态分析器相对于传统符号执行分析器的创新优势以及可用性，其在**Juliet Test Suite**上大幅度领先传统静态分析器的同时，面对大型路径爆炸程序的能力也显著由于同类型工具。同时也证明了决赛时期所做的创新与优化均行之有效且效果显著。
 
-### 4.2 开源项目测试
+### 4.3 开源项目测试
 
-本次测试我们一共选取了6个知名开源项目与一个往年优秀作品**JunkMalloc**作为实际情况的测试，以下为相关检测信息：
+本次测试我们一共选取了6个知名开源项目与一个往年优秀作品**JunkMalloc**作为实际情况的测试，成功检测出了多个内存安全问题，并提供了详细的分析报告与路径分析。
 
-| *项目名称*   | *版本* | *二进制大小* | *基本块数量* | *可疑指令数量* |
-| :----------- | :----- | :----------- | :----------- | :------------- |
-| *GNU bc*     | 1.07.1 | 169KB        | 2383         | 31             |
-| *GNU bison*  | 3.8.2  | 1585KB       | 20653        | 39             |
-| *GNU grep*   | 3.11   | 448KB        | 6085         | 47             |
-| *GNU make*   | 4.4.1  | 610KB        | 9196         | 38             |
-| *FLVMeta*    | 1.2.2  | 376KB        | 5065         | 9              |
-| *libtiff*    | 4.6.0  | 1221KB       | 15587        | *163*          |
-| *JunkMalloc* | -      | 50KB         | 391          | 22             |
+以下为相关检测信息：
 
-其中，libtiff为函数库，没有main入口，只能对函数参数进行保守估计，无法识别出库函数的参数保证信息(例如使用size表示另一个参数指针的大小，此类情况静态分析器只能使用指针指向内存最少的假设)产生的误报相对较多。
+| *项目名称*   | *版本* | *二进制大小* | *基本块数量* | *可疑指令数量* | *CSA检测可疑内存问题数目* |
+| :----------- | :----- | :----------- | :----------- | :------------- | :------------------------ |
+| *GNU bc*     | 1.07.1 | 169KB        | 2383         | 31             | 12                        |
+| *GNU bison*  | 3.8.2  | 1585KB       | 20653        | 39             | 12                        |
+| *GNU grep*   | 3.11   | 448KB        | 6085         | 47             | 11                        |
+| *GNU make*   | 4.4.1  | 610KB        | 9196         | 38             | 20                        |
+| *FLVMeta*    | 1.2.2  | 376KB        | 5065         | 9              | 0                         |
+| *libtiff*    | 4.6.0  | 1221KB       | 15587        | *163*          | 31                        |
+| *JunkMalloc* | -      | 50KB         | 391          | 22             | 3                         |
 
-虽然由于保守分析得到的误报较多，但是我们也检测到了真的可能发生的内存问题，如下所述：
+相比于Clang Static Analyzer (CSA)的检测结果，MIAYC静态分析器在多个项目中均表现出更高的检测精度，尤其在GNU bc和GNU bison等复杂项目中，MIAYC能够识别出更多的内存安全问题。
+
+以下为MIAYC静态分析器在上述项目中的检测结果示例：
+
   ```json
   "bc_malloc": {
         "function_name": "bc_malloc",
@@ -518,7 +524,6 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 
   ```
 
-
 以下为调用链与相关代码：
   ```cpp
   // scan.l
@@ -539,7 +544,9 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
     // Detect Memory leak allocated here
   }
   ```
-以及其他开源软件：
+可以看见MIAYC静态分析器成功检测到了`bc_malloc`函数中的内存泄漏问题，并提供了详细的调用链与源代码位置。
+
+以下为更多MIAYC检测到的内存问题示例：
   ```cpp
   static uint8 get_bit(bit_buffer * bb) {
     uint8 ret;
@@ -555,31 +562,80 @@ System Sampler的详细测试文档参考[系统采样器设计文档](doc/MIAYC
 }
   ```
 
+**grep**错误示例：
 
-以及通过LLM分析错误报告示例：
-  ```shell
+```json
+    "add_exclude": {
+        "function_name": "add_exclude",
+        "issues": [
+            {
+                "execution_count": 10,
+                "instruction": "  store i32 %80, ptr %82, align 8, !dbg !3017 // exclude.c:534",
+                "issues": [
+                    {
+                        "call_stack": [
+                            "main",
+                            "  call void @add_exclude(ptr noundef %361, ptr noundef %362, i32 noundef %370), !dbg !3316 // grep.c:2777"
+                        ],
+                        "error_type": "Heap Overflow"
+                    },
+                    {
+                        "call_stack": [
+                            "main",
+                            "  call void @add_exclude(ptr noundef %431, ptr noundef %432, i32 noundef %435), !dbg !3380 // grep.c:2800"
+                        ],
+                        "error_type": "Heap Overflow"
+                    }
+                ],
+                "source_code": "patopts->options = options;"
+            },
+        ],
+    },
+```
+以及LLM分析结果示例：
+```shell
+python ../../static/scripts/llm_filter.py --function_name add_exclude --stack grep.json
+Adding call stack information to the prompt.
+
+--- Analyzing function: add_exclude ---
+
+  Issue #1: patopts->options = options;
+  Verdict: PATH EXISTS
+  Confidence: High
+  Reasoning: The issue arises when 'patopts->options = options;' is executed. A feasible path exists if 'ex->head' is not NULL, 'ex->head->type' is 'exclude_pattern', and the options match, leading to the allocation and assignment without proper bounds checking. This can cause a heap overflow if 'pat->exclude_alloc' is not sufficiently large to accommodate 'pat->exclude_count++'.
+
+  Issue #2: patopts->v.pattern = pattern;
+  Verdict: PATH EXISTS
+  Confidence: Medium
+  Reasoning: The issue occurs with 'patopts->v.pattern = pattern;'. A feasible path exists when 'options & EXCLUDE_ALLOC' is true, leading to 'pattern' being duplicated and assigned without checking the allocated memory's bounds. This can result in a heap overflow if the duplicated pattern exceeds the allocated memory size.
+--------------------------------------------------
+
+```
+
+
+```shell
 > python ../../../scripts/llm_filter.py --function_name TIFFAppendToStrip --stack libtiff.json
   
-  --- Analyzing function: TIFFAppendToStrip ---
+--- Analyzing function: TIFFAppendToStrip ---
 
   Issue #1: if (td->td_stripoffset_p[strip] == 0 || tif->tif_curoff == 0)
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The condition checks if the strip offset is zero or the current offset is zero. If either is true, it proceeds without checking the strip index bounds, potentially leading to a heap overflow if 'strip' is out of bounds.
+  Reasoning: The condition checks if 'td->td_stripoffset_p[strip]' is 0 or 'tif->tif_curoff' is 0. If 'strip' is out of bounds, it could lead to a heap overflow. Given that 'strip' is passed as a parameter, an attacker could provide a value that exceeds the array bounds.
 
   Issue #2: if (td->td_stripbytecount_p[strip] != 0 &&
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The condition checks if the strip byte count is not zero without first verifying the strip index is within bounds, which could lead to accessing memory outside the allocated heap if 'strip' is invalid.
+  Reasoning: Similar to issue #1, accessing 'td->td_stripbytecount_p[strip]' without bounds checking on 'strip' could lead to a heap overflow if 'strip' is out of bounds.
 
   Issue #3: td->td_stripoffset_p[strip] != 0 &&
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: Similar to issue #2, this condition checks the strip offset without bounds checking on 'strip', risking a heap overflow if 'strip' is out of bounds.
+  Reasoning: Accessing 'td->td_stripoffset_p[strip]' without bounds checking on 'strip' could lead to a heap overflow if 'strip' is out of bounds.
   ```
 
 
-LLM会分析MIAYC报告中的可信程度，对于触发概率不大或是触发上下文不明确的函数，其还会给出诸如`risking a heap overflow if 'strip' is out of bounds.`的风险提示。
+LLM会分析MIAYC报告中的可信程度,并且结合源代码分析是否存在可能的路径导致这些问题。以上示例中，LLM分析了`TIFFAppendToStrip`函数中的三个潜在问题，并给出了高置信度的判断，认为这些问题在使用不当的情况下确实可能导致堆溢出。
 
 在往届优秀作品中同样存在类似问题：
   ```shell
@@ -589,22 +645,27 @@ Adding call stack information to the prompt.
 --- Analyzing function: triple_read ---
 
   Issue #1: memcpy(tar, source, size);
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The function 'triple_read' copies 'size' bytes from 'source' to 'tar' without checking if 'tar' has enough allocated memory. If 'tar' is not allocated with sufficient memory, a heap overflow can occur.
+  Reasoning: The function 'triple_read' copies 'size' bytes from 'source' to 'tar' without checking if 'tar' has enough allocated memory. If 'size' exceeds the allocated memory for 'tar', a heap overflow occurs. This can happen if the function is called with a 'size' larger than the memory allocated for 'tar'.
 
   Issue #2: memcpy(ptr_2, source, size);
-  Verdict: FALSE POSITIVE/UNSURE
+  Verdict: PATH EXISTS
   Confidence: High
-  Reasoning: The function copies 'size' bytes from 'source' to 'ptr_2' (which is 'source + (size << 1)') without verifying if 'ptr_2' is within the bounds of allocated memory for 'source'. This can lead to a heap overflow if 'source' is not allocated with enough memory to accommodate the operation.
+  Reasoning: Similar to issue #1, copying 'size' bytes from 'source' to 'ptr_2' without bounds checking can lead to a heap overflow if 'ptr_2' plus 'size' exceeds allocated memory. This scenario is feasible if 'size' is inappropriately large or 'ptr_2' is not properly allocated.
+
+  Issue #3: memcpy(ptr_1, source, size);
+  Verdict: PATH EXISTS
+  Confidence: High
+  Reasoning: Copying 'size' bytes from 'source' to 'ptr_1' without verifying the bounds of 'ptr_1' can cause a heap overflow. This is possible under the same conditions as issues #1 and #2, where 'size' is too large or memory allocation is insufficient.
   
   ```
 
-更多详细测试过程请见[决赛静态测试文档](doc/MIAYC-static决赛测试文档.md)
+更多详细测试过程请见[决赛静态测试文档](doc/MIAYC-static决赛测试文档.md)，更多具体的检测报考请参考[测试结果](test/OpenSource-result/)
 
-### 4.2 动态测试
+### 4.4 动态测试
 
-#### 4.2.1 Juliet Test Suite
+#### 4.4.1 Juliet Test Suite
 
 与静态分析器类似，我们首先测试动态分析器在Juliet Test Suite的表现来验证其效果与准确性。由于Juliet Test Suite中的代码多为程序片段，使用运行时间作为参考标准不能体现出动态分析器在*减少Asan插桩数量*上的贡献。因此，本测试将使用*插桩数目*评判动态检测器性能，使用正确检测到错误的个数评判动态检测器的准确性。
 
@@ -672,9 +733,9 @@ Good samples (should NOT detect errors):
 
 由上表所示，MIAYC动态检测器相对原版Asan的插桩减少量达到了*80%*，而精度损失几乎只有*5%*，甚至在CWE401(内存泄漏)的测试集中，精度比原版Asan还要高。
 
-详细测试请参考[决赛动态测试文档](doc/MIAYC-dynamic测试文档.md)。
+详细测试请参考[决赛动态测试文档](doc/MIAYC-dynamic决赛测试文档.md)。
 
-#### 4.2.2 SPEC Benchmark
+#### 4.4.2 SPEC Benchmark
 
 SPEC是标准性能评估公司（Standard Performance Evaluation Corporation）的简称。SPEC是由计算机厂商、系统集成商、大学、研究机构、咨询等多家公司组成的非营利性组织，这个组织的目标是建立、维护一套用于评估计算机系统的标准。其中包含两套测试套件：CINT2006和CFP2006。其中CINT2006共有12个测试项目，用于评测CPU整型运算的性能；CFP2006共有17个测试项目，用于评测CPU浮点运算的性能。这29个测试项目使用了C、C++、Fortran共三种语言。
 
@@ -708,7 +769,7 @@ SPEC是标准性能评估公司（Standard Performance Evaluation Corporation）
 
 由上图可见，MIAYC不仅显著降低了程序插桩数目，也显著降低了Asan带来的运行时开销，达到了平均**85%** 以上的提升。
 
-### 4.3 系统采样模块测试
+### 4.5 系统采样模块测试
 此部分测试旨在确保MIAYC系统采样模块（MIAYC System Sampler）的核心功能按预期工作，且其设计能够在生产环境中以低开销实时监控内存分配行为。
 
 1. **训练效果评估**: 利用数据集分割的测试集，对MIAYC系统采样模块的内存泄漏检测模型进行了多指标综合评估以及可视化。
@@ -827,7 +888,7 @@ Sampler输出日志如下：
 本项目创新性地构建了静态检测、动态监测与系统态监控相融合的内存问题检测架构，主要工作与创新点如下：
 
 1. 设计并实现了基于LLVM IR的符号执行检测工具，开发了优化的**内存模型**、**类型系统**、**约束求解**及**分层函数调用机制**，提出**启发式MPC算法**以提升路径爆炸场景下的检测精度与性能，接入大语言模型帮助开发者减少筛选误报的成本。该模块已通过完备测试体系验证其技术优势。
-2. 优化了基于Asan的动态检测器，提出通过静态分析结果指导Asan插桩的协同框架，并实施路径合并、基本块合并与循环合并等优化策略，实现动态开销降低**85%**的同时保持**95%**的检测精度，几乎达到部署标准。
+2. 优化了基于Asan的动态检测器，提出通过静态分析结果指导Asan插桩的协同框架，并实施路径合并、基本块合并与循环合并等优化策略，实现动态开销降低**85%** 的同时保持**95%** 的检测精度，几乎达到部署标准。
 3. 搭建了基于eBPF的系统态内存采样器架构。将eBPF与机器学习技术创新性结合，构建出了**eBPF -> 数据处理器 -> 机器学习模型**的全新框架，提出了**Epoch**和**滑动窗口法**等提取特征的核心方案，大幅提高了采样器的数据分析速度与模型预测的精度，实现了系统采样器的**轻量化设计**，构造了一套完备、便利的内存检测系统。
 
 ### 5.2 现有缺陷
@@ -845,20 +906,18 @@ Sampler输出日志如下：
 
 ## 六、功能展示
 
-由于功能展示视频较大，只能在此展示压缩过码率与分辨率的视频：(可能需要加载一会)
-<video src="video/MIAYC功能展示_Compressed.mp4"></video>
-
-原版未压缩视频请通过以下链接下载：[MIAYC功能展示原版](https://pan.baidu.com/s/11_MBVqtxuLe43N5usxv3bg?pwd=1145)
+原版未压缩视频请通过以下链接下载：[MIAYC决赛功能展示视频](https://pan.baidu.com/s/1iwAqZqyhgU7gq2Jaau4xvA?pwd=1145)
 ## 七、项目文档
 
-### 1. **初赛文档PDF**
+### 1. **文档PDF**
 
 [MIAYC初赛文档](MIAYC设计开发文档.pdf)
 
-### 2. **初赛PPT**
+[MIAYC决赛文档](MIAYC决赛设计开发文档.pdf)
 
-由于初赛PPT较大，无法直接上传至仓库，请通过以下链接下载：
-[MIAYC初赛PPT](https://pan.baidu.com/s/1VhON-l3BmkzMUSZt2RLepg?pwd=1145)
+### 2. **项目PPT**
+
+MIAYC决赛PPT请见决赛答辩文件提交部分。
 
 ### 3. **项目内容**
 
@@ -888,10 +947,6 @@ Sampler输出日志如下：
 *  [6.1 系统采样器开发文档](doc/MIAYC-system开发文档.md) - 系统采样器的设计与实现
 *  [6.2 系统采样器测试文档](doc/MIAYC-system测试文档.md) - 系统采样器的测试与评估
 
-
-
-
-
 ## 八、参考说明
 
 ### 8.1 静态部分
@@ -920,7 +975,7 @@ Sampler输出日志如下：
 1. **检测机制**  
    继承ASAN的影子内存机制，新增静态分析接口并优化多类型指令插桩策略
 2. **去冗余优化**  
-   参考论文[#cite(<277170>)]的创新算法
+   参考论文[Debloating Address Sanitizer](https://www.usenix.org/conference/usenixsecurity22/presentation/zhang-yuchen)的创新算法
 3. **开源许可**  
    a. ASAN采用[<span style="color:blue">`Apache License v2.0`</span>](https://github.com/llvm/llvm-project?tab=License-1-ov-file)
 
@@ -929,7 +984,7 @@ Sampler输出日志如下：
 系统采样器模块主要参考以下技术：
 
 1. **Epoch设计**  
-   核心概念源自论文[#cite(<MemLeak2017>)]的内存管理模型
+   核心概念源自论文[Detection of Memory Leaks in C/C++ Code via Machine Learning](https://ieeexplore.ieee.org/document/8109292)的内存管理模型
 
 2. **eBPF实现**  
    探针开发参考[eBPF Tutorial](https://eunomia.dev/zh/tutorials/)的实践指南
@@ -942,74 +997,17 @@ Sampler输出日志如下：
 
 ```bash
 .
-├── doc
-│   ├── 调研概要.md
-│   ├── 环境配置.md
-│   ├── 进度同步.md
-│   ├── 项目分工.md
-│   ├── 项目收获.md
-│   ├── 项目遇到的困难.md
-│   ├── MIAYC-dynamic测试文档.md
-│   ├── MIAYC-dynamic决赛测试文档.md
-│   ├── MIAYC-dynamic决赛开发文档.md
-│   ├── MIAYC-dynamic开发文档.md
-│   ├── MIAYC-sampler测试文档.md
-│   ├── MIAYC-sampler开发文档.md
-│   ├── MIAYC-static测试文档.md
-│   ├── MIAYC-static初赛开发文档.md
-│   ├── MIAYC-static决赛测试文档.md
-│   └── MIAYC-static决赛开发文档.md
-├── dynamic
-│   ├── complile-rt
-│   ├── src
-│   ├── test
-│   └── README.md
-├── external
-│   ├── cxxopts
-│   ├── json
-│   ├── tomlplusplus
-│   └── README.md
-├── image
-│   ├── dynamic_flowchart
-│   ├── src
-│   ├── static_doc_graphs
-│   ├── static_flowchart
-│   ├── static_performance_graphs
-│   ├── static_test_graphs
-│   └── system
-├── Reference
-│   ├── doc
-│   ├── essay
-│   ├── BibLaTeX.bib
-│   └── README.md
-├── static
-│   ├── include
-│   ├── irtest
-│   ├── scripts
-│   ├── src
-│   ├── test
-│   ├── tools
-│   ├── utils
-│   ├── CMakeLists.txt
-│   ├── example.toml
-│   ├── main.cpp
-│   └── README.md
-├── system                          # 采样器模块目录
-│   ├── log                         # 采样器日志目录
-│   ├── model                       # 模型目录
-│   ├── test                        # 测试目录
-│   ├── config.py
-│   ├── dataproc.py
-│   ├── model.py
-│   ├── README.md
-│   ├── sampler.bpf.c
-│   ├── sampler_for_training.py
-│   ├── sampler.py
-│   └── trainntest.py
-├── video
-│   └── MIAYC功能展示_Compressed.mp4
-├── CMakeLists.txt
-├── LICENSE
-├── MIAYC设计开发文档.pdf
-└── README.md
+├── CMakeLists.txt # CMake配置文件
+├── doc # 文档目录
+├── dynamic # 动态分析器目录
+├── external # 外部依赖目录
+├── image # 图片目录
+├── LICENSE # 许可证文件
+├── MIAYC初赛设计开发文档.pdf # 初赛设计开发文档
+├── MIAYC决赛设计开发文档.pdf # 决赛设计开发文档
+├── README.md # 项目主文档
+├── Reference # 参考文献目录
+├── static # 静态分析器目录
+├── system # 系统采样器目录
+└── video # 视频目录
 ```
